@@ -763,7 +763,8 @@ this repository).
 - The law: a note of a mono part cuts the sound's other notes' element voices with the fork's off time (6 ms,
   `Default::offTime`, K54); the newest held key starts again when the sounding note ends (a held key started again
   counts itself held, the fork's `oscairnRetrigger_`); a legato element plays on a note while another key is held, in a
-  group with a plain element, whose plain elements give way (`ElementSelection::select`, the fork's `mono_` cases); a
+  group with a plain element (one of the part's elements, not a key-off one), whose plain elements give way
+  (`ElementSelection::select`, the fork's `mono_` cases); key-off elements still sound at a legato note's end; a
   cut note is still held (its slot stays on, silent, until its key is up), so the shell ends it only at its own
   note-off.
 - What is not the fork's: key-off elements are cut too (the fork does not cut them), and the restart picks the newest

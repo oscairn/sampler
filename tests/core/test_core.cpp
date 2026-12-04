@@ -1380,6 +1380,43 @@ static void monoMode() {
         r.run(24000);
         CHECK(r.core->voiceCount() == 0 && r.core->elementVoices() == 0);  // nothing is held, nothing sounds
     }
+    {   // the fork's law counts only the part's elements as a group's plain ones: a legato element in group 1 whose
+        // only plain element is in group 2 never plays (the unused element slots are not plain elements)
+        const std::string t = "oscairn-sampler-sound/0\npart mono=1\nsample s\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1 element_group=2\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=127 xa_control=1\n"
+                              "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n";
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(512);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        const auto o = r.run(1024);
+        CHECK(peak(o, 1, 512) == 0);  // no legato element: its group has no plain element
+        CHECK(peak(o, 0, 512) > 0.01);  // group 2's plain element plays the new note
+    }
+    {   // key-off elements are not selected at the note (the fork's law): a legato note still sounds them at its end
+        const std::string t = "oscairn-sampler-sound/0\npart mono=1\nsample s\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=60 amp_pan=127 xa_control=1\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 xa_control=2\n"
+                              "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=2 sample=0 loop=0-4410\n";
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(512);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);  // legato
+        r.run(1024);
+        r.core->noteOff(0);  // the held, silent key ends first
+        r.run(24000);
+        const uint32_t before = r.core->elementVoices();
+        r.core->noteOff(1);  // the legato note ends: its key-off element starts
+        r.run(16);
+        CHECK(r.core->elementVoices() == before + 1);
+    }
     {   // poly: legato never plays, both notes sound the plain element
         Rig r(sound(false).c_str(), constant(4410, 16384), 44100.f, 44100);
         r.core->setGain(0, 1, 0);

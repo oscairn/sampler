@@ -1151,9 +1151,11 @@ uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int ve
     auto switchedOn = [&](int mode) {  // the A.SW modes by the switches; the others always
         return mode == 5 ? (!sw1 && !sw2) : mode == 6 ? sw1 : mode == 7 ? sw2 : true;
     };
-    for (uint32_t e = 0; e < kMaxElements; ++e) {  // a group's plain element, whatever its limits
+    uint32_t present = 0;  // the part's elements (the unused element slots are none)
+    for (uint32_t i = 0; i < s.regions; ++i) present |= 1u << s.region[i].element;
+    for (uint32_t e = 0; e < kMaxElements; ++e) {  // a group's plain element, whatever its limits (key-off ones are not)
         const int16_t* v = s.element[e].v;
-        if (v[TriggerMode] != 1 && switchedOn(v[TriggerMode])) plain[v[ElementGroup] - 1] = true;
+        if ((present >> e & 1) && v[TriggerMode] != 1 && v[TriggerMode] != 2 && switchedOn(v[TriggerMode])) plain[v[ElementGroup] - 1] = true;
     }
     for (uint32_t e = 0; e < kMaxElements; ++e) {
         if (!(covering >> e & 1)) continue;
@@ -1192,6 +1194,7 @@ uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int ve
         const int g = v[ElementGroup] - 1;
         const int mode = v[TriggerMode];
         const bool on = mode == 1 ? (mono && plain[g])
+                        : mode == 2 ? true  // key-off elements start at the note's end (startKeyOff), legato or not
                         : mode == 3 || mode == 4 ? (plays >> e & 1)
                         : switchedOn(mode) && !(mono && legato[g]);
         if (on) plays |= 1u << e;
