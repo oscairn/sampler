@@ -531,16 +531,17 @@ TEST(key_assign_single_fades_the_earlier_note) {
     CHECK(steady > 0 && cut < 2.5f * steady);
 }
 
-// The element's velocity cross fade (K55) through the plugin: two elements split at velocities 64/65, panned
+// The element's velocity cross fade (K55) through the plugin: two elements split at velocities 64/65 (their regions
+// written widened, as the converter writes v0), panned
 // hard left and right, each with a fade of 10: at 64 the left is at full level and the right at 0.9, at 65 the
 // left is at 0.9 and the right at full, and past the widened limits (below 55, above 74) only the element whose
 // limits cover the note sounds. Without the fade the switch is hard.
 TEST(velocity_cross_fade_switches_elements_gradually) {
     const std::string fade = "oscairn-sampler-sound/0\nsample sine.osp\n"
-                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_xfade=10\n"
-                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 vel_xfade=10\n"
-                             "region key=0-127 vel=1-64 root=57 element=0 sample=0 loop=0-44100\n"
-                             "region key=0-127 vel=65-127 root=57 element=1 sample=0 loop=0-44100\n";
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_hi=64 vel_xfade=10\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 vel_lo=65 vel_xfade=10\n"
+                             "region key=0-127 vel=1-74 root=57 element=0 sample=0 loop=0-44100\n"
+                             "region key=0-127 vel=55-127 root=57 element=1 sample=0 loop=0-44100\n";
     const std::string hard = "oscairn-sampler-sound/0\nsample sine.osp\n"
                              "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1\n"
                              "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127\n"
