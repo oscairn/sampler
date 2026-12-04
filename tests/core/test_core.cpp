@@ -1419,6 +1419,63 @@ static void randomPitch() {
     for (int k = 0; k < 7; ++k) CHECK(count[k] >= 8);
 }
 
+// Random pan depth: each note a whole number of raw pan steps, uniform within +-(depth - 1) / 4, added to the
+// element's pan and the key bank's before the balance law. The law's spread and distribution are measured here on
+// the built engine (the reference's own were not measurable: its component does not load, docs/acceptance.md (D27)).
+static void randomPan() {
+    // the balance law's level ratio for a raw pan (the documented law, copied so a note's pan can be read back)
+    auto panRatio = [](int pan) {
+        auto far = [](int distance) {
+            const double s = std::sin(1.5707963267948966 * distance / 64.0);
+            if (s <= 0.0) return 0.0;
+            return std::pow(10.0, -0.375 * std::round(-40.0 * std::log10(s) / 0.375) / 20.0);
+        };
+        return pan < 64 ? 1.0 / far(pan - 1) : pan > 64 ? far(127 - pan) : 1.0;
+    };
+    // the balance law is on a 0.375 dB grid, so pans near the centre share a ratio: read the closest to centre
+    auto panOf = [&](double q) {
+        int best = 64;
+        double bd = 1e9;
+        for (int p = 1; p <= 127; ++p) {
+            const double d = std::fabs(std::log(q) - std::log(panRatio(p)));
+            if (d < bd - 1e-9 || (std::fabs(d - bd) <= 1e-9 && std::abs(p - 64) < std::abs(best - 64))) { bd = d; best = p; }
+        }
+        return best;
+    };
+    // depth 0 at the centre; depth 16 at element pan 20, where a step is a level step (the balance law's grid is
+    // 0.375 dB, so +-3 steps at the centre would be inaudible); depth 127 at the centre over the full range
+    for (int depth : {0, 16, 127}) {
+        const int k = (std::max(1, depth) - 1) / 4, centre = depth == 16 ? 20 : 64;
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_random=" + std::to_string(depth) + " amp_pan=" + std::to_string(centre),
+              sine(44100, 441, 44100, 16384), 1, 44100.f, "0-44100", 44100);
+        int lo = 127, hi = 0, n = 0, at[256] = {};
+        double sum = 0, sq = 0;
+        const int notes = depth ? (depth < 32 ? 64 : 512) : 8;
+        for (int i = 0; i < notes; ++i) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(256);
+            double l = 0, rr = 0;
+            for (int j = 0; j < 256; ++j) { l += double(o[size_t(2 * j)]) * o[size_t(2 * j)]; rr += double(o[size_t(2 * j + 1)]) * o[size_t(2 * j + 1)]; }
+            r.core->noteOff(0);
+            r.run(64);
+            const int p = panOf(std::sqrt(l / rr));
+            lo = std::min(lo, p); hi = std::max(hi, p); ++at[p]; ++n;
+            sum += p; sq += double(p) * p;
+        }
+        if (depth) {
+            CHECK(lo == centre - k && hi == centre + k);  // the law's extremes, reached
+            CHECK(std::fabs(sum / n - centre) < 4.0 * std::sqrt(double(k * (k + 1)) / 3.0 / n));  // centred on the element's pan
+            const double sd = std::sqrt(sq / n - (sum / n) * (sum / n)), want = std::sqrt(double(k * (k + 1)) / 3.0);
+            CHECK(std::fabs(sd - want) < 0.25 * want);  // the spread of a uniform draw
+            int distinct = 0;
+            for (int p = 0; p < 256; ++p) distinct += at[p] != 0;
+            CHECK(distinct > (depth < 32 ? 2 * k : 24));  // the values spread over the range, not piled on a few
+        } else {
+            CHECK(lo == centre && hi == centre);  // depth 0: every note at the element's pan
+        }
+    }
+}
+
 // Streamed voices play exactly as the same audio in memory: one-shots, transposed up two octaves and more,
 // over blocks split by events; a voice whose stream comes too late is shed with a short fade, counted, and ends.
 static void streaming() {
@@ -1454,7 +1511,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo},
-        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch},
+        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"random_pan", randomPan},
         {"streaming", streaming},
     };
     for (auto& t : tests) {
