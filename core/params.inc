@@ -169,3 +169,6 @@ X(VelLo, "vel_lo", 1, 127, 1)
 X(VelHi, "vel_hi", 1, 127, 127)
 X(Coarse, "coarse", -48, 48, 0)
 X(Fine, "fine", -64, 63, 0)
+// the element's velocity cross fade (raw 0-127, 0 none): the element's velocity limits widened by it for the
+// selection, and a straight line in amplitude from 0 at the widened edge to 1 at the limit (K55)
+X(VelXfade, "vel_xfade", 0, 127, 0)
