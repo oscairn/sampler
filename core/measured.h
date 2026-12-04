@@ -70,6 +70,8 @@ float pitchVelocityCents(int sensitivity, int velocity) noexcept;
 
 // Cents of a random pitch draw: a whole number k of 18.75 cents, uniform within +-(depth - 1) / 4 (`draw`: 24 random bits)
 float randomPitchCents(int depth, uint32_t draw) noexcept;
+// Raw pan steps of a random pan draw: a whole number, uniform within +-(depth - 1) / 4 (`draw`: 24 random bits)
+int randomPanSteps(int depth, uint32_t draw) noexcept;
 
 // ---- pitch key follow ----
 float pitchKeyFollowCents(int raw) noexcept;  // cents a key at a raw sensitivity (96: 100, 64: 0)

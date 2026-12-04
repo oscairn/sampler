@@ -238,6 +238,14 @@ float randomPitchCents(int depth, uint32_t draw) noexcept
     return 18.75f * float(int((draw & 0xffffffu) % uint32_t(2 * k + 1)) - k);
 }
 
+int randomPanSteps(int depth, uint32_t draw) noexcept
+{
+    // 512 draws at depth 127 and 64 at depth 16 (core test random_pan): every draw a whole step, the extremes at +-31
+    // and +-3 steps, the spread as uniform (standard deviations 17.9 and 2.0 steps against 18.2 and 2.0 expected)
+    const int k = (std::max(1, depth) - 1) / 4;
+    return int((draw & 0xffffffu) % uint32_t(2 * k + 1)) - k;
+}
+
 float hpfKeyCents(int kf, int key) noexcept
 {
     // the cutoff's key follow law, about key 60: measured on white noise (type 4, the high-pass at 400, key follow 0, 32, 96,
