@@ -188,13 +188,13 @@ static void coverage() {
     d->element[0].v[ElementConnection] = 2;  // to insertion B: the thru level (measured), covered
     uint32_t n = notCovered(*d, g, 16);
     CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);
-    d->element[0].v[TriggerMode] = 1;   // legato: covered in a poly part (it never plays), not in a mono one
+    d->element[0].v[TriggerMode] = 1;   // legato: covered in a poly part (it never plays) and in a mono one
     d->element[0].v[EqType] = 0; d->element[0].v[EqGain2] = 70;  // a 2-band EQ with gain: covered
     n = notCovered(*d, g, 16);
     CHECK(n == 2);
     d->part[PartMono] = 1;
     n = notCovered(*d, g, 16);
-    CHECK(n == 4 && g[0].param == PartMono && g[3].param == TriggerMode);
+    CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);  // mono mode is covered
 }
 
 // docs/coverage.md agrees with notCovered(): every parameter id is named in a row of the element or
@@ -1340,6 +1340,62 @@ static void elementSelection() {
     }
 }
 
+// Mono mode (the part's `mono`; the fork's law, measured there: K54, xa1): a note cuts the sound's other notes'
+// element voices (the 6 ms off time); the newest held key starts again when the sounding note ends; legato elements
+// play on a note while another key is held (a held key started again counts itself), in a group with a plain element,
+// whose plain elements give way. Element 0 is plain and hard left, element 1 legato and hard right: the side that
+// sounds tells which one played.
+static void monoMode() {
+    auto sound = [](bool mono) {
+        return std::string("oscairn-sampler-sound/0\n") + (mono ? "part mono=1\n" : "") +
+               "sample s\n"
+               "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1\n"
+               "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=127 xa_control=1\n"
+               "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+               "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n";
+    };
+    auto peak = [](const std::vector<float>& o, size_t ch, size_t from) {
+        float m = 0;
+        for (size_t i = 2 * from + ch; i < o.size(); i += 2) m = std::max(m, std::fabs(o[i]));
+        return m;
+    };
+    {   // mono: the note alone plays the plain element; a second note while the first is held plays the legato one and
+        // the plain one gives way; the held key starts again when the sounding note ends, as a legato note
+        Rig r(sound(true).c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        auto o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        o = r.run(1024);
+        CHECK(peak(o, 0, 512) == 0 && peak(o, 1, 512) > 0.01);  // the legato element plays, the plain one gives way
+        CHECK(r.core->elementVoices() == 1);   // the first note's layer is cut
+        CHECK(r.core->output(0).layers == 0 && r.core->output(1).layers > 0);  // the held key's slot is silent
+        CHECK(r.core->voice(0).sounding);  // but still held: the slot stays on for the restart
+        r.core->noteOff(1);
+        o = r.run(1024);
+        CHECK(r.core->output(0).layers > 0);   // the held key started again
+        CHECK(peak(o, 0, 512) == 0 && peak(o, 1, 512) > 0.01);  // as a legato note
+        r.core->noteOff(0);  // the sounding note ends: the held key's slot stays on, silent
+        r.run(24000);
+        CHECK(r.core->voiceCount() == 0 && r.core->elementVoices() == 0);  // nothing is held, nothing sounds
+    }
+    {   // poly: legato never plays, both notes sound the plain element
+        Rig r(sound(false).c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        auto o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        CHECK(r.core->elementVoices() == 2);
+        r.core->noteOff(0); r.core->noteOff(1);
+        r.run(4410);
+        CHECK(r.core->voiceCount() == 0);
+    }
+}
+
 // Key-on delay (the fork's K52 knots): the element starts that many frames after note-on, on its own frame whatever the
 // blocks; a note that ends before the delay leaves no voice and ends its slot.
 static void keyOnDelay() {
@@ -1454,7 +1510,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo},
-        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch},
+        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch},
         {"streaming", streaming},
     };
     for (auto& t : tests) {
