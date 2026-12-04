@@ -21,7 +21,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ | Random, Alternate and Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
 | LFOs | element LFO (reference mode); part LFO waves, speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO tempo sync, tempo speed, random speed; other part LFO destinations |
 | Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
-| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends | mono mode; portamento; micro tuning |
+| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1) | portamento; micro tuning |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
 | Drum kits | - | not supported: the sound format has no drum-kit form, so every drum-kit part is muted |
 
@@ -52,7 +52,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 |---|---|---|---|---|
 | Element Connection Switch: elements routed to thru or to the other insertion all go through the insertions (approximated; needs the engine's outputs per insertion, with the host) | 923 | 1138 | yes | open |
 | drum-kit part muted: the sound format has no drum-kit form | 655 | 701 | yes | open |
-| mono mode (`mono`) | 408 | 479 | yes | open |
+| mono mode (`mono`) | 408 | 479 | yes | done: the fork's law (K54, xa1) in the core; core test `mono_mode`, ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key` |
 | Random Pan Depth | 363 | 471 | yes | open |
 | part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | open |
 | Alternate Pan Depth | 294 | 363 | yes | open |
@@ -193,7 +193,7 @@ self-contained, and the pieces are optimized together with the engine's own loop
 In build order (the work packages' order across all engines is greedy: the package that brings the most stock
 Performances to "no sound-affecting drop" first; this engine's packages are third and eleventh of seventeen).
 
-1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances), Random Pan Depth
+1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances, done), Random Pan Depth
    (363), Alternate Pan Depth (294), part LFO tempo sync (313), the most used controller box destinations (81, 82,
    52, 63, 76), Velocity Cross Fade (238), portamento (243), then the filter types.
 2. Element connection to the insertions (923 Performances, approximated today), with the host.
