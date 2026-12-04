@@ -58,7 +58,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | Alternate Pan Depth | 294 | 363 | yes | open |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
 | portamento (`portamento`) | 243 | 276 | yes | open |
-| Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
+| Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | open |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
 | controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | open |
@@ -193,7 +193,7 @@ self-contained, and the pieces are optimized together with the engine's own loop
 In build order (the work packages' order across all engines is greedy: the package that brings the most stock
 Performances to "no sound-affecting drop" first; this engine's packages are third and eleventh of seventeen).
 
-1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances, done), Random Pan Depth
+1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances), Random Pan Depth
    (363), Alternate Pan Depth (294), part LFO tempo sync (313), the most used controller box destinations (81, 82,
    52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
 2. Element connection to the insertions (923 Performances, approximated today), with the host.

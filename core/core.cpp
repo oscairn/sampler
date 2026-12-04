@@ -185,11 +185,11 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     return true;
 }
 
-// The element's velocity cross fade (K55): the element's velocity limits [lo, hi] widened by the fade for the
-// selection, and a straight line in amplitude from 0 at the widened edge to 1 at the limit. The gain at a velocity
-// (1-127, as noteOn reads it), 0 outside the widened limits; the limits themselves are the region's.
+// The element's velocity cross fade (K55): a straight line in amplitude from 0 at the widened edge to 1 at the
+// element's limit (vel_lo, vel_hi; not the key banks' velocity splits inside the waveform, which stay hard). The
+// regions already reach the widened limits (the expansion, or the converter in v0); no fade, no gain.
 static inline float velXfadeGain(int vel, int lo, int hi, int fade) {
-    if (fade <= 0) return vel >= lo && vel <= hi ? 1.0f : 0.0f;
+    if (fade <= 0) return 1.0f;
     if (vel < lo - fade || vel > hi + fade) return 0.0f;
     if (vel < lo) return float(vel - (lo - fade)) / float(fade);
     if (vel > hi) return float(hi + fade - vel) / float(fade);
@@ -201,8 +201,7 @@ bool keySounds(const Compiled& s, int key, int velocity) {
     velocity = laws::velocityFrom2048(laws::partVelocity2048(velocity, s.velDepth, s.velOffset));  // as noteOn
     for (uint32_t i = 0; i < s.regions; ++i) {
         const Region& r = s.region[i];
-        const int16_t* e = s.element[r.element].v;
-        if (key >= r.loKey && key <= r.hiKey && velocity >= r.loVel - e[VelXfade] && velocity <= r.hiVel + e[VelXfade]) return true;
+        if (key >= r.loKey && key <= r.hiKey && velocity >= r.loVel && velocity <= r.hiVel) return true;
     }
     return false;
 }
@@ -947,9 +946,8 @@ void Core::noteOn(uint32_t voice, uint32_t sound, int channel, int key, float ve
     const uint32_t plays = s->select ? selectElements(*s, sound, key, vel) : ~0u;
     for (uint32_t i = 0; i < s->regions && sl.layers < kMaxLayers; ++i) {
         const Region& r = s->region[i];
+        if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !(plays >> r.element & 1)) continue;
         const int16_t* ev = s->element[r.element].v;
-        // the element's velocity cross fade widens its limits for the selection (K55); the gain follows in startLayer
-        if (key < r.loKey || key > r.hiKey || vel < r.loVel - ev[VelXfade] || vel > r.hiVel + ev[VelXfade] || !(plays >> r.element & 1)) continue;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
         // a key-on delay holds the layer back (time lengths only: a note length at the tempo is reported)
         const int64_t delay = ev[KeyOnDelay] && !ev[KeyOnDelayNote] ? std::llround(laws::keyOnDelaySeconds(ev[KeyOnDelay]) * sr_) : 0;
@@ -1017,7 +1015,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     level *= float(std::pow(10.0, kStagingDb / 20.0));
     level *= 1.0f / 32768.0f;  // 16-bit sample values to full scale
     // the element's velocity cross fade: a straight line in amplitude across the widened limits (K55)
-    level *= velXfadeGain(vel, r.loVel, r.hiVel, e[VelXfade]);
+    level *= velXfadeGain(vel, e[VelLo], e[VelHi], e[VelXfade]);
     if (s.plan[ri].filter == Filter::Thru && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
     if (s.plan[ri].filter != Filter::Thru) {
         level *= laws::filterGain(e[FilGain]);
@@ -1131,7 +1129,7 @@ uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int ve
     uint32_t covering = 0, cycle[8] = {}, random[8] = {}, plays = 0;
     for (uint32_t i = 0; i < s.regions; ++i) {
         const Region& r = s.region[i];
-        if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel - s.element[r.element].v[VelXfade] && vel <= r.hiVel + s.element[r.element].v[VelXfade]) covering |= 1u << r.element;
+        if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel && vel <= r.hiVel) covering |= 1u << r.element;
     }
     const bool sw1 = control_[sound][16] >= 0.5f, sw2 = control_[sound][17] >= 0.5f;
     for (uint32_t e = 0; e < kMaxElements; ++e) {
@@ -1235,9 +1233,7 @@ void Core::startKeyOff(uint32_t voice) {
     if (!s) return;
     for (uint32_t ri = 0; ri < s->regions && sl.layers < kMaxLayers; ++ri) {
         const Region& r = s->region[ri];
-        const int16_t* e = s->element[r.element].v;
-        // the element's velocity cross fade widens its limits for the selection too (K55)
-        if (sl.key < r.loKey || sl.key > r.hiKey || sl.vel < r.loVel - e[VelXfade] || sl.vel > r.hiVel + e[VelXfade] || e[TriggerMode] != 2) continue;
+        if (sl.key < r.loKey || sl.key > r.hiKey || sl.vel < r.loVel || sl.vel > r.hiVel || s->element[r.element].v[TriggerMode] != 2) continue;
         const uint8_t before = sl.layers;
         startLayer(voice, *s, ri, sl.key, sl.vel, sl.vel2048, sl.channel);
         if (sl.layers > before) {
