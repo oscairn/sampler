@@ -754,6 +754,24 @@ widths 0-127).
   `filter_types` (each type's level at 12 tones against the sections' response computed in the test; every built type at
   cutoffs 0-1023 and resonance 0 and 127 stays finite and within the sections' peak gain).
 
+## (u) Mono mode: the fork's law, not measured here
+
+The engine's mono mode is the fork's law, carried over as it is written there; no take of the reference's mono mode was
+recorded for this engine (the reference's own mono behaviour is the fork's `xa1`/`xa1b` notes, not a measurement of
+this repository).
+
+- The law: a note of a mono part cuts the sound's other notes' element voices with the fork's off time (6 ms,
+  `Default::offTime`, K54); the newest held key starts again when the sounding note ends (a held key started again
+  counts itself held, the fork's `oscairnRetrigger_`); a legato element plays on a note while another key is held, in a
+  group with a plain element (one of the part's elements, not a key-off one), whose plain elements give way
+  (`ElementSelection::select`, the fork's `mono_` cases); key-off elements still sound at a legato note's end; a
+  cut note is still held (its slot stays on, silent, until its key is up), so the shell ends it only at its own
+  note-off.
+- What is not the fork's: key-off elements are cut too (the fork does not cut them), and the restart picks the newest
+  held key by note-on order (the fork's `oscairnMonoNoteOff` order); neither is measured on the reference.
+- Engine: `Compiled::mono`, `Core::noteOn_`/`restartMono_`/`selectElements`, the 6 ms `choke`; core test `mono_mode`;
+  ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |
@@ -783,6 +801,7 @@ widths 0-127).
 | D22 | A released voice ends once its output gain is below -96 dBFS (`docs/design.md`, the quiet end) | the reference plays on to -96.45 dB below the held level; output below -96 dBFS cut | by design (approved departure) |
 | D23 | Pitch more than 24 semitones above the root | one reference take (11 semitones by key, 24 by the bend) played 24 above the root (f); the engine plays the full pitch | open (one take; the engine sets no pitch ceiling) |
 | D24 | The instrument sleeps (CLAP_PROCESS_SLEEP) when nothing sounds or waits. The one state that runs with time while no voice sounds is the engine clock, which the part LFO's free-running phase (`plfo_keyon_reset=0`) and its random waves' seed (any reset setting) read | the clock catches up from the host's `steady_time` when it wakes, so the phase is as if every idle block had been rendered; a host that gives no `steady_time` (-1) leaves the clock where it stopped, and the phase restarts from there | by design |
+| D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,

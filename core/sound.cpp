@@ -495,7 +495,6 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
 uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     uint32_t n = 0;
     auto add = [&](uint16_t el, int16_t param, const char* why, bool part = false) { if (n < cap && out) out[n] = {el, param, why, part}; ++n; };
-    if (d.part[PartMono]) add(0, PartMono, "mono part: element selection and legato are not built", true);
     // a note starts at most kMaxLayers regions (overlapping key banks of a waveform each start one)
     uint32_t most = 0;
     for (int key = 0; key < 128 && most <= kMaxLayers; ++key)
@@ -545,7 +544,6 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
             add(uint16_t(e), FilType, "filter types other than 0-7, 10 and 18 (thru)");
         if (v[ElfoMode] == 1) add(uint16_t(e), ElfoMode, "the element LFO's own settings (settings mode) are not built");
         if (v[ElfoMode] == 0 && v[ElfoAmpRatio] < 0) add(uint16_t(e), ElfoAmpRatio, "a negative element LFO amplitude ratio is not measured");
-        if (v[TriggerMode] == 1 && d.part[PartMono]) add(uint16_t(e), TriggerMode, "legato elements in a mono part are not built");
         if (v[KeyOnDelayNote]) add(uint16_t(e), KeyOnDelayNote, "a key-on delay of a note length at the tempo is not built");
     }
     return n;

@@ -531,6 +531,37 @@ TEST(key_assign_single_fades_the_earlier_note) {
     CHECK(steady > 0 && cut < 2.5f * steady);
 }
 
+// Mono mode (part mono=1; the fork's law, measured there: K54, xa1): the notes of a mono part play one at a time, the
+// newest held key starting again when the sounding note ends. Element 0 is plain and hard left, element 1 legato and
+// hard right: the side that sounds tells which element played. The cut note is still held (no NOTE_END until its own
+// note-off), and the restart is a legato note (the legato element plays, the plain one gives way).
+TEST(mono_mode_plays_the_newest_note_and_restarts_the_held_key) {
+    const std::string mono = "oscairn-sampler-sound/0\npart mono=1\nsample sine.osp\n"
+                             "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1\n"
+                             "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=127 xa_control=1\n"
+                             "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n"
+                             "region key=0-127 root=57 element=1 sample=0 loop=0-44100\n";
+    Inst a;
+    CHECK(a.load(stateWith(mono)));
+    a.block(128, {on(0, 1, 0, 60)});
+    a.run(2400);
+    CHECK(peak(a.L, 1200) > 0.01 && peak(a.R, 1200) == 0);
+    a.block(128, {on(0, 2, 0, 62)});
+    a.run(2400);
+    CHECK(peak(a.L, 2912) == 0 && peak(a.R, 2912) > 0.01);  // the legato element; the plain one gives way
+    CHECK_EQ(a.ends(1), 0);  // the cut note is still held
+    CHECK_EQ(a.ends(2), 0);
+    a.block(128, {off(0, 2, 0, 62)});
+    a.run(2400);
+    CHECK(peak(a.L, 4800) == 0 && peak(a.R, 4800) > 0.01);  // the held key started again, as a legato note
+    CHECK_EQ(a.ends(2), 1);  // the released note ended (release 0): its tail is over before the restarted note is heard
+    a.block(128, {off(0, 1, 0, 60)});
+    a.run(4800);
+    CHECK(silent(a, a.L.size() - 4800));
+    CHECK_EQ(a.endsTotal(), 2);
+    CHECK_EQ(a.voices(), 0u);
+}
+
 // The element's velocity cross fade (K55) through the plugin: two elements split at velocities 64/65 (their regions
 // written widened, as the converter writes v0), panned
 // hard left and right, each with a fade of 10: at 64 the left is at full level and the right at 0.9, at 65 the
