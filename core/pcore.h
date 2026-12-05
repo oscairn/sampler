@@ -179,6 +179,8 @@ struct Compiled {
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)
     bool mono = false;                // mono mode: one note at a time, the newest held key starts again when it ends
+    uint8_t portaTime = 0, portaTimeMode = 0;  // portamento: the time (0 off) and time mode (0 rate 1, 1 time 1, 2 rate 2, 3 time 2)
+    bool portaFull = true;            // full-time (else fingered: only while another key of the sound is down)
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
     // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-15), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
@@ -292,6 +294,7 @@ private:
     struct Slot { bool on = false, keyUp = false, keyOff = false; uint8_t sound = 0; uint8_t layers = 0; uint8_t pool[kMaxLayers]; uint16_t id[kMaxLayers]; uint64_t age = 0; float volume = 1;
                   uint8_t key = 0, vel = 0, channel = 0; int16_t vel2048 = 0;
                   uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers];
+                  float glide = 0, glideStep = 0;  // portamento: cents the note starts from its pitch, cents a glide tick moves them
                   bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
                   uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
                   double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
@@ -329,6 +332,7 @@ private:
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
     uint8_t monoNote_[kMaxSounds] = {};      // the mono part's sounding note (a slot + 1; 0: none)
+    float glideFrom_[kMaxSounds] = {};       // portamento: the sound's last note's key in cents (where the next glides from; < 0: none)
     uint64_t noteSerial_ = 0;                // the note-on serial the slots' order is read from
     uint32_t pendingSlots_ = 0;
     uint32_t live_ = 0;  // element voices in all pools (the silent test: the pools are many)

@@ -120,8 +120,9 @@ To write this format instead of SFZ for element parts:
   dropped, so the order is not the number) and its connection (`element_connection`), with the part's
   `split_outputs` when the host should get the insertion ports;
 - the part's bend range (`bend_up`, `bend_down`), its velocity sensitivity depth and offset (`vel_depth`,
-  `vel_offset`, raw 0-127, 64 neutral), `mono` when set (the fork's law: K54, xa1), and `portamento` when set
-  (reported as not covered);
+  `vel_offset`, raw 0-127, 64 neutral), `mono` when set (the fork's law: K54, xa1), and the portamento: `portamento`
+  the time 0-127 (0 off), `portamento_mode` (0 fingered, 1 full-time, the default) and `portamento_time_mode` (0 rate 1, the
+  default; 1 time 1; 2 rate 2; 3 time 2), as the reference stores them (acceptance w);
 - the part's key assign (`key_assign`, the reference's Key Assign Mode as it stores it: 0 single, 1 multi);
 - each element's EQ raw as the reference stores it (`eq_type`, `eq_q`, `eq_freq1`, `eq_gain1`, `eq_freq2`, `eq_gain2`; the
   frequencies 0-511 as they are: the engine reads their low 8 bits, as the reference, and keeps the high shelf within
