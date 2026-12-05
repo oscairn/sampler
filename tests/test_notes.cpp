@@ -561,3 +561,39 @@ TEST(mono_mode_plays_the_newest_note_and_restarts_the_held_key) {
     CHECK_EQ(a.endsTotal(), 2);
     CHECK_EQ(a.voices(), 0u);
 }
+
+// The element's velocity cross fade (K55) through the plugin: two elements split at velocities 64/65 (their regions
+// written widened, as the converter writes v0), panned
+// hard left and right, each with a fade of 10: at 64 the left is at full level and the right at 0.9, at 65 the
+// left is at 0.9 and the right at full, and past the widened limits (below 55, above 74) only the element whose
+// limits cover the note sounds. Without the fade the switch is hard.
+TEST(velocity_cross_fade_switches_elements_gradually) {
+    const std::string fade = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_hi=64 vel_xfade=10\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 vel_lo=65 vel_xfade=10\n"
+                             "region key=0-127 vel=1-74 root=57 element=0 sample=0 loop=0-44100\n"
+                             "region key=0-127 vel=55-127 root=57 element=1 sample=0 loop=0-44100\n";
+    const std::string hard = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127\n"
+                             "region key=0-127 vel=1-64 root=57 element=0 sample=0 loop=0-44100\n"
+                             "region key=0-127 vel=65-127 root=57 element=1 sample=0 loop=0-44100\n";
+    auto play = [&](const std::string& snd, double velocity) {
+        Inst a;
+        CHECK(a.load(stateWith(snd)));
+        a.block(128, {on(0, 1, 0, 60, velocity)});
+        a.run(4800);
+        return std::pair<float, float>(peak(a.L, 2400), peak(a.R, 2400));
+    };
+    for (int vel : {54, 64, 65, 75}) {
+        const auto p = play(fade, vel / 127.0);
+        if (vel == 54) CHECK(p.first > 1e-3f && p.second < 1e-6f);
+        if (vel == 75) CHECK(p.second > 1e-3f && p.first < 1e-6f);
+        if (vel == 64) CHECK(p.first > 1e-3f && std::fabs(double(p.first) / p.second - 1.0 / 0.9) < 0.01);
+        if (vel == 65) CHECK(p.second > 1e-3f && std::fabs(double(p.second) / p.first - 1.0 / 0.9) < 0.01);
+    }
+    for (int vel : {64, 65}) {
+        const auto p = play(hard, vel / 127.0);
+        CHECK(vel == 64 ? (p.first > 1e-3f && p.second < 1e-6f) : (p.second > 1e-3f && p.first < 1e-6f));
+    }
+}
