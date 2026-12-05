@@ -856,6 +856,24 @@ every rate), key-off elements under portamento (they sound at their pitch), a no
 its start). The first build's law (read from the code alone: only times 1-3 glide, a straight line in the step, "modes" 0-3)
 was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portamentoCentsPerSecond`; core test `portamento`.
 
+## (x) Key assign Single: the re-struck key's fade against the reference
+
+Recordings in run single-retrigger-2026-12-04 (README there; `esp_seq` through `rec-chunked.sh`): `jobs2.txt` (`scripts/mk2.py`),
+key 96 struck again 0.5 s apart at velocities 127 and 50 on a sine whose pitch follows velocity, so the old and new voice sit
+near 4166 and 2745 Hz; `scripts/an2.py` fits both sinusoids over 2 ms windows and prints each voice's level.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| Single, the old note | a straight line in dB from the new note's onset, from the level it stands at: 2.3-2.6 dB a ms between -10 and -45 dB (about 25 ms per 60 dB); below the fit's -60 to -70 dB floor about 30 ms after the strike | `Core::chokeRelease`: the release segment entered again at `laws::kSingleRetriggerSecondsPer60dB` (25 ms per 60 dB) down to the release's end, then the slot is free and NOTE_END goes out | 2 dB at 10 and 20 ms | `v_single_held` |
+| held, released, pedaled | the same line held (`v_single_held`), released and in its release (`v_single_off`, starting 1.4 dB down) and held by the pedal (`v_single_ped`) | the same line from the level the note stands at; a note-off or the pedal coming up during it changes nothing | as above | 3 takes |
+| the element's release time | no effect: release 0 and 127 (`v_single_held_r0`, `_r127`) identical to release 96 | the line replaces the element's release | - | 2 takes |
+| Multi | the old note goes on, no fade (`v_multi_held`, `v_multi_ped`) | unchanged: the notes stack | - | 2 takes |
+
+Not measured: other sample rates (the line is in seconds, so the same at every rate), a stereo sample, several elements, how
+the reference's damp rate maps to 25 ms per 60 dB (not read). Gives-up and sheds keep the 3 ms straight fade (`Core::choke`).
+Engine: `Core::chokeRelease`, `Plugin::start`; core test `single_retrigger`; ABI test
+`key_assign_single_ends_the_earlier_note_on_its_key`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |

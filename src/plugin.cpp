@@ -241,13 +241,14 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     void start(Voice& v, Context& c) {
         const uint32_t i = index(v);
         const uint32_t slot = uint32_t(&c - contexts.data());
-        // key assign single: the sound's notes already on this key (held, released or held by the pedal) fade out over the
-        // choke time as a give-up does, and end then
+        // key assign single: the sound's notes already on this key (held, released or held by the pedal) fade on the
+        // measured dB line (core->chokeRelease), not the 3 ms straight fade a give-up uses, and end when it ends
         if (!core->multiKeys(slot))
             for (uint32_t k = 0; k < kVoices; ++k)
                 if (k != i && voices[k].active && voices[k].context == slot && voices[k].key == v.key && !voices[k].chokeLength) {
                     fadeOut(int(k));
-                    core->choke(k, chokeFrames);
+                    const uint32_t frames = core->chokeRelease(k);
+                    voices[k].chokeLength = voices[k].chokeLeft = std::max(1u, frames);
                     choking[k] = true;
                 }
         makeRoom(c, i);
