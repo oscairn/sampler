@@ -72,6 +72,9 @@ float pitchVelocityCents(int sensitivity, int velocity) noexcept;
 float randomPitchCents(int depth, uint32_t draw) noexcept;
 // Raw pan steps of a random pan draw: a whole number, triangular within +-(depth + 1) / 2 (`draw`: 24 random bits)
 int randomPanSteps(int depth, uint32_t draw) noexcept;
+// Raw pan steps of the alternate pan depth (-64..63; +63 moves 64), signed for the note's side (`side`: 0 the parameter's
+// sign, 1 the other; measured, docs/acceptance.md (v))
+int alternatePanSteps(int depth, int side) noexcept;
 
 // ---- pitch key follow ----
 float pitchKeyFollowCents(int raw) noexcept;  // cents a key at a raw sensitivity (96: 100, 64: 0)
