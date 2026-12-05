@@ -107,7 +107,7 @@ To write this format instead of SFZ for element parts:
   `amp_level` (the element level, today `group_volume`), `amp_pan` (today `oscairn_pan`),
   `elfo_pitch_ratio` / `elfo_amp_ratio` (today `oscairn_elfo_pitch_oncc1` / `_amp_oncc1`), and the
   selection ones (`xa_control`, `element_group`, `keyon_delay`, `keyon_delay_note`);
-  `pan_random` (the element's random pan depth, raw 0-127, 0 none: each note a whole number of raw pan steps, triangular within +-(depth + 1) / 2 (the difference of two uniform draws), added to the element's pan and the key bank's before the balance law; measured, acceptance (u));
+  `pan_random` (the element's random pan depth, raw 0-127, 0 none: each element voice a whole number of raw pan steps from the reference's distribution tables, added to the element's pan and the key bank's before the balance law; measured, acceptance (u));
   `vel_xfade` (the element's velocity cross fade, raw 0-127, 0 none: the element's velocity limits
   widened by it for the selection, and a straight line in amplitude across the widened band, K55; in
   version 0 the converter writes the regions widened and the element's `vel_lo` / `vel_hi`, which the

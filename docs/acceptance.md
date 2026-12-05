@@ -774,22 +774,23 @@ this repository).
 
 ## (u) Random pan depth against the reference
 
-Recordings `depthNNN`, `p32_depthNNN`, `p96_depthNNN` (run random-pan-2026-12-04, README there): a mono sine at key 60,
-64-192 strikes per depth at depths 0-127, at element pan 64, 32 and 96 (the balance law is flat from 48 to 80, so a step
-shows only off-centre). Each strike's R/L level read back as a raw pan through `pan001..127` (the documented balance law
-fits those 9-119).
+Recordings `depthNNN`, `p32_depthNNN`, `p96_depthNNN`, `p32_depth127_lfo010`/`lfo050` (run random-pan-2026-12-04, README
+there): a mono sine at key 60, 64-192 strikes per depth at depths 0-127, at element pan 64, 32 and 96 (the balance law is flat
+from 48 to 80, so a step shows only off-centre). Each strike's R/L level read back as a raw pan through `pan001..127` (the
+documented balance law fits those 9-119). The law is the reference's, read from its code (its distribution tables and its
+generator), and checked strike by strike against the takes (`scripts/lcg.py`).
 
 | what | measured | engine | tolerance | points |
 |---|---|---|---|---|
-| draw per note | a whole number of raw pan steps, added to the element pan, clamped to raw 1-127, then the balance law; none at depth 0, every depth from 1 up spreads | `laws::randomPanSteps` (`pan_random`) at note-on | - | all takes |
-| distribution | peaked at 0, tails falling off linearly: a triangle fits every depth better than a uniform draw (log-likelihood at depths 8, 16, 32: -379, -538, -628 against -413, -556, -645) | the difference of two uniform draws on 0..W | - | 192 strikes per depth |
-| half-width W (best fit at depths 1, 2, 4, 6, 8, 10, 16, 24, 32, 48, 64, 96, 127) | 1, 1, 2, 2, 4, 4, 10, 13, 16, 22, 33, 50, 52; strikes at depth 127 reach +-60 | W = (depth + 1) / 2 | within 3 steps up to depth 96; depth 127 reads 52 against 64 | per depth as above |
+| draw per element voice | a whole number of raw pan steps, added to the element pan, clamped to raw 1-127, then the balance law; none at depth 0, every depth from 1 up spreads | `laws::randomPanSteps` (`pan_random`) at the voice's start | - | all takes |
+| distribution | the reference's: the depth picks one of 32 tables of 256 weights over -63..+63 (symmetric; widest +-1, 1, 11, 37, 63 at depths 1, 2, 16, 64, 127), a byte of its generator falls in them in the order 0, +1, -1, +2, -2, ... | the same tables | exact | every strike below |
+| generator | 8 bits, x 179 + 17 mod 256 from 0: 128 states, odd and even bytes in turn; stepped twice for every element voice, the first step its pan byte; with the law, a path through the generator's states explains every strike of every take at the exact step (2880 strikes at depths 1-127 and element pans 32 and 96, plus 96 at `lfo010`; shuffled strikes leave 13-150 a take unexplained) | `laws::panDrawStep`, twice in `startLayer`, from 0 at a reset | exact | 16 takes |
+| left lean (was "not explained") | at depths 96 and 127 about 63% of the strikes go left (118/70, 123/66, 116/60); the pan bytes are every other state, so they come from one parity at a time: over 64 voices at depth 127 the odd states give 51 left and 12 right, the even ones 29 and 34; the takes mix the two, which is the 63% | the generator's odd states from a reset (51/12 at depth 127 over 64 voices) | the engine leans further left than the takes: no LFO draws between voices (D30) | `p32_`/`p96_depth096`, `127` |
+| other draws | something else steps the same generator once about every 1.2 s (47 extra steps in 192 strikes at every depth, part LFO speed 10 as at 32); at part LFO speed 50 about 4 a second (118 in 96 strikes): the LFOs draw from it too | none | the sequence (D30) | `p32_depth127_lfo010`, `lfo050` |
 
-Not reproduced: the reference's draw sequence (the engine's own generator, restarted at a reset). Unexplained: at depths 96 and
-127 about 63% of the strikes go left of the element pan, at every element pan (depth 64 and below are symmetric); the engine
-draws symmetrically. Not measured: stereo key banks (the same balance law, mono and stereo alike, (c)). The borrowed law of the
-first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
-`random_pan`.
+Not measured: stereo key banks (the same balance law, mono and stereo alike, (c)); which LFO makes the 1.2 s draws. The
+first two builds' laws (+-(depth - 1) / 4 uniform, then a triangle within +-(depth + 1) / 2 fitted to these takes) are
+replaced. Engine: `pan_random`; core test `random_pan`.
 
 ## Known differences (this engine's register)
 
@@ -823,6 +824,7 @@ first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong a
 | D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
 | D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
+| D30 | Random pan depth's draw sequence (`pan_random`) | the reference's LFOs step the same 8-bit generator as the voices (one step about every 1.2 s in the probe, more at a fast part LFO), so its pan bytes move between the generator's odd and even states; the engine's LFOs do not, so from a reset its voices take the odd states only: at depth 127, 51 of 64 left against the reference's 63% in the takes ((u)) | open (which LFOs draw, and when, is not measured) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.
