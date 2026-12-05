@@ -441,8 +441,9 @@ int main(int argc, char** argv) {
     if (m == "time") return timeAll(argc, argv);
     if (m == "check") return check();
     if (m == "kernels") {
+        // the bank on an 8 KB boundary (the first-level cache's way size): its cache sets stay put when the code before it grows
         printf("// SPDX-License-Identifier: AGPL-3.0-or-later\n// Written by `pcbench kernels` from kernelTap() (core/core.cpp): the interpolation bank (core/voices.h).\n"
-               "#include \"pcore.h\"\n\nnamespace pcm {\n\nalignas(64) const float kSinc[kKernelBank * kKernelFloats] = {\n");
+               "#include \"pcore.h\"\n\nnamespace pcm {\n\nalignas(8192) const float kSinc[kKernelBank * kKernelFloats] = {\n");
         for (int k = 0; k < kKernelBank; ++k) {
             printf("    // cutoff %.2f\n", kernelCut(k));
             for (int ph = 0; ph < kKernelFloats / kTaps; ++ph) {
