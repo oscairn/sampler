@@ -125,5 +125,16 @@ float partLfoDepth(int dest, int depth) noexcept;
 // the sample and hold waves one value a cycle (`seed` picks the sequence); the user wave its steps / 64
 float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int slope, uint32_t seed) noexcept;
 
+// ---- portamento ----
+// Measured on the reference (docs/acceptance.md (w)), with its time tables read from its code. A gliding note starts at the
+// pitch of the sound's last note and moves to its own in a straight line in cents, in steps of kGlideTick seconds (one clock
+// for the engine); the time picks a rate index (portamentoIndex), the index a rate (portamentoCentsPerSecond).
+constexpr double kGlideTick = 440.0 / 44100.0;
+// The rate index of a time 1-127 (time 0 does not glide), and, in the time modes (1 time 1, 3 time 2), of a glide over
+// `cents`: the index whose rate is nearest the time's rate x cents / 1200 (so a glide takes about as long as an octave
+// does in the rate modes).
+int portamentoIndex(int time, int timeMode, double cents) noexcept;
+double portamentoCentsPerSecond(int index) noexcept;
+
 }  // namespace laws
 }  // namespace pcm

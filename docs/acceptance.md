@@ -791,6 +791,46 @@ draws symmetrically. Not measured: stereo key banks (the same balance law, mono 
 first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
 `random_pan`.
 
+## (w) Portamento against the reference
+
+Recordings (run portamento-2026-12-04, README there; `esp_seq` through `rec-chunked.sh`, real time): one AWM2 part, one `Sine`
+element (key 60 at 261.6 Hz), effects off, Portamento Switch on in the part and the performance. Takes: rate 1, full-time,
+re-struck notes 60, 72, 60, 84, 60 (or 60, 62, 60 at slow times) at times 0, 1, 2, 3, 4, 8, 16, 24, 32, 48, 64, 80, 96, 112,
+120, 127; time 64 in time modes 1-3 and times 16 and 100 in time 1 over +-2, +-12, +-24 semitones; fingered and full-time,
+poly and mono, legato and re-struck; a mono top key released over a held one; a note while the last still glides (time 100);
+the performance's switch off; the performance's time offset -32. The pitch of each note from the sine's zero crossings, period
+by period (`scripts/an.py`, `table.py`).
+
+The reference's code, read for the tables (its `_CalcPortamentoRate`, AWM at 0x70ce1c, FM at 0x6f86e8; `_dtg_SetPortamento`
+at 0x70cc30): the time picks a rate index from a 128-byte table (0x20e6de2); in time modes 1 and 3 (the `(mode | 2) == 3` test)
+the index is the one whose value in a 128-entry table (0x20e6e64) is nearest that table's value at the time's index x the
+distance in cents / 1200 (a multiply by 0x1b4e81b5 and a shift by 39 is the division by 1200); a time below 1 sets no start
+offset; two of the cases clamp the distance to 1200 cents. Both tables are in `core/measured.cpp`.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| path | a straight line in cents (not in frequency), in equal steps 9.977 ms apart (440 samples at 44.1 kHz) on a clock not tied to the note: the first step 0-10 ms after the onset | the glide's cents less a step at each tick of one engine clock (`laws::kGlideTick`) | - | every gliding note |
+| rate 1, cents a second, times 1, 2-4, 8, 16, 24, 32, 48, 64, 80, 96, 100, 112, 120, 127 | 42988, 37936, 33817, 24861, 17600, 13108, 7201, 3664, 1781, 753, 593, 242.3, 108.5, 12.13 (the same for every interval and both directions; times 2, 3 and 4 alike, as their rate index is) | the index's table value / 1.2775: 43004, 37977, 33824, 24860, 17598, 13102, 7201, 3663, 1780, 753, 594, 242.7, 108.0, 11.74 | within 0.4% but time 127 (3.2% slow) | 14 times |
+| time 0 | no glide | none | - | 11 notes |
+| time 1 / time 2 | about the octave's time for any interval (time 64: 0.31-0.34 s for 2, 12 and 24 semitones); the step is the nearest index's (time 64 over 2400 cents: 71.86 cents a step, index 96's 71.85; time 16 over 2400: 490.7, index 120's table / 1.2775 = 490.8; time 100 over 200 and 2400: index 7 and 48 within 1%) | the code's nearest index, its rate | as rate 1 | 3 takes |
+| rate 2 / time 2 | start at most an octave away (24 semitones up or down glide from 12 away) | the distance clamped to +-1200 cents | - | 4 notes each |
+| fingered / full-time | fingered glides only while another key is down (poly and mono); full-time every note, also after the last note ended | as measured | - | 4 takes |
+| the source | the last note's key, not where its glide had got to (time 100: 84 struck 0.4 s into a glide from 60 to 72, at 200 cents above 60, starts at 72, 1200 cents below, not 2200) | `glideFrom_`, the last note's key | - | 1 take |
+| mono, a top key released over a held one | the held key comes back gliding, in both modes | the restarted held key glides (it counts as held) | - | 2 takes |
+| the performance's switch and time offset | switch off: no glide; offset -32 at part time 64 plays time 32 (130.8 cents a step) | not in the engine: the converter's (it writes `portamento` = the part's time when both switches are on; the offset is not added yet) | - | 2 takes |
+
+The engine's render (`pcbench render` with a 441 Hz sine, the takes' own events; `scripts/compare.py`) against the reference's,
+each note's path aligned on its onset: rate 1 time 64, octave: glide 318 against 311 ms (up), 321 against 327 ms (down), path
+rms 31 and 21 cents, 4-5 cents with the best shift within 10 ms (the two clocks' phases); time 112 and time 100 in time 1: path
+rms 0.8-4.6 cents; time 127: 16.77 against 16.23 s over 200 cents (rms 5 cents); time 64 in rate 2 and time 2: path rms 2-36,
+shifted 1.5-7 cents; times 1 and 16: glides of 2-10 steps, path rms 21-214 cents on the onset (a step's phase), 3-66 shifted.
+Not compared through `pcbench`: mono (its note-off finds no key whose voice mono cut); the core test covers fingered legato.
+
+Not measured: velocity or other controllers on the time, the Legato Slope, other sample rates (the tick is taken as 9.977 ms at
+every rate), key-off elements under portamento (they sound at their pitch), a note held back by a key-on delay (it glides from
+its start). The first build's law (read from the code alone: only times 1-3 glide, a straight line in the step, "modes" 0-3)
+was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portamentoCentsPerSecond`; core test `portamento`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |

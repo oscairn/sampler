@@ -1676,6 +1676,54 @@ static void randomPan() {
     }
 }
 
+// Portamento (measured, docs/acceptance.md (w)): the rate index of a time and time mode, the rate of an index, and the glide
+// through the core: from the last note's key in a straight line in cents, a step each tick of the glide clock; time 0 none;
+// fingered only while another key is down; rate 2 starts at most an octave away; time 1 takes an octave's time.
+static void portamento() {
+    CHECK(laws::portamentoIndex(2, 0, 1200) == 118 && laws::portamentoIndex(5, 0, 1200) == 118 && laws::portamentoIndex(64, 0, 2400) == 81);
+    CHECK(laws::portamentoIndex(64, 1, 1200) == 81 && laws::portamentoIndex(64, 1, 2400) == 96 && laws::portamentoIndex(16, 1, -2400) == 120);
+    CHECK(laws::portamentoIndex(100, 1, 200) == 7 && laws::portamentoIndex(100, 3, 1200) == 32);
+    // measured (cents a second): time 64 3664, time 127 12.13, time 1 42988
+    NEAR(laws::portamentoCentsPerSecond(81), 3664.5, 3664.5 * 0.002);
+    NEAR(laws::portamentoCentsPerSecond(0), 12.13, 12.13 * 0.04);
+    NEAR(laws::portamentoCentsPerSecond(119), 42988, 42988 * 0.002);
+    // a 441 Hz sine at root 60; the pitch (cents from key 60) over a window of the output, from its rising zero crossings
+    auto cents = [](const std::vector<float>& o, double a, double b) {
+        double first = -1, last = -1; int n = 0;
+        for (size_t i = size_t(a * 44100) + 1; i < size_t(b * 44100) && i < o.size() / 2; ++i)
+            if (o[2 * i - 2] < 0 && o[2 * i] >= 0) { const double t = double(i) - 1 + o[2 * i - 2] / (o[2 * i - 2] - o[2 * i]); if (first < 0) first = t; last = t; ++n; }
+        return n < 2 ? -9999.0 : 1200 * std::log2(44100.0 * (n - 1) / (last - first) / 441.0);
+    };
+    // two notes 0.2 s apart (the first released at the second unless `legato`); the second note's output
+    auto play = [](const char* part, int second, bool legato) {
+        const std::string text = std::string("oscairn-sampler-sound/0\npart ") + part + "\nsample s\n"
+            "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+        Rig r(text.c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(8820);
+        if (!legato) r.core->noteOff(0);
+        r.core->noteOn(1, 0, 0, second, 1.0f);
+        return r.run(44100);
+    };
+    {   // time 64, an octave up: 36.56 cents a tick (9.977 ms) from 1200 below; there by 0.33 s
+        const auto o = play("portamento=64", 72, false);
+        for (double t : {0.05, 0.1, 0.15, 0.2, 0.25}) NEAR(cents(o, t - 0.005, t + 0.005), 3664.5 * t, 45.0);
+        NEAR(cents(o, 0.4, 0.5), 1200.0, 1.0);
+    }
+    {   // the same down two octaves: twice as long
+        const auto o = play("portamento=64", 36, false);
+        NEAR(cents(o, 0.45, 0.47), -2400.0 + 2400.0 - 3664.5 * 0.46, 45.0);
+        NEAR(cents(o, 0.8, 0.9), -2400.0, 1.0);
+    }
+    NEAR(cents(play("portamento=0", 72, false), 0.01, 0.05), 1200.0, 1.0);                          // time 0: none
+    NEAR(cents(play("portamento=64 portamento_mode=0", 72, false), 0.01, 0.05), 1200.0, 1.0);       // fingered, re-struck: none
+    NEAR(cents(play("mono=1 portamento=64 portamento_mode=0", 72, true), 0.095, 0.105), 366.0, 45.0);  // fingered, legato (mono): glides
+    NEAR(cents(play("portamento=64 portamento_time_mode=2", 84, false), 0.095, 0.105), 1566.0, 45.0);  // rate 2: from an octave below
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.095, 0.105), 720.0, 75.0);   // time 1: index 96, about twice as fast
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.4, 0.5), 2400.0, 1.0);
+}
+
 // Streamed voices play exactly as the same audio in memory: one-shots, transposed up two octaves and more,
 // over blocks split by events; a voice whose stream comes too late is shed with a short fade, counted, and ends.
 static void streaming() {
@@ -1711,7 +1759,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
-        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan},
+        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"portamento", portamento},
         {"streaming", streaming},
     };
     for (auto& t : tests) {
