@@ -178,3 +178,9 @@ X(VelXfade, "vel_xfade", 0, 127, 0)
 // alternate pan depth (as displayed, -64..+63; 0 none): the sound's side flips at every note-on, the sign the first
 // side, the magnitude the depth in raw pan steps (+63: 64) added to the element pan before the balance law
 X(PanAlternate, "pan_alternate", -64, 63, 0)
+// sound format v1 drum kits (docs/sound-format.md, "Drum kits"): the drum key parameters that no element parameter
+// expressed, in the reference's raw units (research/YamahaMODXRevEng docs/params/drum-key.md:11,13,21). Defaults 0:
+// every sound without them is unchanged
+X(ReceiveNoteOff, "receive_note_off", 0, 1, 0)
+X(AlternateGroup, "alternate_group", 0, 127, 0)
+X(KeyOutput, "key_output", 0, 95, 0)

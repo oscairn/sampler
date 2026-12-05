@@ -42,6 +42,10 @@ int findPartParam(const char* id, size_t length);  // -1 if none
 // ---- the sound (format v1; v0 reads unchanged) ---------------------------------------------------
 constexpr uint16_t kFormatVersion = 1;
 constexpr uint32_t kMaxSamples = 1024, kMaxElements = 32, kMaxRegions = 1024, kMaxRefBytes = 255, kMaxWaveforms = 32;
+// The most elements a parsed sound holds: a drum kit's keys (the reference's drum part has 73, C0..C6:
+// research/YamahaMODXRevEng docs/engines.md:16, docs/pfm-format.md:62). A sound that is not a kit plays at most
+// kMaxElements (compile() refuses more).
+constexpr uint32_t kMaxKitKeys = 73;
 
 struct Element {
     int16_t v[kParamCount];
@@ -63,7 +67,7 @@ struct Region {
 struct SoundData {
     int16_t part[kPartParamCount];
     uint32_t samples = 0, elements = 0, regions = 0;
-    Element element[kMaxElements];
+    Element element[kMaxKitKeys];
     Region region[kMaxRegions];
     uint8_t refLength[kMaxSamples];
     char ref[kMaxSamples][kMaxRefBytes + 1];  // abstract sample references, NUL-terminated

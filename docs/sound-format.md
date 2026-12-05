@@ -4,8 +4,8 @@ A sound is one blob: element parameter sets in the reference's raw units, and wh
 either regions over sample references, or a waveform (an Oscairn Waveform file, named by its id) that
 the engine expands into regions when it prepares the sound. `core/sound.cpp` writes, reads, validates
 and expands it; the text form is for tests and hand-written sounds. Version 1 only adds to version 0:
-a version 0 blob or text reads exactly as before, and a sound without waveforms is written as version 0.
-A reader refuses a later version.
+a version 0 blob or text reads exactly as before, and a sound without waveforms that is not a drum kit
+is written as version 0. A reader refuses a later version.
 
 ## Blob (little-endian)
 
@@ -15,10 +15,10 @@ A reader refuses a later version.
 | 4 | u16 version (0 or 1), u16 flags (0) |
 | 8 | u32 size of the whole blob |
 | 12 | u32 CRC-32 (IEEE) of bytes 16 to the end |
-| 16 | u16 samples, u16 elements, u16 regions, u16 part parameters (182 now; a blob with fewer, written before the later ones were added, reads with those at their defaults) |
+| 16 | u16 samples, u16 elements, u16 regions, u16 part parameters (185 now; a blob with fewer, written before the later ones were added, reads with those at their defaults) |
 | 24 | part parameters, i16 each, in `core/partparams.inc` order |
 | | samples: u8 length, then the reference's bytes (no NUL): in version 0 a relative path (no `..` segment, no leading `/`); in version 1 `sample:` and the sample's id as 64 lowercase hex digits |
-| | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default |
+| | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default; at most 32, or 73 in a drum kit |
 | | regions, 32 bytes each: u8 lokey, hikey, lovel, hivel, root; i8 transpose; u8 loop (0 none, 1 forward); u8 0; u16 element; u16 sample; i32 tune (1/100 cent); i32 level (1/100 dB); i16 pan (1/100 of -100..100); u16 0; u32 loop start; u32 loop end (exclusive) |
 | | version 1 only: u16 W (0 to 32), then W waveform ids, 32 bytes each |
 
@@ -29,20 +29,49 @@ semitones; 0) and `fine` (-64 to +63, raw; 0). The element's level and pan stay 
 `amp_pan`.
 
 Validation refuses: a wrong magic, version, flags or size, a CRC mismatch, counts above the limits
-(1024 samples, 32 elements, 1024 regions, 32 waveforms), no element, a part or element value outside its
-range, element indices out of order or unknown, a bad reference, a region with a bad range, root, tune
-(±12,000 cents), level (-144 to +48 dB), pan, element or sample index, a loop with start not below end,
-loop points without a loop, non-zero reserved bytes, trailing bytes; an element naming a waveform the
-sound does not list, an element with both a waveform and regions, an element with a waveform whose
-key or velocity limits are inverted, and a sound with neither a region nor an element on a waveform. A
-version 0 sound needs at least one sample and one region; a version 1 sound whose elements all play
-waveforms has none. Every single-byte corruption and every truncation of a test blob is refused
-(`tests/core`).
+(1024 samples, 32 elements, 1024 regions, 32 waveforms; 73 elements in a drum kit), no element, a part
+or element value outside its range, element indices out of order or unknown, a bad reference, a region
+with a bad range, root, tune (±12,000 cents), level (-144 to +48 dB), pan, element or sample index, a
+loop with start not below end, loop points without a loop, non-zero reserved bytes, trailing bytes; an
+element naming a waveform the sound does not list, an element with both a waveform and regions, an
+element with a waveform whose key or velocity limits are inverted, and a sound with neither a region
+nor an element on a waveform. A version 0 sound needs at least one sample and one region; a version 1
+sound whose elements all play waveforms has none. A drum kit is refused as "Drum kits" below says. Every
+single-byte corruption and every truncation of a test blob is refused (`tests/core`).
 
 Parameter indices are stable: `params.inc` and `partparams.inc` only grow at their ends; a new
 parameter's default must be the behavior sounds had without it. So the part's `key_assign` (0 single, 1 multi)
 defaults to multi: the notes on one key stack, as before it existed. Single ends the same sound's earlier notes on
 that key with the measured fade (a straight line in dB, 25 ms per 60 dB; docs/acceptance.md (x)) and their NOTE_END.
+
+## Drum kits
+
+A drum kit is a version 1 sound with the part parameter `drum_kit` = 1 (0, the default, is every other
+sound). Its elements are drum keys, one per key: an element's key is `key_lo` = `key_hi`, and the key is
+0 to 72, the reference's 73 keys C0..C6 (research/YamahaMODXRevEng `docs/engines.md`, `docs/pfm-format.md`:
+the drum part is `[73] key` blocks, C0..C6). A kit has at most 73 elements, and no regions and no
+waveforms: its elements are the sound, and a key that is off (the reference's Drum Key Switch) is not
+written, as the converter drops an element that is off. A sound that is not a kit keeps at most 32
+elements.
+
+A drum key plays at its own pitch: the element's region (playback is not built) has its root at the key
+and no transpose, so the key's sample plays at the key it is played on; the element's `coarse` and
+`fine` tune it from there, as the reference's drum key Coarse and Fine Tune.
+
+The drum key parameters no element parameter expressed are appended at the end of `params.inc`, with
+defaults that leave every existing sound unchanged: `receive_note_off` (0 or 1; 0), `alternate_group`
+(0 to 127; 0) and `key_output` (0 to 95, the reference's Drum Key Output Select; 0). The other drum key
+parameters are element parameters already (`amp_level`, `amp_pan`, `pan_random`, `pan_alternate`,
+`element_connection`, `amp_velsens`, `ampeg_*`, `coarse`, `fine`, `pitch_velsens`, `fil_*`, `eq_*`) or
+the part's `key_assign`; the key's reverb and variation sends have no parameter (the format has no
+sends).
+
+A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, an element's key
+limits are not one key or its key is above 72, two elements are on one key, an element names a waveform,
+the sound has a region or a waveform, or the sound is version 0 (a kit has no region, which version 0
+requires). A sound that is not a kit is refused with more than 32 elements. `compile()` refuses a kit
+(playback is not built), and `notCovered()` reports `drum_kit` and the three new parameters at any value
+other than their defaults.
 
 ## Text form
 
