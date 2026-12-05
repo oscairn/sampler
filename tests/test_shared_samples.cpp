@@ -165,17 +165,35 @@ TEST(elements_of_one_waveform_play_independently_and_share_it) {
     const std::string wfStereo = writeWaveform("stereo", 0, 0);
     CHECK(!wfStereo.empty());
     const std::string headS = "oscairn-sampler-sound/1\nwaveform " + wfStereo + "\n";
-    Inst x, y;
-    const long h0 = heapInUse();
-    CHECK(x.load(stateWith(headS + a)));
-    const long h1 = heapInUse();
-    CHECK(y.load(stateWith(headS + a + b)));
-    const long h2 = heapInUse();
-    CHECK_EQ(memoryOf(y).asset_bytes, memoryOf(x).asset_bytes);
-    CHECK(memoryOf(x).asset_bytes >= 150000u * 2 * 2);
-    if (h0 >= 0) {
-        std::printf("  one element: heap +%ld, two elements of the waveform: +%ld\n", h1 - h0, h2 - h1);
-        CHECK((h1 - h0) - (h2 - h1) >= 150000L * 2 * 2 / 4);  // the second sound's samples were held already
+    // The heap is the process's, and the plugin's I/O thread runs beside these reads: pay the shape's first uses (a
+    // waveform's first decode, a two-element sound, the pools) on a sound of another waveform before the window, let
+    // the I/O thread settle before each read, and take each window's smallest of three, since a thread allocating
+    // beside a read can only add to a window.
+    {
+        Inst warm;
+        CHECK(warm.load(stateWith(head + a + b)));
+    }
+    long one = -1, two = -1;
+    for (int k = 0; k < 3; ++k) {
+        Inst x, y;
+        x.streaming->settle(x.p);
+        const long h0 = heapInUse();
+        CHECK(x.load(stateWith(headS + a)));
+        x.streaming->settle(x.p);
+        const long h1 = heapInUse();
+        CHECK(y.load(stateWith(headS + a + b)));
+        y.streaming->settle(y.p);
+        const long h2 = heapInUse();
+        CHECK_EQ(memoryOf(y).asset_bytes, memoryOf(x).asset_bytes);
+        CHECK(memoryOf(x).asset_bytes >= 150000u * 2 * 2);
+        if (h0 >= 0) {
+            if (one < 0 || h1 - h0 < one) one = h1 - h0;
+            if (two < 0 || h2 - h1 < two) two = h2 - h1;
+        }
+    }
+    if (one >= 0) {
+        std::printf("  one element: heap +%ld, two elements of the waveform: +%ld\n", one, two);
+        CHECK(one - two >= 150000L * 2 * 2 / 4);  // the second sound's samples were held already
     }
 }
 
