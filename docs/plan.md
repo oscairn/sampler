@@ -59,6 +59,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
 | portamento (`portamento`) | 243 | 276 | yes | done: `portamento`, `portamento_mode`, `portamento_time_mode`, measured (acceptance w); core test `portamento`. The converter still writes only `portamento` (the time when both switches are on): the mode, the time mode and the performance's time offset are not carried yet |
 | Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
+| Overlapping key banks | - | - | yes | done: a key two banks both reach at the same velocity belongs to the later bank (measured, acceptance (y)); core test `overlapping_key_banks` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | open |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
 | controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | open |
