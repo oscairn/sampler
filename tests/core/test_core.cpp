@@ -1043,6 +1043,63 @@ static void velocityCrossFade() {
     CHECK(expand(*a, &wd, *b, err, sizeof err) && b->region[0].loVel == 40 && b->region[1].hiVel == 100);
 }
 
+// Key banks that overlap: a key two banks both reach belongs to the later bank, so a note starts one region and
+// plays that bank alone (measured: the "Rd 73 Chill" KEYBOARD part, element 3, key 48, issue #19).
+static void overlappingKeyBanks() {
+    std::unique_ptr<SoundData> a(new SoundData), b(new SoundData);
+    char err[256] = {};
+    KeyBank kb[2] = {{0, 48, 1, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {48, 127, 1, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    const char* refs[1] = {"sample:1111111111111111111111111111111111111111111111111111111111111111"};
+    WaveformData wd{kb, 2, refs, 1};
+    const std::string v1 = "oscairn-sampler-sound/1\nwaveform " + std::string(64, 'a') + "\nelement waveform=1\n";
+    CHECK(readText(v1.c_str(), *a, err, sizeof err) && expand(*a, &wd, *b, err, sizeof err));
+    CHECK(b->regions == 2 && b->region[0].loKey == 0 && b->region[0].hiKey == 47 && b->region[1].loKey == 48 && b->region[1].hiKey == 127);
+    {
+        // with coarse tune the banks serve keys lo - c..hi - c, and so does the boundary
+        const std::string v1c = "oscairn-sampler-sound/1\nwaveform " + std::string(64, 'a') + "\nelement waveform=1 coarse=2\n";
+        std::unique_ptr<SoundData> ac(new SoundData), bc(new SoundData);
+        CHECK(readText(v1c.c_str(), *ac, err, sizeof err) && expand(*ac, &wd, *bc, err, sizeof err));
+        CHECK(bc->regions == 2 && bc->region[0].hiKey == 45 && bc->region[1].loKey == 46);
+        // velocity layers of each range (canonical order puts the earlier range's second layer between): both earlier
+        // layers end below the later range
+        KeyBank kl[4] = {{0, 48, 1, 64, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 48, 65, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0},
+                         {48, 127, 1, 64, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {48, 127, 65, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+        WaveformData wl{kl, 4, refs, 1};
+        std::unique_ptr<SoundData> bl(new SoundData);
+        CHECK(expand(*a, &wl, *bl, err, sizeof err) && bl->regions == 4);
+        for (uint32_t i = 0; i < bl->regions; ++i)
+            CHECK(bl->region[i].loKey == 0 ? bl->region[i].hiKey == 47 : bl->region[i].loKey == 48 && bl->region[i].hiKey == 127);
+    }
+    // the note at 48 starts the later bank's region only
+    std::vector<int16_t> pcm(size_t(30000 + kGuardPre + kGuardPost), 16384);
+    SampleView sv{pcm.data() + kGuardPre, 30000, 1, 44100.f};
+    std::vector<SampleView> views(b->regions, sv);
+    std::unique_ptr<Compiled> c(new Compiled);  // the heap, as Rig: too large for Windows' 1 MB stack
+    CHECK(compile(*b, views.data(), *c, err, sizeof err));
+    std::unique_ptr<Core> core(new Core);
+    core->prepare(48000);
+    core->install(0, c.get());
+    core->setGain(0, 1, 0);
+    core->noteOn(0, 0, 0, 48, 20 / 127.0f);
+    CHECK(core->elementVoices() == 1);
+    std::vector<float> L(4800), R(4800);
+    core->render(L.data(), R.data(), 4800, 0);
+    double sum = 0;
+    for (int i = 0; i < 4800; ++i) sum += L[i] * L[i] + R[i] * R[i];
+    const double both = 10 * std::log10(sum / (2 * 4800) + 1e-30);
+    // the same note with the banks written out as they are (both reaching 48) starts two and is louder
+    const std::string v0 = "oscairn-sampler-sound/0\nsample s\nelement ampeg_decay1=127 ampeg_decay2=127\n"
+                           "region key=0-48 vel=1-127 root=60 element=0 sample=0 loop=100-29000\n"
+                           "region key=48-127 vel=1-127 root=60 element=0 sample=0 loop=100-29000\n";
+    Rig r(v0.c_str(), constant(30000, 16384), 44100.f, 44100);
+    r.core->noteOn(0, 0, 0, 48, 20 / 127.0f);
+    const auto o = r.run(4410);
+    double overlap = 0;
+    for (int i = 0; i < 4410; ++i) overlap += o[2 * i] * o[2 * i] + o[2 * i + 1] * o[2 * i + 1];
+    const double two = 10 * std::log10(overlap / (2 * 4410) + 1e-30);
+    CHECK(both < two - 1.0);  // one region, not two
+}
+
 // Elements 2-8 with the filter thru play 5.625 dB below element 1 (measured: docs/acceptance.md (i));
 // with a filter, the element's number changes nothing.
 static void elementNumber() {
@@ -1938,7 +1995,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
-        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
+        {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger},
     };
     for (auto& t : tests) {
