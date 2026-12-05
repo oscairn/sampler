@@ -1676,9 +1676,10 @@ static void randomPan() {
     }
 }
 
-// Alternate pan depth (measured on the reference, docs/acceptance.md (D29)): each note of the element takes the other
-// side, the parameter's sign the first note after the sound is installed or reset, in raw pan steps added to the element
-// pan and the key bank pan before the balance law.
+// Alternate pan depth (measured on the reference, docs/acceptance.md (v)): the sound's side flips at every note-on (a
+// note-off does not flip it), the parameter's sign the first note after the sound is installed or reset, in raw pan steps
+// added to the element pan and the key bank pan before the one clamp and the balance law; +63 moves 64 steps; the
+// key-off elements take the sound's own key-off side, flipped at each note's key-off start.
 static void alternatePan() {
     struct LR { float l, r; };
     auto gains = [](int pan) { LR g{1.0f, 1.0f}; laws::balanceGains(pan, g.l, g.r); return g; };
@@ -1725,14 +1726,42 @@ static void alternatePan() {
         NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
         NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
     }
-    {   // a key-off element takes the side of the note it ends, not the direction at the note's end
+    {   // a note-off between note-ons does not flip the side: right, then left with the first note's off between
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_alternate=16", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        for (int note = 0; note < 3; ++note) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR g = gains(note % 2 ? 48 : 80);
+            NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+            r.core->noteOff(0);
+            r.run(4800);
+        }
+    }
+    {   // +63 moves 64 steps: element pan 32 to 96, then 32 - 64 clamped to 1 (measured A_p32_dp63)
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 amp_pan=32 pan_alternate=63", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        for (int pan : {96, 1}) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR g = gains(pan);
+            NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+        }
+    }
+    {   // key-off elements: their own side, not their note's (measured D_p64_dp32_keyoff_nested): notes A then B, B's
+        // key-off sound first takes the parameter's side (right), A's then the other (left), though A's note was right
         Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=16 xa_control=2", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
         r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        r.core->noteOff(1);
+        auto o = r.run(4800);
+        const LR b = gains(80), a = gains(48);
+        NEAR(o[2 * 4000], 16384 * kUnit * b.l, 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * b.r, 1e-7);
         r.core->noteOff(0);
-        const auto o = r.run(4800);
-        const LR g = gains(80);
-        NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
-        NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+        o = r.run(4800);
+        NEAR(o[2 * 4000], 16384 * kUnit * (a.l + b.l), 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * (a.r + b.r), 1e-7);
     }
     {   // the element pan and the alternate steps add before the clamp: hard right stays silent on the left
         Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 pan_alternate=16", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);

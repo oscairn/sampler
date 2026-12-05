@@ -894,7 +894,7 @@ void Core::install(uint32_t s, const Compiled* c) {
     sound_[s] = c && c->loaded ? c : nullptr;
     lfoStart_[s] = -1;  // the part LFO starts with the next note
     lfoBeat_[s] = 0;
-    altSide_[s] = 0;  // the alternate pan starts over
+    altSide_[s] = altOffSide_[s] = 0;  // the alternate pans start over
     monoNote_[s] = 0;   // the mono part has no sounding note now
     for (auto& g : cycle_[s]) g = 0;
     draw_[s] = 0x2545f491u;
@@ -974,16 +974,14 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     }
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
     const uint32_t plays = s->select ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
-    // alternate pan depth (D29, measured): the sound's direction for this note, the parameter's sign the first note
-    // after the sound is installed or reset, flipped once a note; the note's mask carries it to the layers it starts
-    const uint32_t altOn = altSide_[sound];
+    // alternate pan depth (measured, docs/acceptance.md (v)): the sound's side for this note, the parameter's sign the
+    // first note after the sound is installed or reset, flipped at every note-on (a note-off does not flip it)
+    sl.altSide = altSide_[sound];
     altSide_[sound] ^= 1u;
-    uint32_t seen = 0;  // the elements this note has taken a side for (alternate pan depth)
     for (uint32_t i = 0; i < s->regions && sl.layers < kMaxLayers; ++i) {
         const Region& r = s->region[i];
         if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !(plays >> r.element & 1)) continue;
         const int16_t* ev = s->element[r.element].v;
-        if (ev[PanAlternate] && !(seen >> r.element & 1)) { seen |= 1u << r.element; sl.altMask |= altOn << r.element; }
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
         // a key-on delay holds the layer back (time lengths only: a note length at the tempo is reported)
         const int64_t delay = ev[KeyOnDelay] && !ev[KeyOnDelayNote] ? std::llround(laws::keyOnDelaySeconds(ev[KeyOnDelay]) * sr_) : 0;
@@ -991,7 +989,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
             if (sl.layers + sl.pending < kMaxLayers) { sl.pendRegion[sl.pending] = uint16_t(i); sl.pendAt[sl.pending] = clock_ + delay; ++sl.pending; }
             continue;
         }
-        startLayer(voice, *s, i, key, vel, vel2048, channel, int(sl.altMask >> r.element & 1));
+        startLayer(voice, *s, i, key, vel, vel2048, channel, sl.altSide);
     }
     if (sl.pending) ++pendingSlots_;
     sl.on = sl.layers > 0 || sl.keyOff || sl.pending;
@@ -1061,13 +1059,12 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.levelRest = level;
     v.level = level * laws::levelGain(e[AmpLevel]);
     // pan: the key bank's pan (the region's, -100..100 as raw 1..127) and the element's added in raw
-// steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c));
+    // steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c));
     // random pan depth (D27, measured): each note a whole number of raw steps, triangular within +-(depth + 1) / 2, drawn
     // only when the depth is not 0 (a sound without it draws nothing, as before)
     const int bankPan = int(std::lround(float(r.pan) / 10000.0f * 63.0f));
     const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0;
-    // alternate pan depth (D29, measured): the sound's side for this note, the parameter's sign the first note, in raw
-    // steps in the same sum
+    // alternate pan depth (measured, docs/acceptance.md (v)): the note's side, in raw steps in the same sum, one clamp
     const int alt = e[PanAlternate] ? laws::alternatePanSteps(e[PanAlternate], altSide) : 0;
     v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw + alt)));
     laws::balanceGains(v.panRaw, v.panL, v.panR);
@@ -1295,11 +1292,15 @@ void Core::startKeyOff(uint32_t voice) {
     sl.keyOff = false;
     const Compiled* s = sound_[sl.sound];
     if (!s) return;
+    // alternate pan depth (measured, docs/acceptance.md (v)): the key-off elements take the sound's own key-off side,
+    // the parameter's sign the first time, flipped at each note's key-off start (not the note's own side)
+    const int altSide = altOffSide_[sl.sound];
+    altOffSide_[sl.sound] ^= 1u;
     for (uint32_t ri = 0; ri < s->regions && sl.layers < kMaxLayers; ++ri) {
         const Region& r = s->region[ri];
         if (sl.key < r.loKey || sl.key > r.hiKey || sl.vel < r.loVel || sl.vel > r.hiVel || s->element[r.element].v[TriggerMode] != 2) continue;
         const uint8_t before = sl.layers;
-        startLayer(voice, *s, ri, sl.key, sl.vel, sl.vel2048, sl.channel, int(sl.altMask >> r.element & 1));
+        startLayer(voice, *s, ri, sl.key, sl.vel, sl.vel2048, sl.channel, altSide);
         if (sl.layers > before) {
             Pool& p = pool_[sl.pool[sl.layers - 1]];
             p.v[p.n - 1].releaseAt = clock_ + std::llround(2.0 * sr_);
@@ -1338,7 +1339,7 @@ int64_t Core::startPending_() {
         const Compiled* s = sound_[sl.sound];
         for (int k = 0; k < sl.pending;) {
             if (sl.pendAt[k] > clock_) { next = std::min(next, sl.pendAt[k]); ++k; continue; }
-            if (s) startLayer(v, *s, sl.pendRegion[k], sl.key, sl.vel, sl.vel2048, sl.channel, int(sl.altMask >> s->region[sl.pendRegion[k]].element & 1));
+            if (s) startLayer(v, *s, sl.pendRegion[k], sl.key, sl.vel, sl.vel2048, sl.channel, sl.altSide);
             --sl.pending; sl.pendRegion[k] = sl.pendRegion[sl.pending]; sl.pendAt[k] = sl.pendAt[sl.pending];
         }
         if (!sl.pending) { --pendingSlots_; if (!sl.layers && !sl.keyOff && !sl.monoHeld) sl.on = false; }
@@ -1539,7 +1540,7 @@ void Core::reset() {
     for (int c = 0; c < 16; ++c) { pressure_[c] = 0; foot_[c] = 1; breath_[c] = 1; }  // the reference's rest values (inferred: the analog engine's)
     for (auto& t : lfoStart_) t = -1;  // the part LFOs start with their next note
     for (auto& b : lfoBeat_) b = 0;
-    for (uint32_t s = 0; s < kMaxSounds; ++s) { for (auto& g : cycle_[s]) g = 0; draw_[s] = 0x2545f491u; altSide_[s] = 0; }  // the cycles, draws and alternate pans start over
+    for (uint32_t s = 0; s < kMaxSounds; ++s) { for (auto& g : cycle_[s]) g = 0; draw_[s] = 0x2545f491u; altSide_[s] = altOffSide_[s] = 0; }  // the cycles, draws and alternate pans start over
 }
 
 void Core::fadeFast(Pool& p, uint32_t i) {

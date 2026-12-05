@@ -250,9 +250,10 @@ int randomPanSteps(int depth, uint32_t draw) noexcept
 
 int alternatePanSteps(int depth, int side) noexcept
 {
-    // measured (data/measurements/alternate-pan-2026-12-04): the depth is a whole number of raw pan steps, the sign of the
-    // parameter the side of the element's first note after the sound is installed or reset, the other side on the next note
-    return side ? -depth : depth;
+    // measured (data/measurements/alternate-pan-2026-12-04): whole raw pan steps, the depth's own number of them except
+    // +63 (the top), which moves 64 (from element pan 32 to 96); `side` 1 the other side
+    const int steps = depth >= 63 ? 64 : depth;
+    return side ? -steps : steps;
 }
 
 float hpfKeyCents(int kf, int key) noexcept
