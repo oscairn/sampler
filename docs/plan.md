@@ -21,7 +21,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ, the element's random pan depth | Alternate and Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
 | LFOs | element LFO (reference mode); part LFO waves, speed, tempo sync and tempo speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO random speed; other part LFO destinations |
 | Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
-| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1); portamento (measured, acceptance v) | micro tuning |
+| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1); portamento (measured, acceptance w) | micro tuning |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
 | Drum kits | - | not supported: the sound format has no drum-kit form, so every drum-kit part is muted |
 
@@ -57,7 +57,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | done: one cycle a note length of the reference's list at the host's tempo (D28); core test `part_lfo_tempo_sync`, ABI test `part_lfo_tempo_sync_follows_the_host_tempo` |
 | Alternate Pan Depth | 294 | 363 | yes | open |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
-| portamento (`portamento`) | 243 | 276 | yes | done: `portamento`, `portamento_mode`, `portamento_time_mode`, measured (acceptance v); core test `portamento`. The converter still writes only `portamento` (the time when both switches are on): the mode, the time mode and the performance's time offset are not carried yet |
+| portamento (`portamento`) | 243 | 276 | yes | done: `portamento`, `portamento_mode`, `portamento_time_mode`, measured (acceptance w); core test `portamento`. The converter still writes only `portamento` (the time when both switches are on): the mode, the time mode and the performance's time offset are not carried yet |
 | Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | open |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
