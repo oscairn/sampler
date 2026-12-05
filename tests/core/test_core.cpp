@@ -188,13 +188,13 @@ static void coverage() {
     d->element[0].v[ElementConnection] = 2;  // to insertion B: the thru level (measured), covered
     uint32_t n = notCovered(*d, g, 16);
     CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);
-    d->element[0].v[TriggerMode] = 1;   // legato: covered in a poly part (it never plays), not in a mono one
+    d->element[0].v[TriggerMode] = 1;   // legato: covered in a poly part (it never plays) and in a mono one
     d->element[0].v[EqType] = 0; d->element[0].v[EqGain2] = 70;  // a 2-band EQ with gain: covered
     n = notCovered(*d, g, 16);
     CHECK(n == 2);
     d->part[PartMono] = 1;
     n = notCovered(*d, g, 16);
-    CHECK(n == 4 && g[0].param == PartMono && g[3].param == TriggerMode);
+    CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);  // mono mode is covered
 }
 
 // docs/coverage.md agrees with notCovered(): every parameter id is named in a row of the element or
@@ -977,6 +977,72 @@ static void partVelocity() {
     CHECK(keySounds(*r.sound, 60, 1));
 }
 
+// The element's velocity cross fade (K55): the element's velocity limits (vel_lo, vel_hi) widened by the fade for the
+// selection (the expansion widens the regions; in v0 the converter writes them widened), and a straight line in
+// amplitude from 0 at the widened edge to 1 at the limit, 1 inside. Two elements split at 64/65, panned apart, so each
+// is measured on its own channel. The key banks' own velocity splits inside one element stay hard.
+static void velocityCrossFade() {
+    const std::string text = "oscairn-sampler-sound/0\nsample s\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_hi=64 vel_xfade=10\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 vel_lo=65 vel_xfade=10\n"
+                             "region key=0-127 vel=1-74 root=60 element=0 sample=0 loop=100-29000\n"
+                             "region key=0-127 vel=55-127 root=60 element=1 sample=0 loop=100-29000\n";
+    const std::string hard = "oscairn-sampler-sound/0\nsample s\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127\n"
+                             "region key=0-127 vel=1-64 root=60 element=0 sample=0 loop=100-29000\n"
+                             "region key=0-127 vel=65-127 root=60 element=1 sample=0 loop=100-29000\n";
+    const double unit = 16384 * kUnit;
+    auto play = [&](const std::string& snd, int vel, uint32_t* voices = nullptr) {
+        Rig r(snd.c_str(), constant(30000, 16384), 44100.f, 44100);
+        r.core->noteOn(0, 0, 0, 60, float(vel) / 127.0f);
+        const auto o = r.run(4410);
+        if (voices) *voices = r.core->elementVoices();
+        return std::pair<double, double>(o[2 * 4000], o[2 * 4000 + 1]);
+    };
+    // inside its limits an element is at full level; across the widened band it fades in or out
+    for (int vel : {1, 32, 54, 55, 64}) {
+        const auto p = play(text, vel);
+        NEAR(p.first, unit, 1e-6);
+        NEAR(p.second, vel <= 55 ? 0.0 : (vel - 55) / 10.0 * unit, 1e-6);
+    }
+    for (int vel : {65, 70, 74, 75, 127}) {
+        const auto p = play(text, vel);
+        NEAR(p.second, unit, 1e-6);
+        NEAR(p.first, vel >= 74 ? 0.0 : (74 - vel) / 10.0 * unit, 1e-6);
+    }
+    // without the fade the limits are hard: the lower element ends at 64, the upper starts at 65
+    for (int vel : {64, 65}) {
+        const auto p = play(hard, vel);
+        NEAR(p.first, vel == 64 ? unit : 0.0, 1e-6);
+        NEAR(p.second, vel == 65 ? unit : 0.0, 1e-6);
+    }
+    // one element whose waveform splits at 63/64 (two key banks, the element's limits 1-127): the fade does not
+    // reach across the split, so a note near it plays one region at full level
+    const std::string split = "oscairn-sampler-sound/0\nsample s\nelement ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_xfade=10\n"
+                              "region key=0-127 vel=1-63 root=60 element=0 sample=0 loop=100-29000\n"
+                              "region key=0-127 vel=64-127 root=60 element=0 sample=0 loop=100-29000\n";
+    for (int vel : {58, 63, 64, 69}) {
+        uint32_t n = 0;
+        const auto p = play(split, vel, &n);
+        CHECK(n == 1);
+        NEAR(p.first, unit, 1e-6);
+    }
+    // the expansion widens the element's limits by the fade, and only those: a bank split inside stays where it is
+    std::unique_ptr<SoundData> a(new SoundData), b(new SoundData);
+    char err[256] = {};
+    KeyBank kb[2] = {{0, 127, 1, 63, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 127, 64, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    const char* refs[1] = {"sample:1111111111111111111111111111111111111111111111111111111111111111"};
+    WaveformData wd{kb, 2, refs, 1};
+    const std::string v1 = "oscairn-sampler-sound/1\nwaveform " + std::string(64, 'a') + "\nelement waveform=1 vel_lo=40 vel_hi=100 vel_xfade=10\n";
+    CHECK(readText(v1.c_str(), *a, err, sizeof err) && expand(*a, &wd, *b, err, sizeof err));
+    CHECK(b->regions == 2 && b->region[0].loVel == 30 && b->region[0].hiVel == 63 && b->region[1].loVel == 64 && b->region[1].hiVel == 110);
+    a->element[0].v[VelLo] = 5; a->element[0].v[VelHi] = 125;  // clipped to 1-127
+    CHECK(expand(*a, &wd, *b, err, sizeof err) && b->regions == 2 && b->region[0].loVel == 1 && b->region[1].hiVel == 127);
+    a->element[0].v[VelXfade] = 0; a->element[0].v[VelLo] = 40; a->element[0].v[VelHi] = 100;
+    CHECK(expand(*a, &wd, *b, err, sizeof err) && b->region[0].loVel == 40 && b->region[1].hiVel == 100);
+}
+
 // Elements 2-8 with the filter thru play 5.625 dB below element 1 (measured: docs/acceptance.md (i));
 // with a filter, the element's number changes nothing.
 static void elementNumber() {
@@ -1381,6 +1447,99 @@ static void elementSelection() {
     }
 }
 
+// Mono mode (the part's `mono`; the fork's law, measured there: K54, xa1): a note cuts the sound's other notes'
+// element voices (the 6 ms off time); the newest held key starts again when the sounding note ends; legato elements
+// play on a note while another key is held (a held key started again counts itself), in a group with a plain element,
+// whose plain elements give way. Element 0 is plain and hard left, element 1 legato and hard right: the side that
+// sounds tells which one played.
+static void monoMode() {
+    auto sound = [](bool mono) {
+        return std::string("oscairn-sampler-sound/0\n") + (mono ? "part mono=1\n" : "") +
+               "sample s\n"
+               "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1\n"
+               "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=127 xa_control=1\n"
+               "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+               "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n";
+    };
+    auto peak = [](const std::vector<float>& o, size_t ch, size_t from) {
+        float m = 0;
+        for (size_t i = 2 * from + ch; i < o.size(); i += 2) m = std::max(m, std::fabs(o[i]));
+        return m;
+    };
+    {   // mono: the note alone plays the plain element; a second note while the first is held plays the legato one and
+        // the plain one gives way; the held key starts again when the sounding note ends, as a legato note
+        Rig r(sound(true).c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        auto o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        o = r.run(1024);
+        CHECK(peak(o, 0, 512) == 0 && peak(o, 1, 512) > 0.01);  // the legato element plays, the plain one gives way
+        CHECK(r.core->elementVoices() == 1);   // the first note's layer is cut
+        CHECK(r.core->output(0).layers == 0 && r.core->output(1).layers > 0);  // the held key's slot is silent
+        CHECK(r.core->voice(0).sounding);  // but still held: the slot stays on for the restart
+        r.core->noteOff(1);
+        o = r.run(1024);
+        CHECK(r.core->output(0).layers > 0);   // the held key started again
+        CHECK(peak(o, 0, 512) == 0 && peak(o, 1, 512) > 0.01);  // as a legato note
+        r.core->noteOff(0);  // the sounding note ends: the held key's slot stays on, silent
+        r.run(24000);
+        CHECK(r.core->voiceCount() == 0 && r.core->elementVoices() == 0);  // nothing is held, nothing sounds
+    }
+    {   // the fork's law counts only the part's elements as a group's plain ones: a legato element in group 1 whose
+        // only plain element is in group 2 never plays (the unused element slots are not plain elements)
+        const std::string t = "oscairn-sampler-sound/0\npart mono=1\nsample s\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1 element_group=2\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=127 xa_control=1\n"
+                              "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n";
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(512);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        const auto o = r.run(1024);
+        CHECK(peak(o, 1, 512) == 0);  // no legato element: its group has no plain element
+        CHECK(peak(o, 0, 512) > 0.01);  // group 2's plain element plays the new note
+    }
+    {   // key-off elements are not selected at the note (the fork's law): a legato note still sounds them at its end
+        const std::string t = "oscairn-sampler-sound/0\npart mono=1\nsample s\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 amp_pan=1\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=60 amp_pan=127 xa_control=1\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 xa_control=2\n"
+                              "region key=0-127 root=60 element=0 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=1 sample=0 loop=0-4410\n"
+                              "region key=0-127 root=60 element=2 sample=0 loop=0-4410\n";
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(512);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);  // legato
+        r.run(1024);
+        r.core->noteOff(0);  // the held, silent key ends first
+        r.run(24000);
+        const uint32_t before = r.core->elementVoices();
+        r.core->noteOff(1);  // the legato note ends: its key-off element starts
+        r.run(16);
+        CHECK(r.core->elementVoices() == before + 1);
+    }
+    {   // poly: legato never plays, both notes sound the plain element
+        Rig r(sound(false).c_str(), constant(4410, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        auto o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        o = r.run(512);
+        CHECK(peak(o, 0, 256) > 0.01 && peak(o, 1, 256) == 0);
+        CHECK(r.core->elementVoices() == 2);
+        r.core->noteOff(0); r.core->noteOff(1);
+        r.run(4410);
+        CHECK(r.core->voiceCount() == 0);
+    }
+}
+
 // Key-on delay (the fork's K52 knots): the element starts that many frames after note-on, on its own frame whatever the
 // blocks; a note that ends before the delay leaves no voice and ends its slot.
 static void keyOnDelay() {
@@ -1495,7 +1654,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
-        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch},
+        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade},
         {"streaming", streaming},
     };
     for (auto& t : tests) {

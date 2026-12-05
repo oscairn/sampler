@@ -455,7 +455,8 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
             const KeyBank& k = f.banks[b];
             // the reference picks the sample by key plus coarse tune: the bank serves keys lo - c..hi - c
             const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, int(v[KeyLo])}), hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, int(v[KeyHi])});
-            const int vlo = std::max<int>(k.velLo, v[VelLo]), vhi = std::min<int>(k.velHi, v[VelHi]);
+            // the element's velocity limits, widened by its velocity cross fade (the gain across the band: the core)
+            const int vlo = std::max<int>(k.velLo, std::max(1, v[VelLo] - v[VelXfade])), vhi = std::min<int>(k.velHi, std::min(127, v[VelHi] + v[VelXfade]));
             if (lo > hi || vlo > vhi) continue;
             if (d.regions == kMaxRegions) return err(e, cap, "the waveforms expand to more than %ld regions", long(kMaxRegions)), false;
             if (k.sample >= f.sampleCount) return err(e, cap, "a key bank names a sample its waveform lacks"), false;
@@ -494,7 +495,6 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
 uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     uint32_t n = 0;
     auto add = [&](uint16_t el, int16_t param, const char* why, bool part = false) { if (n < cap && out) out[n] = {el, param, why, part}; ++n; };
-    if (d.part[PartMono]) add(0, PartMono, "mono part: element selection and legato are not built", true);
     // a note starts at most kMaxLayers regions (overlapping key banks of a waveform each start one)
     uint32_t most = 0;
     for (int key = 0; key < 128 && most <= kMaxLayers; ++key)
@@ -544,7 +544,6 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
             add(uint16_t(e), FilType, "filter types other than 0-7, 10 and 18 (thru)");
         if (v[ElfoMode] == 1) add(uint16_t(e), ElfoMode, "the element LFO's own settings (settings mode) are not built");
         if (v[ElfoMode] == 0 && v[ElfoAmpRatio] < 0) add(uint16_t(e), ElfoAmpRatio, "a negative element LFO amplitude ratio is not measured");
-        if (v[TriggerMode] == 1 && d.part[PartMono]) add(uint16_t(e), TriggerMode, "legato elements in a mono part are not built");
         if (v[KeyOnDelayNote]) add(uint16_t(e), KeyOnDelayNote, "a key-on delay of a note length at the tempo is not built");
     }
     return n;
