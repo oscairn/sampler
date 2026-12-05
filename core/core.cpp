@@ -975,7 +975,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
             }
         monoNote_[sound] = uint8_t(voice + 1);
     }
-    // portamento (measured, docs/acceptance.md (v)): from the sound's last note's key, full-time or (fingered) while another
+    // portamento (measured, docs/acceptance.md (w)): from the sound's last note's key, full-time or (fingered) while another
     // key of the sound is down; rate 2 and time 2 start at most an octave away; time 0 does not glide
     if (s->portaTime && glideFrom_[sound] >= 0 && (s->portaFull || otherNotesHeld > 0 || restart)) {
         float d = glideFrom_[sound] - 100.0f * float(key);

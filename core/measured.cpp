@@ -459,7 +459,7 @@ float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int sl
 // ---- portamento ----
 namespace {
 // the reference's tables (read from its code): the rate index of each time 0-127, and each index's rate (measured: 1.2775
-// units a cent a second, docs/acceptance.md (v))
+// units a cent a second, docs/acceptance.md (w))
 constexpr uint8_t kGlideIndex[128] = {
     122, 119, 118, 118, 118, 118, 117, 117, 117, 116, 116, 116, 115, 115, 114, 114, 114, 113, 113, 112, 112, 112, 111, 111,
     110, 110, 109, 109, 108, 108, 107, 107, 106, 106, 105, 104, 104, 103, 103, 102, 101, 101, 100, 99, 99, 98, 97, 96, 96, 95,

@@ -1676,7 +1676,7 @@ static void randomPan() {
     }
 }
 
-// Portamento (measured, docs/acceptance.md (v)): the rate index of a time and time mode, the rate of an index, and the glide
+// Portamento (measured, docs/acceptance.md (w)): the rate index of a time and time mode, the rate of an index, and the glide
 // through the core: from the last note's key in a straight line in cents, a step each tick of the glide clock; time 0 none;
 // fingered only while another key is down; rate 2 starts at most an octave away; time 1 takes an octave's time.
 static void portamento() {

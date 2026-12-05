@@ -126,7 +126,7 @@ float partLfoDepth(int dest, int depth) noexcept;
 float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int slope, uint32_t seed) noexcept;
 
 // ---- portamento ----
-// Measured on the reference (docs/acceptance.md (v)), with its time tables read from its code. A gliding note starts at the
+// Measured on the reference (docs/acceptance.md (w)), with its time tables read from its code. A gliding note starts at the
 // pitch of the sound's last note and moves to its own in a straight line in cents, in steps of kGlideTick seconds (one clock
 // for the engine); the time picks a rate index (portamentoIndex), the index a rate (portamentoCentsPerSecond).
 constexpr double kGlideTick = 440.0 / 44100.0;
