@@ -125,5 +125,25 @@ float partLfoDepth(int dest, int depth) noexcept;
 // the sample and hold waves one value a cycle (`seed` picks the sequence); the user wave its steps / 64
 float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int slope, uint32_t seed) noexcept;
 
+// ---- portamento ----
+// The part's portamento (switch, time, mode; the reference's own law, read off its arm64 code and stated here
+// in our own words: docs/acceptance.md (w)). A note glides from the pitch it starts at to the new note's pitch
+// in a straight line in the step (source frames per output frame), not in cents, over a time the time index and
+// the distance give; the pitch envelope, the LFO and the bend ride on top.
+// The modes (0..3, the reference's): 0 and 1 glide from the last note's pitch (1: only legato, a note while
+// another key is held); 2 and 3 glide from the note's own pitch (3: only legato), the distance clamped to +-1200
+// cents. The time index is the part's raw 0..127; 0 is the fastest, 127 no glide.
+enum PortamentoMode : uint8_t { GlideLast, GlideLastLegato, GlideNote, GlideNoteLegato, kPortamentoModes };
+// The rate index for a time index and a distance in cents (0..1200): 0..126, or 127 when the time index is 127
+// (no glide) or the distance is 0. The time index 1, 2 and 3 are the reference's three fastest.
+int portamentoRate(int time, int cents) noexcept;
+// Seconds of a rate index's glide (the reference's rate table: the time per 1200 cents, 0.0005 s at index 0,
+// 768 s at 126; 127: no glide).
+double portamentoSeconds(int rate) noexcept;
+// Whether a note glides: the mode and whether another key of the part is held (legato).
+bool portamentoGlides(int mode, bool held) noexcept;
+// The mode a part's raw mode value (0..127) plays: 0, 1, 2 and 3 as above; anything else the first.
+int portamentoMode(int raw) noexcept;
+
 }  // namespace laws
 }  // namespace pcm

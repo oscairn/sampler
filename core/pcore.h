@@ -179,6 +179,8 @@ struct Compiled {
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)
     bool mono = false;                // mono mode: one note at a time, the newest held key starts again when it ends
+    uint8_t portamento = 0;           // the portamento switch (0 off), time index (127: none) and mode (0-3)
+    uint8_t portamentoTime = 127, portamentoMode = 0;
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
     // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-15), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
@@ -297,7 +299,7 @@ private:
                   double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
-    void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel);
+    void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel, bool held, bool restart);
     void control(Pool&, uint32_t i, bool grid);
     float partLfo(Pool&, uint32_t i);
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);

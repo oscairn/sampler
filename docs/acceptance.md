@@ -791,6 +791,44 @@ draws symmetrically. Not measured: stereo key banks (the same balance law, mono 
 first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
 `random_pan`.
 
+## (w) Portamento: the reference's law, from its code (not measured here)
+
+The reference's component does not load on the measuring machine (2026-12-04): `auval -l aumu` lists only Apple's
+units, `AudioComponentFindNext` finds no `aumu eSMm Ymau`, and `esp_seq`/`esp_render` fail every job with
+`instantiate: Error Domain=NSOSStatusErrorDomain Code=-3000 "invalidComponentID"`; the bundle is present and its
+signature is valid (`codesign -v`: valid on disk, satisfies its Designated Requirement). The measurement set
+(`data/measurements/portamento-2026-12-04/`) is written and ready to run, but no take was recorded, so the law below
+is the reference's own code, read off its arm64 slice, and not a measurement.
+
+The law, in our own words (the reference's symbols are named only so the reading can be checked):
+
+- A note glides only when the part's portamento switch is on and the time index is 1, 2 or 3 (the reference's
+  `_CalcPortamentoRate`: `(time | 2) == 3`; every other time index returns 127, the slowest rate, which is no glide).
+- The glide is a straight line in the step (source frames per output frame), not in cents: the reference's portamento
+  is a pitch-EG segment with a rate, and the segment's level is the pitch. A straight line in the step is what the
+  reference's `SetPortamentoRate`/`GetPortamentLevel` pair drives (the rate is set per note and the level read per
+  sample); the engine's `P0`/`PST`/`PD` fields hold the same line.
+- The rate index is `127 - i`, where `i` is the index in the reference's 128-entry time table nearest to
+  `table[byteTable[time]] * distance / 1200` (the reference's `0x1b4e81b5` / `2^39` multiply is the division by 1200;
+  the search is the binary search in `_CalcPortamentoRate`). The table is `{15, 39, 53, ..., 244379, 768000}`; the
+  byte table is `{122, 119, 118, ..., 1, 0}`. Both are read out of the component's arm64 slice at `0x20e6de2` and
+  `0x20e6e64`; the notes are in `local/esp-portamento/disasm.md` (gitignored).
+- The modes (the reference's `_dtg_SetPortamento`, `byte[voice+0x45]`): 0 and 1 glide from the last note's pitch, 2 and
+  3 from the note's own pitch; 1 and 3 only while another key is held (legato); 2 and 3 clamp the distance to +-1200
+  cents. The engine's `portamento_mode` 0-3 is that byte.
+- The glide's time is the rate table's seconds per 1200 cents (`portamentoSeconds`, the table's unit `768 / 2^31` s)
+  times the distance / 1200. The absolute scale is the code's constant, not a measurement.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| switch, time, modes | not measured (the component does not load) | `portamento`, `portamento_time`, `portamento_mode`; `laws::portamentoRate`, `portamentoSeconds`, `portamentoGlides`, `portamentoMode` | - | - |
+| glide shape | not measured | a straight line in the step, the pitch envelope, the LFO and the bend on top | - | - |
+
+Not measured: the absolute time scale, the reference's Time Mode (rate 1/2, time 1/2; the code read here has one rate
+law), and whether the reference's AWM path uses the time index as the table index and the mode as the gate (its
+`_CalcPortamentoRate` takes a 0..127 second argument where the FM path takes the distance). Engine:
+`laws::portamento*`; core test `portamento`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |

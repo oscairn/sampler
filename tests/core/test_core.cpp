@@ -1676,6 +1676,50 @@ static void randomPan() {
     }
 }
 
+// Portamento (the reference's law, docs/acceptance.md (w)): the switch, the time index and the four modes;
+// a note glides in a straight line in the step (not in cents) from the previous note's pitch (modes 0 and 1)
+// or its own (2 and 3), the legato modes only while another key is held, over the time the index gives.
+static void portamento() {
+    // the law itself: 127 no glide, the time indices 1, 2 and 3 the reference's three fastest, a distance of 0
+    // none, and the rate index within 0..126 otherwise
+    CHECK(laws::portamentoRate(127, 1200) == 127 && laws::portamentoRate(0, 1200) == 127 && laws::portamentoRate(4, 1200) == 127);
+    CHECK(laws::portamentoRate(1, 0) == 127);
+    int glides = 0;
+    for (int time = 1; time <= 3; ++time)
+        for (int cents = 1; cents <= 1200; ++cents) {
+            const int r = laws::portamentoRate(time, cents);
+            CHECK(r >= 0 && r <= 127);
+            CHECK(laws::portamentoSeconds(r) >= 0.0);
+            glides += r < 127;
+        }
+    CHECK(glides == 2400);  // the three fastest time indices glide at every distance from 200 cents up
+    CHECK(laws::portamentoSeconds(127) == 0.0);
+    CHECK(laws::portamentoGlides(0, false) && laws::portamentoGlides(2, false));
+    CHECK(!laws::portamentoGlides(1, false) && laws::portamentoGlides(1, true));
+    CHECK(!laws::portamentoGlides(3, false) && laws::portamentoGlides(3, true));
+    CHECK(laws::portamentoMode(0) == 0 && laws::portamentoMode(3) == 3 && laws::portamentoMode(127) == 0);
+    // through the engine: a sine at 441 Hz (root 60), a first note at key 60, then a second at key 72 (an octave
+    // up, 1200 cents); the pitch is read in 10 ms windows. Mode 2 with time 1 glides; time 127 does not.
+    auto centsAt = [](const std::vector<float>& o, int from, int to) {
+        int first = -1, last = -1, n = 0;
+        for (int i = from + 1; i < to; ++i)
+            if (o[size_t(2 * (i - 1))] < 0 && o[size_t(2 * i)] >= 0) { if (first < 0) first = i; last = i; ++n; }
+        return n < 2 ? 0.0 : 1200 * std::log2((44100.0 * (n - 1) / double(last - first)) / 441.0);
+    };
+    for (int time : {1, 127}) {
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0", sine(44100, 441, 44100, 16384), 1, 44100.f, "0-44100", 44100);
+        r.sound->portamento = 1; r.sound->portamentoTime = uint8_t(time); r.sound->portamentoMode = 2;
+        r.core->install(0, r.sound.get());
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(4410);  // the first note at 441 Hz
+        r.core->noteOn(1, 0, 0, 72, 1.0f);
+        const auto o = r.run(4410);
+        const double mid = centsAt(o, 110, 2205);  // 2.5-50 ms after the second note
+        if (time == 127) NEAR(mid, 1200.0, 15.0);   // no glide: the new note at once (the window's period count is coarse)
+        else CHECK(mid > 1200.0 && mid < 2400.0);  // gliding: between the two pitches
+    }
+}
+
 // Streamed voices play exactly as the same audio in memory: one-shots, transposed up two octaves and more,
 // over blocks split by events; a voice whose stream comes too late is shed with a short fade, counted, and ends.
 static void streaming() {
@@ -1711,7 +1755,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
-        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan},
+        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"portamento", portamento},
         {"streaming", streaming},
     };
     for (auto& t : tests) {

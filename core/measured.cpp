@@ -454,6 +454,68 @@ float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int sl
     }
     }
 }
+// ---- portamento ----
+// The reference's own rate law (its `_CalcPortamentoRate`, arm64 slice; the tables read out of the component):
+// the time index (0..127) and the distance in cents pick a rate index; the glide's seconds per 1200 cents is
+// `kPortamentoSeconds[rate]` (0.0005 s at rate 0, 768 s at 126). The time index 127 is no glide; the time
+// indices 1, 2 and 3 are the reference's three fastest (its `(time | 2) == 3` case).
+int portamentoRate(int time, int cents) noexcept
+{
+    if (time >= 127 || cents <= 0) return 127;
+    // the distance's table index: 122 at 0 cents down to 0 at 1200 (the reference's byte table)
+    static constexpr uint8_t dist[128] = {
+        122, 119, 118, 118, 118, 118, 117, 117, 117, 116, 116, 116, 115, 115, 114, 114,
+        114, 113, 113, 112, 112, 112, 111, 111, 110, 110, 109, 109, 108, 108, 107, 107,
+        106, 106, 105, 104, 104, 103, 103, 102, 101, 101, 100, 99, 99, 98, 97, 96,
+        96, 95, 94, 93, 92, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82,
+        81, 80, 78, 77, 76, 75, 73, 72, 71, 69, 68, 66, 65, 64, 63, 61,
+        60, 58, 57, 55, 54, 52, 51, 49, 48, 47, 45, 44, 42, 41, 40, 39,
+        37, 36, 35, 33, 32, 31, 30, 28, 27, 26, 25, 24, 22, 21, 20, 19,
+        17, 16, 15, 14, 13, 11, 10, 9, 8, 6, 5, 4, 3, 2, 1, 0};
+    const int d = dist[cents > 127 ? 127 : cents];
+    if ((time | 2) != 3) return 127;  // only the time indices 1, 2 and 3 glide
+    // the reference's table of times per 1200 cents, and its search: the largest index whose time is at most
+    // the time index's table entry times the distance's table index, the rate the distance index less that
+    static constexpr int32_t sec[128] = {
+        15, 39, 53, 67, 80, 94, 108, 123, 138, 155, 171, 189, 207, 226, 246, 266,
+        287, 310, 333, 357, 382, 408, 434, 462, 491, 521, 552, 583, 616, 650, 685, 722,
+        759, 797, 837, 877, 919, 962, 1006, 1052, 1098, 1146, 1195, 1245, 1296, 1348, 1402, 1457,
+        1513, 1570, 1628, 1688, 1748, 1810, 1873, 1937, 2002, 2068, 2135, 2204, 2274, 2343, 2415, 2487,
+        2560, 2714, 2797, 2883, 2974, 3069, 3169, 3274, 3384, 3500, 3621, 3750, 3885, 4027, 4177, 4335,
+        4503, 4680, 4867, 5065, 5276, 5499, 5736, 5988, 6257, 6543, 6849, 7176, 7525, 7900, 8302, 8734,
+        9199, 9701, 10244, 10831, 11469, 12162, 12917, 13743, 14647, 15642, 16738, 17951, 19298, 20800, 22482,
+        24375, 26519, 28959, 31758, 34992, 38764, 43210, 48515, 54938, 62858, 72849, 85828, 103382, 128561,
+        168301, 244379, 768000};
+    const int64_t want = int64_t(sec[d]) * (cents > 127 ? 127 : cents);
+    int i = 0;
+    while (i < 127 && sec[i + 1] * 33554432 <= want) ++i;  // 2^25: the reference's fixed-point multiply
+    return d - i < 0 ? 0 : d - i;
+}
+
+double portamentoSeconds(int rate) noexcept
+{
+    if (rate >= 127) return 0.0;
+    // the reference's table, read as seconds: the stored value is the time per 1200 cents in units of
+    // 2^-25 x 768 s (the reference's 0x1b4e81b5 / 2^39 multiply)
+    static constexpr int32_t sec[127] = {
+        15, 39, 53, 67, 80, 94, 108, 123, 138, 155, 171, 189, 207, 226, 246, 266,
+        287, 310, 333, 357, 382, 408, 434, 462, 491, 521, 552, 583, 616, 650, 685, 722,
+        759, 797, 837, 877, 919, 962, 1006, 1052, 1098, 1146, 1195, 1245, 1296, 1348, 1402, 1457,
+        1513, 1570, 1628, 1688, 1748, 1810, 1873, 1937, 2002, 2068, 2135, 2204, 2274, 2343, 2415, 2487,
+        2560, 2714, 2797, 2883, 2974, 3069, 3169, 3274, 3384, 3500, 3621, 3750, 3885, 4027, 4177, 4335,
+        4503, 4680, 4867, 5065, 5276, 5499, 5736, 5988, 6257, 6543, 6849, 7176, 7525, 7900, 8302, 8734,
+        9199, 9701, 10244, 10831, 11469, 12162, 12917, 13743, 14647, 15642, 16738, 17951, 19298, 20800, 22482,
+        24375, 26519, 28959, 31758, 34992, 38764, 43210, 48515, 54938, 62858, 72849, 85828, 103382, 128561,
+        168301, 244379};
+    return double(sec[rate < 0 ? 0 : rate]) * 768.0 / 2147483648.0;
+}
+
+bool portamentoGlides(int mode, bool held) noexcept
+{
+    return mode >= 0 && mode < kPortamentoModes && (mode == GlideLast || mode == GlideNote || held);
+}
+
+int portamentoMode(int raw) noexcept { return raw >= 0 && raw < kPortamentoModes ? raw : GlideLast; }
 
 
 }  // namespace laws
