@@ -53,7 +53,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | Element Connection Switch: elements routed to thru or to the other insertion all go through the insertions (approximated; needs the engine's outputs per insertion, with the host) | 923 | 1138 | yes | open |
 | drum-kit part muted: the sound format has no drum-kit form | 655 | 701 | yes | open |
 | mono mode (`mono`) | 408 | 479 | yes | done: the fork's law (K54, xa1) in the core; core test `mono_mode`, ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key` |
-| Random Pan Depth | 363 | 471 | yes | done: `pan_random`, each note a whole number of raw pan steps, triangular within +-(depth + 1) / 2 (the difference of two uniform draws), added to the element's pan and the key bank's before the balance law (measured, acceptance (u)); core test `random_pan`, ABI test `random_pan_depth_spreads_the_notes` |
+| Random Pan Depth | 363 | 471 | yes | done: `pan_random`, each element voice a whole number of raw pan steps from the reference's distribution tables, drawn from its 8-bit generator (two steps a voice), added to the element's pan and the key bank's before the balance law (measured, acceptance (u)); core test `random_pan`, ABI test `random_pan_depth_spreads_the_notes` |
 | part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | done: one cycle a note length of the reference's list at the host's tempo (D28); core test `part_lfo_tempo_sync`, ABI test `part_lfo_tempo_sync_follows_the_host_tempo` |
 | Alternate Pan Depth | 294 | 363 | yes | open |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |

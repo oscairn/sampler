@@ -70,8 +70,12 @@ float pitchVelocityCents(int sensitivity, int velocity) noexcept;
 
 // Cents of a random pitch draw: a whole number k of 18.75 cents, uniform within +-(depth - 1) / 4 (`draw`: 24 random bits)
 float randomPitchCents(int depth, uint32_t draw) noexcept;
-// Raw pan steps of a random pan draw: a whole number, triangular within +-(depth + 1) / 2 (`draw`: 24 random bits)
-int randomPanSteps(int depth, uint32_t draw) noexcept;
+// Raw pan steps of a random pan draw: a whole number, from the reference's distribution for the depth (`draw`: a byte of
+// the reference's generator, panDrawStep)
+int randomPanSteps(int depth, uint8_t draw) noexcept;
+// The reference's random generator, one step: an 8-bit linear congruential generator (x 179 + 17, mod 256), which from
+// 0 visits 128 of the 256 bytes, odd and even in turn; each element voice steps it twice and takes the first as its pan draw
+inline uint8_t panDrawStep(uint8_t x) noexcept { return uint8_t(x * 179u + 17u); }
 
 // ---- pitch key follow ----
 float pitchKeyFollowCents(int raw) noexcept;  // cents a key at a raw sensitivity (96: 100, 64: 0)

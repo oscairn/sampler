@@ -1619,28 +1619,44 @@ static void randomPitch() {
     for (int k = 0; k < 7; ++k) CHECK(count[k] >= 8);
 }
 
-// Random pan depth (measured on the reference, docs/acceptance.md (D27)): each note a whole number of raw pan steps,
-// triangular within +-(depth + 1) / 2, added to the element's pan and the key bank's before the balance law.
+// Random pan depth (the reference's law, docs/acceptance.md (u)): whole raw pan steps from the depth's distribution, the
+// draw a byte of the reference's 8-bit generator (two steps an element voice, the first the draw), added to the element's
+// pan and the key bank's before the balance law.
 static void randomPan() {
-    // the law itself: every depth from 1 up spreads, each draw within +-W, the spread that of a triangle (variance W (W + 2) / 6)
+    // the distributions: over the 256 bytes symmetric, every depth from 1 up spreading, the widest +-63
     for (int depth : {1, 2, 16, 64, 127}) {
-        const int w = (depth + 1) / 2;
-        uint32_t x = 12345u;
-        int lo = 999, hi = -999, inner = 0;
-        double sum = 0, sq = 0;
-        const int n = 20000;
-        for (int i = 0; i < n; ++i) {
-            const int o = laws::randomPanSteps(depth, (x = x * 1664525u + 1013904223u) >> 8);
-            lo = std::min(lo, o); hi = std::max(hi, o); sum += o; sq += double(o) * o; inner += std::abs(o) <= w / 2;
+        int count[129] = {};
+        for (int b = 0; b < 256; ++b) ++count[64 + laws::randomPanSteps(depth, uint8_t(b))];
+        for (int k = 1; k <= 64; ++k) CHECK(count[64 + k] == count[64 - k]);
+        int w = 64;
+        while (!count[64 + w]) --w;
+        CHECK(w == (depth == 1 || depth == 2 ? 1 : depth == 16 ? 11 : depth == 64 ? 37 : 63));
+        if (depth == 1) CHECK(count[64] == 196);  // 60 of 256 draws move one step
+    }
+    CHECK(laws::randomPanSteps(0, 200) == 0);
+    // the generator: from 0 it visits 128 states; the first draws 17, 173, 169; and its first 64 element voices at depth
+    // 127 go 51 left and 12 right (the reference leans left for this reason; measured 63 % with its LFOs drawing too)
+    {
+        uint8_t x = 0;
+        bool seen[256] = {};
+        int states = 0;
+        for (int i = 0; i < 256; ++i) { states += !seen[x]; seen[x] = true; x = laws::panDrawStep(x); }
+        CHECK(states == 128);
+        x = 0;
+        int draws[3], left = 0, right = 0;
+        for (int i = 0; i < 64; ++i) {
+            const uint8_t b = x = laws::panDrawStep(x);
+            x = laws::panDrawStep(x);
+            if (i < 3) draws[i] = b;
+            const int o = laws::randomPanSteps(127, b);
+            left += o < 0; right += o > 0;
         }
-        CHECK(lo == -w && hi == w);
-        CHECK(std::fabs(sum / n) < 0.1 * w + 0.05);
-        const double want = double(w) * (w + 2) / 6.0;
-        CHECK(std::fabs(sq / n - want) < 0.05 * want);
-        if (w >= 8) CHECK(inner > 0.68 * n && inner < 0.82 * n);  // a triangle holds 3/4 within half its width; a uniform draw 1/2
+        CHECK(draws[0] == 17 && draws[1] == 173 && draws[2] == 169);
+        CHECK(left == 51 && right == 12);
     }
     // through the engine at element pan 20, where a raw step is a level step (the balance law's grid is 0.375 dB, so
-    // steps at the centre would be inaudible): depth 0 every note at the element's pan, depth 16 within 20 +- 8
+    // steps at the centre would be inaudible): depth 0 every note at the element's pan, depth 16 over the generator's
+    // 64-voice cycle from 10 to 29 (draws -10..+9)
     auto panRatio = [](int pan) {
         auto far = [](int distance) {
             const double s = std::sin(1.5707963267948966 * distance / 64.0);
@@ -1671,7 +1687,7 @@ static void randomPan() {
             const int p = panOf(std::sqrt(l / rr));
             lo = std::min(lo, p); hi = std::max(hi, p);
         }
-        if (depth) CHECK(lo == 12 && hi == 28);
+        if (depth) CHECK(lo == 10 && hi == 29);
         else CHECK(lo == 20 && hi == 20);
     }
 }
