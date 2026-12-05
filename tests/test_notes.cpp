@@ -531,6 +531,62 @@ TEST(key_assign_single_fades_the_earlier_note) {
     CHECK(steady > 0 && cut < 2.5f * steady);
 }
 
+// Random pan depth (D27): each note a whole number of raw pan steps, uniform within +-(depth - 1) / 4, added to the
+// element's pan and the key bank's before the balance law, so the same note sounds at a different pan every time.
+TEST(random_pan_depth_spreads_the_notes) {
+    // the balance law's level ratio for a raw pan (the documented law, copied so a note's pan can be read back)
+    auto panRatio = [](int pan) {
+        auto far = [](int distance) {
+            const double s = std::sin(1.5707963267948966 * distance / 64.0);
+            if (s <= 0.0) return 0.0;
+            return std::pow(10.0, -0.375 * std::round(-40.0 * std::log10(s) / 0.375) / 20.0);
+        };
+        return pan < 64 ? 1.0 / far(pan - 1) : pan > 64 ? far(127 - pan) : 1.0;
+    };
+    // the balance law is on a 0.375 dB grid, so pans near the centre share a ratio: read the closest to centre
+    auto panOf = [&](double q) {
+        int best = 64;
+        double bd = 1e9;
+        for (int p = 1; p <= 127; ++p) {
+            const double d = std::fabs(std::log(q) - std::log(panRatio(p)));
+            if (d < bd - 1e-9 || (std::fabs(d - bd) <= 1e-9 && std::abs(p - 64) < std::abs(best - 64))) { bd = d; best = p; }
+        }
+        return best;
+    };
+    const std::string rnd = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                            "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_random=127\n"
+                            "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    const std::string fixed = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0\n"
+                              "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    auto play = [&](const std::string& snd) {
+        Inst a;
+        CHECK(a.load(stateWith(snd)));
+        std::vector<int> pans;
+        for (int n = 0; n < 64; ++n) {
+            a.block(128, {on(0, 1, 0, 60, 1.0)});
+            a.run(2400);
+            const double l = peak(a.L, a.L.size() - 2400), r = peak(a.R, a.R.size() - 2400);
+            pans.push_back(panOf(l / r));
+            a.block(128, {off(0, 1, 0, 60)});
+            a.run(256);
+        }
+        return pans;
+    };
+    const std::vector<int> random = play(rnd), flat = play(fixed);
+    for (int p : random) CHECK(p >= 1 && p <= 127);  // 64 +- 64, clamped to the raw range
+    int lo = 127, hi = 0, distinct = 0;
+    for (int p : random) { lo = std::min(lo, p); hi = std::max(hi, p); }
+    for (int p = 1; p <= 127; ++p) {
+        bool seen = false;
+        for (int q : random) seen |= q == p;
+        distinct += seen;
+    }
+    CHECK(lo <= 56 && hi >= 72);  // the notes spread past the balance law's centre plateau (60-68)
+    CHECK(distinct > 8);
+    for (int p : flat) CHECK(p == 64);  // without the depth every note is at the element's pan
+}
+
 // Mono mode (part mono=1; the fork's law, measured there: K54, xa1): the notes of a mono part play one at a time, the
 // newest held key starting again when the sounding note ends. Element 0 is plain and hard left, element 1 legato and
 // hard right: the side that sounds tells which element played. The cut note is still held (no NOTE_END until its own

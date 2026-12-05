@@ -1054,9 +1054,12 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.levelRest = level;
     v.level = level * laws::levelGain(e[AmpLevel]);
     // pan: the key bank's pan (the region's, -100..100 as raw 1..127) and the element's added in raw
-    // steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c))
+    // steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c));
+    // random pan depth (D27, measured): each note a whole number of raw steps, triangular within +-(depth + 1) / 2, drawn
+    // only when the depth is not 0 (a sound without it draws nothing, as before)
     const int bankPan = int(std::lround(float(r.pan) / 10000.0f * 63.0f));
-    v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan)));
+    const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0;
+    v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw)));
     laws::balanceGains(v.panRaw, v.panL, v.panR);
     // the part LFO's slots here: the element's switch and depth ratio for each (the ratio measured to act on the cutoff only)
     for (int j = 0; j < s.lfo.slots; ++j) {
