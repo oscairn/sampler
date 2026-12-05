@@ -976,7 +976,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     const uint32_t plays = s->select ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
     // alternate pan depth (D29, measured): the sound's direction for this note, the parameter's sign the first note
     // after the sound is installed or reset, flipped once a note; the note's mask carries it to the layers it starts
-    const uint32_t altOn = altSide_[sound] ? 0u : 1u;
+    const uint32_t altOn = altSide_[sound];
     altSide_[sound] ^= 1u;
     uint32_t seen = 0;  // the elements this note has taken a side for (alternate pan depth)
     for (uint32_t i = 0; i < s->regions && sl.layers < kMaxLayers; ++i) {
