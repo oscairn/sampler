@@ -195,6 +195,10 @@ in CI on aarch64 beside the instruction gate): no case's misses per voice-block 
 `tools/cost/cache-baseline.txt`. The simulator is LRU and has the cache to itself: it counts what the core's own data
 does, not what other cores evict.
 
+The kernel bank (`kSinc`) is aligned to 8 KB, the cache's way size: at 64 bytes its sets moved with the size of the code
+and tables linked before it, and the 1-voice cases swung with them (stereo 5.8 against 83.5 D1mr a voice-block for a
+2 KB table added elsewhere, the same data reads; local aarch64 g++ 13.3). With the alignment both read the same.
+
 | voices | mono, 20-tap (0.8.0) D1 / LL | mono, 8-tap (0.9.0) D1 / LL | stereo, 20-tap D1 / LL | stereo, 8-tap D1 / LL | mono, Hermite D1 / LL |
 |---|---|---|---|---|---|
 | 1 | 361.5 / 1.8 | 59.9 / 1.8 | 125.0 / 3.3 | 73.6 / 3.3 | 2.8 / 1.8 |
