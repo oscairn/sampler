@@ -587,6 +587,42 @@ TEST(random_pan_depth_spreads_the_notes) {
     for (int p : flat) CHECK(p == 64);  // without the depth every note is at the element's pan
 }
 
+// Alternate pan depth (`pan_alternate`, -64..63, 0 none) through the built .clap: each note of the element takes
+// the other side, the parameter's sign the first note, in raw pan steps added to the element pan before the
+// balance law. Three notes of a sound with depth 32 read right, left, right from the L/R level ratio; a sound
+// without the parameter stays centre.
+TEST(alternate_pan_depth_alternates_the_notes) {
+    const std::string alt = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                            "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_alternate=32\n"
+                            "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    const std::string plain = "oscairn-sampler-sound/0\nsample sine.osp\n"
+                              "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0\n"
+                              "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    auto play = [](const std::string& snd) {
+        Inst a;
+        CHECK(a.load(stateWith(snd)));
+        std::vector<std::pair<float, float>> sides;  // the last 1200 frames' peak, left and right, a note
+        for (int note = 0; note < 3; ++note) {
+            a.block(128, {on(0, 1, 0, 60)});
+            a.run(2400);
+            sides.push_back({peak(a.L, a.L.size() - 1200), peak(a.R, a.R.size() - 1200)});
+            a.block(128, {off(0, 1, 0, 60)});
+            a.run(4800);  // the note ends (release 0) before the next one
+        }
+        return sides;
+    };
+    const auto altSides = play(alt);
+    for (int note = 0; note < 3; ++note) {
+        const double ratio = double(altSides[size_t(note)].second) / altSides[size_t(note)].first;  // R/L: right first
+        CHECK(note % 2 == 0 ? ratio > 1.1 : ratio < 0.9);  // right, left, right
+    }
+    const auto plainSides = play(plain);
+    for (int note = 0; note < 3; ++note) {
+        const double ratio = double(plainSides[size_t(note)].first) / plainSides[size_t(note)].second;
+        CHECK(ratio > 0.95 && ratio < 1.05);  // centre
+    }
+}
+
 // Mono mode (part mono=1; the fork's law, measured there: K54, xa1): the notes of a mono part play one at a time, the
 // newest held key starting again when the sounding note ends. Element 0 is plain and hard left, element 1 legato and
 // hard right: the side that sounds tells which element played. The cut note is still held (no NOTE_END until its own

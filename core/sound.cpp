@@ -504,7 +504,6 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
             most = std::max(most, n);
         }
     if (most > kMaxLayers) add(0, -1, "a note starts more regions than a note may (the rest do not sound)");
-    if (d.part[PartPortamento]) add(0, PartPortamento, "portamento is not built", true);
     // controller boxes: the destinations, sources and curves measured (laws::boxDest, boxCurve, controlSource); the foot
     // switch, sequenced and envelope-follower sources are not built, channel pressure's map is not measured
     for (int k = 0; k < 16; ++k) {

@@ -1692,6 +1692,158 @@ static void randomPan() {
     }
 }
 
+// Alternate pan depth (measured on the reference, docs/acceptance.md (v)): the sound's side flips at every note-on (a
+// note-off does not flip it), the parameter's sign the first note after the sound is installed or reset, in raw pan steps
+// added to the element pan and the key bank pan before the one clamp and the balance law; +63 moves 64 steps; the
+// key-off elements take the sound's own key-off side, flipped at each note's key-off start.
+static void alternatePan() {
+    struct LR { float l, r; };
+    auto gains = [](int pan) { LR g{1.0f, 1.0f}; laws::balanceGains(pan, g.l, g.r); return g; };
+    // 16 steps right, then left, then right; and the mirror with -16 (left first)
+    for (int depth : {16, -16}) {
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=" + std::to_string(depth), constant(30000, 16384), 1, 44100.f, nullptr, 44100);
+        for (int note = 0; note < 3; ++note) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR g = gains(64 + (note % 2 ? -depth : depth));
+            NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+        }
+    }
+    // the default (0) leaves the sound as it was, bit for bit
+    std::vector<float> plain, alt;
+    for (int k = 0; k < 2; ++k) {
+        const std::string el = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127" + (k ? " pan_alternate=0" : std::string());
+        Rig r(el, constant(30000, 16384), 1, 44100.f, nullptr, 44100);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        if (k) alt = r.run(4800); else plain = r.run(4800);
+    }
+    CHECK(plain == alt);
+    {   // the sound's direction is shared: element 0 +-16 and element 1 -+32 take their own sign on the same note
+        const char* text = "oscairn-sampler-sound/0\nsample s\n"
+                           "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=16\n"
+                           "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=-32\n"
+                           "region key=0-127 root=60 element=0 sample=0 loop=100-29000\n"
+                           "region key=0-127 root=60 element=1 sample=0 loop=100-29000\n";
+        Rig r(text, constant(30000, 16384), 44100.f, 44100);
+        for (int note = 0; note < 3; ++note) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR a = gains(note % 2 ? 48 : 80), b = gains(note % 2 ? 96 : 32);
+            NEAR(o[2 * 4000], 16384 * kUnit * (a.l + b.l), 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * (a.r + b.r), 1e-7);
+        }
+    }
+    {   // a held-back layer keeps the side its note took (the direction is read at the note, not at the start)
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=16 keyon_delay=4", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o = r.run(4800);
+        const LR g = gains(80);
+        NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+    }
+    {   // a note-off between note-ons does not flip the side: right, then left with the first note's off between
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_alternate=16", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        for (int note = 0; note < 3; ++note) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR g = gains(note % 2 ? 48 : 80);
+            NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+            r.core->noteOff(0);
+            r.run(4800);
+        }
+    }
+    {   // +63 moves 64 steps: element pan 32 to 96, then 32 - 64 clamped to 1 (measured A_p32_dp63)
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 amp_pan=32 pan_alternate=63", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        for (int pan : {96, 1}) {
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(4800);
+            const LR g = gains(pan);
+            NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+            NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+        }
+    }
+    {   // key-off elements: their own side, not their note's (measured D_p64_dp32_keyoff_nested): notes A then B, B's
+        // key-off sound first takes the parameter's side (right), A's then the other (left), though A's note was right
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pan_alternate=16 xa_control=2", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.core->noteOn(1, 0, 0, 62, 1.0f);
+        r.core->noteOff(1);
+        auto o = r.run(4800);
+        const LR b = gains(80), a = gains(48);
+        NEAR(o[2 * 4000], 16384 * kUnit * b.l, 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * b.r, 1e-7);
+        r.core->noteOff(0);
+        o = r.run(4800);
+        NEAR(o[2 * 4000], 16384 * kUnit * (a.l + b.l), 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * (a.r + b.r), 1e-7);
+    }
+    {   // the element pan and the alternate steps add before the clamp: hard right stays silent on the left
+        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 pan_alternate=16", constant(30000, 16384), 1, 44100.f, "100-29000", 44100);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o = r.run(4800);
+        const LR g = gains(127);
+        NEAR(o[2 * 4000], 16384 * kUnit * g.l, 1e-7);
+        NEAR(o[2 * 4000 + 1], 16384 * kUnit * g.r, 1e-7);
+    }
+    {   // the coverage report: the depth is played, so no value of it is reported
+        std::unique_ptr<SoundData> d(new SoundData);
+        char err[256];
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\nelement pan_alternate=16\nregion element=0 sample=0\n", *d, err, sizeof err));
+        Gap g[16];
+        CHECK(notCovered(*d, g, 16) == 0);
+    }
+}
+
+// Portamento (measured, docs/acceptance.md (w)): the rate index of a time and time mode, the rate of an index, and the glide
+// through the core: from the last note's key in a straight line in cents, a step each tick of the glide clock; time 0 none;
+// fingered only while another key is down; rate 2 starts at most an octave away; time 1 takes an octave's time.
+static void portamento() {
+    CHECK(laws::portamentoIndex(2, 0, 1200) == 118 && laws::portamentoIndex(5, 0, 1200) == 118 && laws::portamentoIndex(64, 0, 2400) == 81);
+    CHECK(laws::portamentoIndex(64, 1, 1200) == 81 && laws::portamentoIndex(64, 1, 2400) == 96 && laws::portamentoIndex(16, 1, -2400) == 120);
+    CHECK(laws::portamentoIndex(100, 1, 200) == 7 && laws::portamentoIndex(100, 3, 1200) == 32);
+    // measured (cents a second): time 64 3664, time 127 12.13, time 1 42988
+    NEAR(laws::portamentoCentsPerSecond(81), 3664.5, 3664.5 * 0.002);
+    NEAR(laws::portamentoCentsPerSecond(0), 12.13, 12.13 * 0.04);
+    NEAR(laws::portamentoCentsPerSecond(119), 42988, 42988 * 0.002);
+    // a 441 Hz sine at root 60; the pitch (cents from key 60) over a window of the output, from its rising zero crossings
+    auto cents = [](const std::vector<float>& o, double a, double b) {
+        double first = -1, last = -1; int n = 0;
+        for (size_t i = size_t(a * 44100) + 1; i < size_t(b * 44100) && i < o.size() / 2; ++i)
+            if (o[2 * i - 2] < 0 && o[2 * i] >= 0) { const double t = double(i) - 1 + o[2 * i - 2] / (o[2 * i - 2] - o[2 * i]); if (first < 0) first = t; last = t; ++n; }
+        return n < 2 ? -9999.0 : 1200 * std::log2(44100.0 * (n - 1) / (last - first) / 441.0);
+    };
+    // two notes 0.2 s apart (the first released at the second unless `legato`); the second note's output
+    auto play = [](const char* part, int second, bool legato) {
+        const std::string text = std::string("oscairn-sampler-sound/0\npart ") + part + "\nsample s\n"
+            "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+        Rig r(text.c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(8820);
+        if (!legato) r.core->noteOff(0);
+        r.core->noteOn(1, 0, 0, second, 1.0f);
+        return r.run(44100);
+    };
+    {   // time 64, an octave up: 36.56 cents a tick (9.977 ms) from 1200 below; there by 0.33 s
+        const auto o = play("portamento=64", 72, false);
+        for (double t : {0.05, 0.1, 0.15, 0.2, 0.25}) NEAR(cents(o, t - 0.005, t + 0.005), 3664.5 * t, 45.0);
+        NEAR(cents(o, 0.4, 0.5), 1200.0, 1.0);
+    }
+    {   // the same down two octaves: twice as long
+        const auto o = play("portamento=64", 36, false);
+        NEAR(cents(o, 0.45, 0.47), -2400.0 + 2400.0 - 3664.5 * 0.46, 45.0);
+        NEAR(cents(o, 0.8, 0.9), -2400.0, 1.0);
+    }
+    NEAR(cents(play("portamento=0", 72, false), 0.01, 0.05), 1200.0, 1.0);                          // time 0: none
+    NEAR(cents(play("portamento=64 portamento_mode=0", 72, false), 0.01, 0.05), 1200.0, 1.0);       // fingered, re-struck: none
+    NEAR(cents(play("mono=1 portamento=64 portamento_mode=0", 72, true), 0.095, 0.105), 366.0, 45.0);  // fingered, legato (mono): glides
+    NEAR(cents(play("portamento=64 portamento_time_mode=2", 84, false), 0.095, 0.105), 1566.0, 45.0);  // rate 2: from an octave below
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.095, 0.105), 720.0, 75.0);   // time 1: index 96, about twice as fast
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.4, 0.5), 2400.0, 1.0);
+}
+
 // Streamed voices play exactly as the same audio in memory: one-shots, transposed up two octaves and more,
 // over blocks split by events; a voice whose stream comes too late is shed with a short fade, counted, and ends.
 static void streaming() {
@@ -1727,7 +1879,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
-        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan},
+        {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming},
     };
     for (auto& t : tests) {

@@ -18,10 +18,10 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Element selection | trigger modes normal, key-off, cycle, random and the switch modes; element groups; key-on delay time | legato trigger mode (`xa_control=1`); key-on delay note length (tempo-synced) |
 | Filter | types 0 to 7, 10 and thru; cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, cutoff scaling break points | the other filter types (dual types among them) |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
-| Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ, the element's random pan depth | Alternate and Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
+| Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ, the element's random and alternate pan depths | Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
 | LFOs | element LFO (reference mode); part LFO waves, speed, tempo sync and tempo speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO random speed; other part LFO destinations |
 | Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
-| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1) | portamento; micro tuning |
+| Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1); portamento (measured, acceptance w) | micro tuning |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
 | Drum kits | - | not supported: the sound format has no drum-kit form, so every drum-kit part is muted |
 
@@ -55,9 +55,9 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | mono mode (`mono`) | 408 | 479 | yes | done: the fork's law (K54, xa1) in the core; core test `mono_mode`, ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key` |
 | Random Pan Depth | 363 | 471 | yes | done: `pan_random`, each element voice a whole number of raw pan steps from the reference's distribution tables, drawn from its 8-bit generator (two steps a voice), added to the element's pan and the key bank's before the balance law (measured, acceptance (u)); core test `random_pan`, ABI test `random_pan_depth_spreads_the_notes` |
 | part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | done: one cycle a note length of the reference's list at the host's tempo (D28); core test `part_lfo_tempo_sync`, ABI test `part_lfo_tempo_sync_follows_the_host_tempo` |
-| Alternate Pan Depth | 294 | 363 | yes | open |
+| Alternate Pan Depth | 294 | 363 | yes | done: `pan_alternate`, the sound's side flips at every note-on (a note-off does not flip it; the same side for all its elements), the parameter's sign the first note after the sound is installed or reset, the depth in raw pan steps (+63: 64) added to the element's pan, the key bank's and the random pan before one clamp and the balance law; key-off elements take the sound's own key-off side, flipped at each note's key-off start (measured, acceptance (v)); core test `alternate_pan`, ABI test `alternate_pan_depth_alternates_the_notes` |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
-| portamento (`portamento`) | 243 | 276 | yes | open |
+| portamento (`portamento`) | 243 | 276 | yes | done: `portamento`, `portamento_mode`, `portamento_time_mode`, measured (acceptance w); core test `portamento`. The converter still writes only `portamento` (the time when both switches are on): the mode, the time mode and the performance's time offset are not carried yet |
 | Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | open |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
@@ -194,7 +194,7 @@ In build order (the work packages' order across all engines is greedy: the packa
 Performances to "no sound-affecting drop" first; this engine's packages are third and eleventh of seventeen).
 
 1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances, done), Random Pan Depth
-   (363, done), Alternate Pan Depth (294), part LFO tempo sync (313), the most used controller box destinations (81, 82,
-   52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
+   (363, done), part LFO tempo sync (313, done), Alternate Pan Depth (294, done), the most used controller box destinations
+   (81, 82, 52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
 2. Element connection to the insertions (923 Performances, approximated today), with the host.
 3. Drum kits: a drum-kit form in the sound format and its playback (701 parts, 655 Performances muted today).
