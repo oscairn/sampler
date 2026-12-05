@@ -169,7 +169,7 @@ X(VelLo, "vel_lo", 1, 127, 1)
 X(VelHi, "vel_hi", 1, 127, 127)
 X(Coarse, "coarse", -48, 48, 0)
 X(Fine, "fine", -64, 63, 0)
-// random pan depth (raw): each note a whole number of raw pan steps, uniform within +-(depth - 1) / 4, added to the
+// random pan depth (raw): each note a whole number of raw pan steps, triangular within +-(depth + 1) / 2 (measured, D27), added to the
 // element's pan and the key bank's before the balance law
 X(PanRandom, "pan_random", 0, 127, 0)
 // the element's velocity cross fade (raw 0-127, 0 none): the element's velocity limits widened by it for the
