@@ -772,6 +772,25 @@ this repository).
 - Engine: `Compiled::mono`, `Core::noteOn_`/`restartMono_`/`selectElements`, the 6 ms `choke`; core test `mono_mode`;
   ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key`.
 
+## (u) Random pan depth against the reference
+
+Recordings `depthNNN`, `p32_depthNNN`, `p96_depthNNN` (run random-pan-2026-12-04, README there): a mono sine at key 60,
+64-192 strikes per depth at depths 0-127, at element pan 64, 32 and 96 (the balance law is flat from 48 to 80, so a step
+shows only off-centre). Each strike's R/L level read back as a raw pan through `pan001..127` (the documented balance law
+fits those 9-119).
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| draw per note | a whole number of raw pan steps, added to the element pan, clamped to raw 1-127, then the balance law; none at depth 0, every depth from 1 up spreads | `laws::randomPanSteps` (`pan_random`) at note-on | - | all takes |
+| distribution | peaked at 0, tails falling off linearly: a triangle fits every depth better than a uniform draw (log-likelihood at depths 8, 16, 32: -379, -538, -628 against -413, -556, -645) | the difference of two uniform draws on 0..W | - | 192 strikes per depth |
+| half-width W (best fit at depths 1, 2, 4, 6, 8, 10, 16, 24, 32, 48, 64, 96, 127) | 1, 1, 2, 2, 4, 4, 10, 13, 16, 22, 33, 50, 52; strikes at depth 127 reach +-60 | W = (depth + 1) / 2 | within 3 steps up to depth 96; depth 127 reads 52 against 64 | per depth as above |
+
+Not reproduced: the reference's draw sequence (the engine's own generator, restarted at a reset). Unexplained: at depths 96 and
+127 about 63% of the strikes go left of the element pan, at every element pan (depth 64 and below are symmetric); the engine
+draws symmetrically. Not measured: stereo key banks (the same balance law, mono and stereo alike, (c)). The borrowed law of the
+first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
+`random_pan`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |

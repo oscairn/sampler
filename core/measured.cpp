@@ -238,6 +238,16 @@ float randomPitchCents(int depth, uint32_t draw) noexcept
     return 18.75f * float(int((draw & 0xffffffu) % uint32_t(2 * k + 1)) - k);
 }
 
+int randomPanSteps(int depth, uint32_t draw) noexcept
+{
+    // measured (data/measurements/random-pan-2026-12-04, off-centre pans where a raw step is resolved): every draw a whole
+    // number of raw steps, peaked at 0 with tails falling off linearly (a triangular law fits every depth better than a
+    // uniform one), half-width about depth / 2 (best fit per depth 1, 1, 2, 2, 4, 4, 10, 13, 16, 22, 33, 50, 52 at depths
+    // 1, 2, 4, 6, 8, 10, 16, 24, 32, 48, 64, 96, 127); the difference of two uniform draws on 0..W
+    const uint32_t w = uint32_t(depth + 1) / 2;
+    return int((draw & 0xfffu) % (w + 1)) - int(((draw >> 12) & 0xfffu) % (w + 1));
+}
+
 float hpfKeyCents(int kf, int key) noexcept
 {
     // the cutoff's key follow law, about key 60: measured on white noise (type 4, the high-pass at 400, key follow 0, 32, 96,
