@@ -3,6 +3,7 @@
 // arrays (the per-sample state the kernels read in vector lanes) plus each voice's scalar side (the
 // control step's envelopes, in double, and the sample feeder).
 #pragma once
+#include <atomic>
 #include <cstdint>
 
 namespace pcm {
@@ -129,12 +130,13 @@ double kernelTap(int kernel, int phase, int tap);  // the bank's formula (each r
 extern const float kSinc[kKernelBank * kKernelFloats];
 
 // Per-render scratch: each lane voice's tap window for the piece, as float (at most kSub steps of
-// the largest step plus the taps).
+// the largest step plus the taps), and the audio thread's record that a stream changed (Core::takeStreamWake).
 constexpr int kWindowFrames = kSub * 33 + 64;
 struct Scratch {
     alignas(16) float win[4][kWindowFrames * 2 + 8];
     float* const* outL = nullptr;  // routed pieces: the output buses (Core::render), at the piece's first frame
     float* const* outR = nullptr;
+    std::atomic<bool> streamWake{false};  // a ring started, released or read on; the caller posts the I/O thread once a block
 };
 
 }  // namespace pcm

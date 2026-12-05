@@ -124,9 +124,8 @@ struct SampleView {
 //   consumed: stream frames the voice will not read again, stored by the audio thread with release; the
 //          I/O thread writes frame f only while f < consumed + kStreamFrames.
 //   speed: source frames per output frame now, for the I/O thread's order of urgency.
-//   wake: set by the caller before the audio thread uses the ring (null: none); the audio thread calls it after each
-//          change of state or consumed, so the I/O thread may sleep while it has nothing to do. It must not wait, lock
-//          or allocate.
+// The audio thread records each change of state or consumed and the caller posts the I/O thread's wake at most once a
+// block (Core::takeStreamWake), so the I/O thread may sleep while it has nothing to do.
 // io*: the I/O thread's own fields.
 constexpr uint32_t kStreams = 128;        // streaming element voices at once: two a voice slot
 constexpr uint32_t kStreamFrames = 4096;  // a ring: four 1,024-frame blocks
@@ -136,7 +135,6 @@ struct Stream {
     std::atomic<int64_t> written{0}, consumed{0};
     std::atomic<float> speed{1};
     const void* source = nullptr;
-    void (*wake)() = nullptr;
     uint8_t channels = 0;
     bool ioFresh = true, ioDone = false;
     int64_t ioAt = 0, ioZeros = 0;
@@ -275,6 +273,13 @@ public:
     void shed(uint32_t n);
     // The streams the caller's I/O thread fills (kStreams of them; the Stream rules above).
     Stream* streams() { return streams_; }
+    // Audio thread: a stream changed since the last call (a ring started, released or read on), so the caller posts the
+    // I/O thread's wake once a block (the Stream rules above).
+    bool takeStreamWake() {
+        if (!scratch_.streamWake.load(std::memory_order_relaxed)) return false;  // a load, not an exchange: the rest block's cost
+        scratch_.streamWake.store(false, std::memory_order_relaxed);
+        return true;
+    }
     // Element voices given up for want of streamed audio: shed because their stream was late, or not
     // started because every stream was taken. Any thread.
     uint32_t streamSheds() const { return streamSheds_.load(std::memory_order_relaxed); }

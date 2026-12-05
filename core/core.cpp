@@ -598,11 +598,12 @@ void designHigh(Pool& p, uint32_t i, float hz, const FilterRate& fr) {
 
 // ==== the engine ====================================================================================
 
-// A voice no longer reads its stream: the I/O thread may take it back (the Stream rules)
-static void dropStream(VoiceScalar& v) {
+// A voice no longer reads its stream: the I/O thread may take it back (the Stream rules). The audio thread records the
+// change (Scratch::streamWake); the caller posts the I/O thread's wake once a block.
+static void dropStream(Scratch& sc, VoiceScalar& v) {
     if (v.stream) {
         v.stream->state.store(Stream::Released, std::memory_order_release);
-        if (v.stream->wake) v.stream->wake();
+        sc.streamWake.store(true, std::memory_order_relaxed);
     }
     v.stream = nullptr;
 }
@@ -644,7 +645,7 @@ struct Kernel {
         static const float zeros[(Sinc::N + 4) * 2] = {};
         for (int j = 0; j < W; ++j) {
             const int i = o + j;
-            if (i < int(p.n)) base[j] = feed<C>(p, i, n, I::H, I::A, sc.win[j]);
+            if (i < int(p.n)) base[j] = feed<C>(sc, p, i, n, I::H, I::A, sc.win[j]);
             else { base[j] = zeros + (Sinc::N / 2 + 1) * C; p.pos[i] = p.step[i] = p.dstep[i] = 0; }
         }
     }
@@ -749,7 +750,7 @@ struct Kernel {
     // frame whose taps reach it): a base pointer b with b[v * C] the source frame of virtual frame v
     // over [first - H, last + A]. One span of the region's audio (cached: seg, segLo, segHi) serves
     // most pieces; the rest are gathered span by span (gather()).
-    template <int C> static const float* feed(Pool& p, int i, int n, int H, int A, float* win) {
+    template <int C> static const float* feed(Scratch& sc, Pool& p, int i, int n, int H, int A, float* win) {
         VoiceScalar& v = p.v[i];
         int64_t p0 = p.pos[i];
         const int64_t s0 = p.step[i], d = p.dstep[i];
@@ -763,15 +764,15 @@ struct Kernel {
         const int count = int(hi - lo + 1);
         if (!v.loop && (p0 >> 32) >= v.src->frames) v.ended = true;  // past the end: the reads stay in the zero guard
         if (lo >= v.segLo && hi < v.segHi) { convert(v.seg + lo * C, win, count * C); return win - lo * C; }
-        gather<C>(v, lo, hi, s0, win);
+        gather<C>(sc, v, lo, hi, s0, win);
         return win - lo * C;
     }
     // Frames [lo, hi] span by span; the span holding hi becomes the cached one.
-    template <int C> static PV_NOINLINE void gather(VoiceScalar& v, int64_t lo, int64_t hi, int64_t step, float* win) {
+    template <int C> static PV_NOINLINE void gather(Scratch& sc, VoiceScalar& v, int64_t lo, int64_t hi, int64_t step, float* win) {
         static const int16_t zeros[kGuardPost * 2 + kOverread] = {};
         for (int64_t x = lo; x <= hi;) {
             const int16_t* at = nullptr;
-            int64_t k = span<C>(v, x, lo, step, at);
+            int64_t k = span<C>(sc, v, x, lo, step, at);
             if (k < 1) { at = zeros; k = kGuardPost; v.starve = v.starve ? v.starve : 1; v.dirty = true; }  // not handed over (cannot happen: the margin)
             k = std::min(k, hi - x + 1);
             convertExact(at, win + (x - lo) * C, int(k) * C);
@@ -781,13 +782,13 @@ struct Kernel {
     // Virtual frame x on (the piece's reads start at lo): where it is and how many frames follow it there
     // (fewer than 1: not handed over yet). Caches the span; a stream's only up to kStreamMargin frames
     // before what is handed over, so a piece reading closer comes back here to look again.
-    template <int C> static int64_t span(VoiceScalar& v, int64_t x, int64_t lo, int64_t step, const int16_t*& at) {
+    template <int C> static int64_t span(Scratch& sc, VoiceScalar& v, int64_t x, int64_t lo, int64_t step, const int16_t*& at) {
         const SampleView& s = *v.src;
         const int64_t head = s.head, ls = s.loopStart, le = s.loopEnd;
         const bool body = s.looped && !s.loopStreams;
         int64_t k, hiEnd;
         if (body && x >= ls) {  // the kept loop body (in data or its own buffer): one pass
-            if (v.stream && lo >= ls) dropStream(v);  // no frame before the loop is read again: no more I/O
+            if (v.stream && lo >= ls) dropStream(sc, v);  // no frame before the loop is read again: no more I/O
             const int64_t r = ls + (x - ls) % (le - ls);
             at = (s.loop ? s.loop - ls * C : s.data) + r * C;
             k = hiEnd = le - r;
@@ -801,7 +802,7 @@ struct Kernel {
             const int64_t streamEnd = body ? ls : s.looped ? INT64_MAX : int64_t(s.frames) + kGuardPost;
             const int64_t end = std::min(st->written.load(std::memory_order_acquire) + head - v.shift, streamEnd);
             st->consumed.store(std::max<int64_t>(0, lo + v.shift - head), std::memory_order_release);
-            if (st->wake) st->wake();
+            sc.streamWake.store(true, std::memory_order_relaxed);
             st->speed.store(float(step) * (1.0f / 4294967296.0f), std::memory_order_relaxed);
             if (end < streamEnd && end - lo < kStreamMargin && !v.starve) { v.starve = 1; v.dirty = true; }  // late: shed at the next control step
             const int64_t o = f % kStreamFrames;
@@ -1034,7 +1035,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
         v.stream = stream;
         stream->source = sv.stream; stream->channels = sv.channels;
         stream->state.store(Stream::Active, std::memory_order_release);
-        if (stream->wake) stream->wake();
+        scratch_.streamWake.store(true, std::memory_order_relaxed);
     }
     // pitch: the fork's float arithmetic (keytrack 100 cents, the region's tune and transpose)
     // (pitch key follow: the centre note at its pitch, every key from it at the measured cents a key)
@@ -1451,7 +1452,7 @@ void Core::choke(uint32_t voice, uint32_t frames) {
 }
 
 void Core::free_(Pool& p, uint32_t i) {
-    dropStream(p.v[i]);
+    dropStream(scratch_, p.v[i]);
     const uint32_t last = --p.n;
     --live_;
     if (i != last) {
@@ -1547,7 +1548,7 @@ void Core::setTempo(double bpm) {
 }
 
 void Core::reset() {
-    for (auto& p : pool_) { for (uint32_t i = 0; i < p.n; ++i) dropStream(p.v[i]); p.n = 0; }
+    for (auto& p : pool_) { for (uint32_t i = 0; i < p.n; ++i) dropStream(scratch_, p.v[i]); p.n = 0; }
     live_ = 0;
     for (auto& s : slot_) s = Slot{};
     for (auto& m : monoNote_) m = 0;  // no mono part has a sounding note now
