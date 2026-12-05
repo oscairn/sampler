@@ -574,10 +574,10 @@ TEST(random_pan_depth_spreads_the_notes) {
         return pans;
     };
     const std::vector<int> random = play(rnd), flat = play(fixed);
-    for (int p : random) CHECK(p >= 33 && p <= 95);  // 64 +- (127 - 1) / 4
+    for (int p : random) CHECK(p >= 1 && p <= 127);  // 64 +- 64, clamped to the raw range
     int lo = 127, hi = 0, distinct = 0;
     for (int p : random) { lo = std::min(lo, p); hi = std::max(hi, p); }
-    for (int p = 33; p <= 95; ++p) {
+    for (int p = 1; p <= 127; ++p) {
         bool seen = false;
         for (int q : random) seen |= q == p;
         distinct += seen;
@@ -585,6 +585,8 @@ TEST(random_pan_depth_spreads_the_notes) {
     CHECK(lo <= 56 && hi >= 72);  // the notes spread past the balance law's centre plateau (60-68)
     CHECK(distinct > 8);
     for (int p : flat) CHECK(p == 64);  // without the depth every note is at the element's pan
+}
+
 // Mono mode (part mono=1; the fork's law, measured there: K54, xa1): the notes of a mono part play one at a time, the
 // newest held key starting again when the sounding note ends. Element 0 is plain and hard left, element 1 legato and
 // hard right: the side that sounds tells which element played. The cut note is still held (no NOTE_END until its own

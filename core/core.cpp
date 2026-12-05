@@ -1055,7 +1055,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.level = level * laws::levelGain(e[AmpLevel]);
     // pan: the key bank's pan (the region's, -100..100 as raw 1..127) and the element's added in raw
     // steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c));
-    // random pan depth (D27): each note a whole number of raw steps, uniform within +-(depth - 1) / 4, drawn
+    // random pan depth (D27, measured): each note a whole number of raw steps, triangular within +-(depth + 1) / 2, drawn
     // only when the depth is not 0 (a sound without it draws nothing, as before)
     const int bankPan = int(std::lround(float(r.pan) / 10000.0f * 63.0f));
     const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0;
