@@ -464,16 +464,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         rendered = true;
         core->render(left, right, to - from, from);
-        // The shed count is the core's atomic: the host is told when it moves, once a block at most, here on the audio
-        // thread (one event, no allocation, no lock).
-        const uint32_t sheds = core->streamSheds();
-        if (sheds != shedsSent && output) {
-            shedsSent = sheds;
-            clap_event_param_value_t ev{};
-            ev.header = {sizeof(ev), eventTime, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
-            ev.param_id = kShedsId; ev.note_id = -1; ev.port_index = -1; ev.channel = -1; ev.key = -1; ev.value = double(sheds);
-            output->try_push(output, &ev.header);
-        }
+        sendSheds(output, eventTime);
         for (uint32_t i = 0; i < kVoices; ++i)  // a voice the core finished: its note ends here
             if (voices[i].active && !core->voice(i).sounding) {
                 const auto at = eventTime; eventTime = to ? to - 1 : 0;
@@ -833,14 +824,17 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     static void paramFlush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) {
         auto& s = self(p);
         for (uint32_t i = 0, n = in->size(in); i < n; ++i) s.applyParam(in->get(in, i));
-        // The shed count the host has not seen (flush is never concurrent with process): the same event process sends.
-        const uint32_t sheds = s.core->streamSheds();
-        if (sheds == s.shedsSent || !out) return;
-        s.shedsSent = sheds;
+        s.sendSheds(out, 0);  // flush is never concurrent with process
+    }
+    // The shed count (the core's atomic), to the host when it moved since it last took it: one event, no allocation, no
+    // lock. A push the host's list refused is sent again next time.
+    void sendSheds(const clap_output_events_t* out, uint32_t time) {
+        const uint32_t sheds = core->streamSheds();
+        if (sheds == shedsSent || !out) return;
         clap_event_param_value_t ev{};
-        ev.header = {sizeof(ev), 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+        ev.header = {sizeof(ev), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
         ev.param_id = kShedsId; ev.note_id = -1; ev.port_index = -1; ev.channel = -1; ev.key = -1; ev.value = double(sheds);
-        out->try_push(out, &ev.header);
+        if (out->try_push(out, &ev.header)) shedsSent = sheds;
     }
 
     // oscairn.ui: every parameter has a hint. Roles for the role banks (level, pan, cutoff, resonance, element level 1);
