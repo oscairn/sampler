@@ -4,7 +4,7 @@
 
 namespace pcm {
 
-alignas(64) const float kSinc[kKernelBank * kKernelFloats] = {
+alignas(8192) const float kSinc[kKernelBank * kKernelFloats] = {
     // cutoff 1.00
     0.00000000e+00f, 0.00000000e+00f, 0.00000000e+00f, 1.00000000e+00f, 0.00000000e+00f, 0.00000000e+00f, 0.00000000e+00f, 0.00000000e+00f,
     -2.47612799e-04f, 2.29067449e-03f, -1.14593534e-02f, 9.99531806e-01f, 1.20389648e-02f, -2.42208061e-03f, 2.70269404e-04f, -2.64648361e-06f,
