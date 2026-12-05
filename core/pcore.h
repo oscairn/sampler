@@ -245,6 +245,10 @@ public:
     void keyUp(uint32_t voice);                       // the key is up while the sustain pedal holds the note
     void setSustain(int channel, float value);        // the sustain pedal, 0..1 (half damper elements follow it)
     void choke(uint32_t voice, uint32_t fadeFrames);  // a straight fade, then the slot is free
+    // A key assign Single re-struck key (the shell's call): a straight line in dB at
+    // laws::kSingleRetriggerSecondsPer60dB from the level it stands at, then the slot is free; returns the frames
+    // the fade takes (the shell's choke countdown)
+    uint32_t chokeRelease(uint32_t voice);
     void kill(uint32_t voice);                        // free now
     void setVolume(uint32_t voice, float gain);       // the note's volume expression, linear
     void setPitchBend(int channel, float value);      // -1..1 of the sound's bend range
