@@ -452,9 +452,9 @@ static void restrike(Inst& a, int n) {
     }
 }
 
-// Single: a key struck again ends the sound's earlier note on it, held by the pedal, with the 3 ms choke fade and its
-// NOTE_END; one voice sounds, at one strike's level. Multi: the notes stack, as for a sound saved without the parameter
-// (the default is multi).
+// Single: a key struck again ends the sound's earlier note on it, held by the pedal, with the measured dB fade (25 ms
+// per 60 dB down to the release's end, not the 3 ms choke a give-up uses) and its NOTE_END; one voice sounds, at one
+// strike's level. Multi: the notes stack, as for a sound saved without the parameter (the default is multi).
 TEST(key_assign_single_ends_the_earlier_note_on_its_key) {
     const int n = 8;
     Inst a;
@@ -463,10 +463,10 @@ TEST(key_assign_single_ends_the_earlier_note_on_its_key) {
     const double one = rmsL(a, 2400, kStrikes), last = rmsL(a, (n - 1) * kStrikes + 2400, n * kStrikes);
     CHECK(one > 0.01 && std::fabs(last / one - 1) < 0.02);
     CHECK_EQ(a.voices(), 1u);
-    for (int k = 1; k < n; ++k) {  // each ended once, when the fade from the next strike finished
+    for (int k = 1; k < n; ++k) {  // each ended once, when the fade from the next strike finished: past 1200 frames (25 ms at 48 kHz, 60 dB down the line), before the next strike
         const auto* e = a.endOf(k);
         const long t = long(k) * kStrikes;
-        CHECK(a.ends(k) == 1 && e && e->key == 57 && e->channel == 0 && e->frame >= t + long(kChoke) - 1 && e->frame < t + long(kChoke) + 2 * 96);
+        CHECK(a.ends(k) == 1 && e && e->key == 57 && e->channel == 0 && e->frame >= t + 1200 && e->frame < t + kStrikes);
     }
     CHECK_EQ(a.ends(n), 0);
     a.block(96, {off(0, n, 0, 57), midi(0, 0xb0, 64, 0)});

@@ -129,6 +129,7 @@ public:
     virtual void keyUp(uint32_t voice) = 0;                         // the key is up, the sustain pedal holds the note
     virtual void setSustain(int16_t channel, double value) = 0;     // the sustain pedal, 0..1
     virtual void choke(uint32_t voice, uint32_t fadeFrames) = 0;    // fade out over fadeFrames (the give-up), then free
+    virtual uint32_t chokeRelease(uint32_t voice) = 0;  // key assign single's re-struck key: the measured dB fade, returns its frames
     virtual void kill(uint32_t voice) = 0;                          // free the slot now; no-op if free
     virtual void setVolume(uint32_t voice, double gain) = 0;        // the note's volume expression, linear 0..4
     virtual void setParam(uint32_t context, Param, double value) = 0;
