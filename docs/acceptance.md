@@ -791,6 +791,23 @@ draws symmetrically. Not measured: stereo key banks (the same balance law, mono 
 first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
 `random_pan`.
 
+## (v) Alternate pan depth against the reference
+
+Recordings `p32_d±NNN`, `p96_d±NNN`, `p64_d±NNN`, `p32_xa2_d±NNN` (run alternate-pan-2026-12-04, README there): a mono
+sine at key 60, 96 strikes per depth at depths -64, -32, -8, -1, 1, 8, 32, 63, at element pans 32, 96 and 64 (the
+balance law is flat from 48 to 80, so a step shows only off-centre), and the same at pan 32 with `XA Control` 2 (key
+off). Each strike's R/L level read back as a raw pan through the calibration takes (the documented balance law).
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| step law | a whole number of raw pan steps, the parameter's magnitude, added to the element pan and the key bank pan, clamped to raw 1-127, then the balance law | `laws::alternatePanSteps` (`pan_alternate`) at note-on | - | all takes |
+| side | the parameter's sign the side of the element's first note after the sound is installed or reset, the other side on the next note, and so on; a part-global direction, not a per-element counter (an element that does not play a note does not hold its side) | the sound's direction `altSide_`, flipped a note, the note's mask `altMask` | - | every take |
+| key-off elements (`XA Control` 2) | the note-off direction, flipped at each note-off (the reference's second direction), not the note's side | the note's side (the note-on direction) | one step at a note-off | `p32_xa2_d±032` |
+
+Not measured: a stereo sample (the mono balance law only), the reference's key-off direction over several notes (one
+note-off per take), and the note-on direction when a note starts no element (the reference flips it at every note-on;
+the engine flips it at every note-on too). Engine: `pan_alternate`; core test `alternate_pan`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |
@@ -823,6 +840,7 @@ first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong a
 | D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
 | D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
+| D29 | Alternate pan depth (`pan_alternate`) | the depth is a whole number of raw pan steps added to the element pan and the key bank pan before the balance law, the parameter's sign the side of the element's first note after the sound is installed or reset, the other side on the next note (measured, (v)); the key-off elements take the note's side, not the reference's note-off direction (one step at a note-off); the direction is the sound's, not a per-element counter | open (the key-off side and the direction when a note starts no element are the engine's) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.

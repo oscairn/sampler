@@ -55,7 +55,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | mono mode (`mono`) | 408 | 479 | yes | done: the fork's law (K54, xa1) in the core; core test `mono_mode`, ABI test `mono_mode_plays_the_newest_note_and_restarts_the_held_key` |
 | Random Pan Depth | 363 | 471 | yes | done: `pan_random`, each note a whole number of raw pan steps, triangular within +-(depth + 1) / 2 (the difference of two uniform draws), added to the element's pan and the key bank's before the balance law (measured, acceptance (u)); core test `random_pan`, ABI test `random_pan_depth_spreads_the_notes` |
 | part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | done: one cycle a note length of the reference's list at the host's tempo (D28); core test `part_lfo_tempo_sync`, ABI test `part_lfo_tempo_sync_follows_the_host_tempo` |
-| Alternate Pan Depth | 294 | 363 | yes | open |
+| Alternate Pan Depth | 294 | 363 | yes | done: `pan_alternate`, each note of the element takes the other side, the parameter's sign the first note after the sound is installed or reset, in raw pan steps added to the element's pan and the key bank's before the balance law (measured, acceptance (v)); core test `alternate_pan`, ABI test `alternate_pan_depth_alternates_the_notes` |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
 | portamento (`portamento`) | 243 | 276 | yes | open |
 | Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
@@ -194,7 +194,7 @@ In build order (the work packages' order across all engines is greedy: the packa
 Performances to "no sound-affecting drop" first; this engine's packages are third and eleventh of seventeen).
 
 1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances, done), Random Pan Depth
-   (363, done), Alternate Pan Depth (294), part LFO tempo sync (313), the most used controller box destinations (81, 82,
-   52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
+   (363, done), part LFO tempo sync (313, done), Alternate Pan Depth (294, done), the most used controller box destinations
+   (81, 82, 52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
 2. Element connection to the insertions (923 Performances, approximated today), with the host.
 3. Drum kits: a drum-kit form in the sound format and its playback (701 parts, 655 Performances muted today).
