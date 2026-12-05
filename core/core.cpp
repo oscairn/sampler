@@ -119,6 +119,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.velDepth = d.part[PartVelDepth]; out.velOffset = d.part[PartVelOffset];
     out.splitOutputs = d.part[PartSplitOutputs] != 0;
     out.multi = d.part[PartKeyAssign] != 0;
+    out.mono = d.part[PartMono] != 0;
     // the controller boxes the core moves (the others are reported by notCovered)
     out.boxes = 0;
     for (int k = 0; k < 16; ++k) {
@@ -185,6 +186,17 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.noteCost = worst;
     out.loaded = true;
     return true;
+}
+
+// The element's velocity cross fade (K55): a straight line in amplitude from 0 at the widened edge to 1 at the
+// element's limit (vel_lo, vel_hi; not the key banks' velocity splits inside the waveform, which stay hard). The
+// regions already reach the widened limits (the expansion, or the converter in v0); no fade, no gain.
+static inline float velXfadeGain(int vel, int lo, int hi, int fade) {
+    if (fade <= 0) return 1.0f;
+    if (vel < lo - fade || vel > hi + fade) return 0.0f;
+    if (vel < lo) return float(vel - (lo - fade)) / float(fade);
+    if (vel > hi) return float(hi + fade - vel) / float(fade);
+    return 1.0f;
 }
 
 bool keySounds(const Compiled& s, int key, int velocity) {
@@ -882,6 +894,7 @@ void Core::install(uint32_t s, const Compiled* c) {
     sound_[s] = c && c->loaded ? c : nullptr;
     lfoStart_[s] = -1;  // the part LFO starts with the next note
     lfoBeat_[s] = 0;
+    monoNote_[s] = 0;   // the mono part has no sounding note now
     for (auto& g : cycle_[s]) g = 0;
     draw_[s] = 0x2545f491u;
 }
@@ -923,12 +936,19 @@ void Core::noteOn(uint32_t voice, uint32_t sound, int channel, int key, float ve
     const int played = std::max(1, std::min(127, int(std::lround(velocity * 127.0f))));
     // the part's velocity sensitivity: what every law and the velocity limits see (measured)
     const int32_t vel2048 = laws::partVelocity2048(played, s->velDepth, s->velOffset);
-    const int vel = laws::velocityFrom2048(vel2048);
+    noteOn_(voice, sound, channel, key, laws::velocityFrom2048(vel2048), vel2048, false);
+}
+
+// A note-on once the velocity laws are read (noteOn, and the mono restart): the slot, the part LFO's
+// reset, the mono cut, the element selection and the regions.
+void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel, int32_t vel2048, bool restart) {
+    const Compiled* s = sound_[sound];
     Slot& sl = slot_[voice];
     sl = Slot{};
     sl.startBeat = beat_;
     sl.sound = uint8_t(sound);
     sl.key = uint8_t(key); sl.vel = uint8_t(vel); sl.vel2048 = int16_t(vel2048); sl.channel = uint8_t(channel & 15);
+    sl.serial = ++noteSerial_;
     // the part LFO (measured): reset off, one oscillator from the sound's first note on; first on, one oscillator started
     // again at a note while no other key of the sound is down; each on, every note its own from its start (the voice's)
     if (s->lfo.slots && s->lfo.reset != 1) {
@@ -936,7 +956,23 @@ void Core::noteOn(uint32_t voice, uint32_t sound, int channel, int key, float ve
         for (uint32_t k = 0; k < kMaxVoices; ++k) held |= k != voice && slot_[k].on && slot_[k].sound == sound && !slot_[k].keyUp;
         if (s->lfo.reset == 2 ? !held : lfoStart_[sound] < 0) lfoStart_[sound] = clock_, lfoBeat_[sound] = beat_;
     }
-    const uint32_t plays = s->select ? selectElements(*s, sound, key, vel) : ~0u;
+    int otherNotesHeld = 0;
+    for (uint32_t k = 0; k < kMaxVoices; ++k)
+        if (k != voice && slot_[k].on && slot_[k].sound == sound && !slot_[k].keyUp) ++otherNotesHeld;
+    if (s->mono) {
+        // mono mode (the fork's law, measured there: K54, xa1): the note cuts the sound's other notes' element
+        // voices (the 6 ms off time), and the newest held key starts again when the sounding note ends
+        const uint32_t cut = uint32_t(0.006 * sr_ + 0.5);
+        for (uint32_t k = 0; k < kMaxVoices; ++k)
+            if (k != voice && slot_[k].on && slot_[k].sound == sound) {
+                choke(k, cut);
+                // a key still held: the slot stays on, silent, for the restart (a key already up is releasing: it ends)
+                if (!slot_[k].keyUp) { slot_[k].monoHeld = true; slot_[k].on = true; }
+            }
+        monoNote_[sound] = uint8_t(voice + 1);
+    }
+    // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
+    const uint32_t plays = s->select ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
     for (uint32_t i = 0; i < s->regions && sl.layers < kMaxLayers; ++i) {
         const Region& r = s->region[i];
         if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !(plays >> r.element & 1)) continue;
@@ -1007,6 +1043,8 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     level *= std::pow(10.0f, (float(r.level) / 100.0f) * 0.05f);
     level *= float(std::pow(10.0, kStagingDb / 20.0));
     level *= 1.0f / 32768.0f;  // 16-bit sample values to full scale
+    // the element's velocity cross fade: a straight line in amplitude across the widened limits (K55)
+    level *= velXfadeGain(vel, e[VelLo], e[VelHi], e[VelXfade]);
     if (s.plan[ri].filter == Filter::Thru && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
     if (s.plan[ri].filter != Filter::Thru) {
         level *= laws::filterGain(e[FilGain]);
@@ -1112,29 +1150,39 @@ int32_t Core::noteOnSteps(const Compiled& s, const int16_t* e, uint32_t sound, i
 }
 
 // Which elements a note starts (bit e: element e), by each element's trigger mode and group (the fork's law, measured
-// there: K51): normal elements always; legato ones never (a poly part); switch elements by the part's switches 1 and 2
-// at the note (on from half way); cycle, per group the next element in order that covers the note, from where the group
-// left off (a note no cycle element of the group covers starts it over); random, per group one 8-bit draw r taking the
-// (r n / 255)th of the n covering elements (the draw of 255 takes the part's first element if it is one of them, else none).
-uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int vel) {
+// there: K51, xa1): normal elements always, and switch elements by the part's switches 1 and 2 at the note (on from half
+// way); cycle, per group the next element in order that covers the note, from where the group left off (a note no cycle
+// element of the group covers starts it over); random, per group one 8-bit draw r taking the (r n / 255)th of the n
+// covering elements (the draw of 255 takes the part's first element if it is one of them, else none). Legato elements
+// play only in a mono part, on a note while another key is held (a held key started again counts itself), in a group with
+// a plain element (normal, cycle, random or an A.SW element whose switch is on, whatever its limits); the group's plain
+// elements give way to them, cycle and random play on. `otherNotesHeld` is the sound's held keys besides this note.
+uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int vel, int otherNotesHeld) {
     uint32_t covering = 0, cycle[8] = {}, random[8] = {}, plays = 0;
+    bool plain[8] = {}, legato[8] = {};
     for (uint32_t i = 0; i < s.regions; ++i) {
         const Region& r = s.region[i];
         if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel && vel <= r.hiVel) covering |= 1u << r.element;
     }
     const bool sw1 = control_[sound][16] >= 0.5f, sw2 = control_[sound][17] >= 0.5f;
+    auto switchedOn = [&](int mode) {  // the A.SW modes by the switches; the others always
+        return mode == 5 ? (!sw1 && !sw2) : mode == 6 ? sw1 : mode == 7 ? sw2 : true;
+    };
+    uint32_t present = 0;  // the part's elements (the unused element slots are none)
+    for (uint32_t i = 0; i < s.regions; ++i) present |= 1u << s.region[i].element;
+    for (uint32_t e = 0; e < kMaxElements; ++e) {  // a group's plain element, whatever its limits (key-off ones are not)
+        const int16_t* v = s.element[e].v;
+        if ((present >> e & 1) && v[TriggerMode] != 1 && v[TriggerMode] != 2 && switchedOn(v[TriggerMode])) plain[v[ElementGroup] - 1] = true;
+    }
     for (uint32_t e = 0; e < kMaxElements; ++e) {
         if (!(covering >> e & 1)) continue;
         const int16_t* v = s.element[e].v;
         const int g = v[ElementGroup] - 1;
         switch (v[TriggerMode]) {
-        case 0: case 2: plays |= 1u << e; break;  // key-off elements start at the note's end (startKeyOff)
+        case 1: legato[g] = true; break;
         case 3: cycle[g] |= 1u << e; break;
         case 4: random[g] |= 1u << e; break;
-        case 5: if (!sw1 && !sw2) plays |= 1u << e; break;
-        case 6: if (sw1) plays |= 1u << e; break;
-        case 7: if (sw2) plays |= 1u << e; break;
-        default: break;  // legato: only in a mono part (not built)
+        default: break;
         }
     }
     for (int g = 0; g < 8; ++g) {
@@ -1155,6 +1203,18 @@ uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int ve
                 if ((random[g] >> e & 1) && seen++ == k) plays |= 1u << e;
             if (k == n && (random[g] & 1) && s.element[0].v[ElementNumber] == 1) plays |= 1u;
         }
+    }
+    const bool mono = s.mono && otherNotesHeld > 0;
+    for (uint32_t e = 0; e < kMaxElements; ++e) {
+        if (!(covering >> e & 1)) continue;
+        const int16_t* v = s.element[e].v;
+        const int g = v[ElementGroup] - 1;
+        const int mode = v[TriggerMode];
+        const bool on = mode == 1 ? (mono && plain[g])
+                        : mode == 2 ? true  // key-off elements start at the note's end (startKeyOff), legato or not
+                        : mode == 3 || mode == 4 ? (plays >> e & 1)
+                        : switchedOn(mode) && !(mono && legato[g]);
+        if (on) plays |= 1u << e;
     }
     return plays;
 }
@@ -1239,7 +1299,22 @@ void Core::dropPending(Slot& sl) {
     if (!sl.pending) return;
     sl.pending = 0;
     --pendingSlots_;
-    if (!sl.layers && !sl.keyOff) sl.on = false;
+    if (!sl.layers && !sl.keyOff && !sl.monoHeld) sl.on = false;
+}
+
+// Mono mode: the newest held key of the sound starts again (the fork's hdNoteOff, measured there: xa1), as a
+// legato note (a held key started again counts itself). The ended note is not a candidate.
+void Core::restartMono_(uint32_t sound, uint32_t ended) {
+    uint32_t best = kMaxVoices;
+    uint64_t newest = 0;
+    for (uint32_t k = 0; k < kMaxVoices; ++k) {
+        const Slot& o = slot_[k];
+        if (k == ended || !o.on || o.keyUp || o.sound != sound || !o.monoHeld) continue;
+        if (best == kMaxVoices || o.serial > newest) { best = k; newest = o.serial; }
+    }
+    if (best == kMaxVoices) return;
+    monoNote_[sound] = uint8_t(best + 1);
+    noteOn_(best, sound, slot_[best].channel, slot_[best].key, slot_[best].vel, slot_[best].vel2048, true);
 }
 
 int64_t Core::startPending_() {
@@ -1253,7 +1328,7 @@ int64_t Core::startPending_() {
             if (s) startLayer(v, *s, sl.pendRegion[k], sl.key, sl.vel, sl.vel2048, sl.channel);
             --sl.pending; sl.pendRegion[k] = sl.pendRegion[sl.pending]; sl.pendAt[k] = sl.pendAt[sl.pending];
         }
-        if (!sl.pending) { --pendingSlots_; if (!sl.layers && !sl.keyOff) sl.on = false; }
+        if (!sl.pending) { --pendingSlots_; if (!sl.layers && !sl.keyOff && !sl.monoHeld) sl.on = false; }
     }
     return next;
 }
@@ -1275,12 +1350,16 @@ void Core::keyUp(uint32_t voice) {
             if (v.amp.stage == AmpEnv::Sustain) releaseLayer(p, i, pedalIndex(v, pedal_[sl.channel]));
         }
     }
+    // a mono part's held key whose voice was cut: nothing is left to hold
+    sl.monoHeld = false;
+    if (!sl.layers && !sl.pending) sl.on = false;
 }
 
 void Core::noteOff(uint32_t voice) {
     if (voice >= kMaxVoices || !slot_[voice].on) return;
     Slot& sl = slot_[voice];
     const uint8_t layers = sl.layers;
+    const uint8_t sound = sl.sound;
     startKeyOff(voice);  // key-off elements sound when the note ends, under the pedal at its release (measured)
     sl.keyUp = true;
     dropPending(sl);
@@ -1293,6 +1372,13 @@ void Core::noteOff(uint32_t voice) {
             v.pedalRelease = false;
             releaseLayer(p, i, v.releaseBase);  // everything up to the frame before this one; the release starts here
         }
+    }
+    sl.monoHeld = false;
+    if (!sl.layers && !sl.pending) sl.on = false;  // a held key whose voice was cut: the note ends here
+    // mono mode: the newest held key starts again when the sounding note ends (the fork's hdNoteOff)
+    if (sound_[sound] && sound_[sound]->mono && monoNote_[sound] == voice + 1) {
+        monoNote_[sound] = 0;
+        restartMono_(sound, voice);
     }
 }
 
@@ -1430,6 +1516,8 @@ void Core::reset() {
     for (auto& p : pool_) { for (uint32_t i = 0; i < p.n; ++i) dropStream(p.v[i]); p.n = 0; }
     live_ = 0;
     for (auto& s : slot_) s = Slot{};
+    for (auto& m : monoNote_) m = 0;  // no mono part has a sounding note now
+    noteSerial_ = 0;
     pendingSlots_ = 0;
     rand_ = 0x9e3779b9u;  // the random pitches start over
     for (auto& b : bend_) b = 0;
@@ -1732,7 +1820,7 @@ void Core::reap_() {
                     sl.pool[q] = sl.pool[sl.layers - 1]; sl.id[q] = sl.id[sl.layers - 1]; --sl.layers;
                     break;
                 }
-            if (!sl.layers && !sl.pending) sl.on = false;
+            if (!sl.layers && !sl.pending && !sl.monoHeld) sl.on = false;
             free_(p, i);
         }
     }

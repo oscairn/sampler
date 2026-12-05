@@ -178,6 +178,7 @@ struct Compiled {
     int16_t velDepth = 64, velOffset = 64;  // the part's velocity sensitivity (raw)
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)
+    bool mono = false;                // mono mode: one note at a time, the newest held key starts again when it ends
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
     // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-15), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
@@ -290,7 +291,9 @@ public:
 private:
     struct Slot { bool on = false, keyUp = false, keyOff = false; uint8_t sound = 0; uint8_t layers = 0; uint8_t pool[kMaxLayers]; uint16_t id[kMaxLayers]; uint64_t age = 0; float volume = 1;
                   uint8_t key = 0, vel = 0, channel = 0; int16_t vel2048 = 0;
-                  uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers];  // layers a key-on delay holds back
+                  uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers];
+                  bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
+                  uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
                   double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
@@ -300,7 +303,9 @@ private:
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);
     float quietLevel(const Pool&, uint32_t i) const;
     int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest) const;
-    uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity);
+    void noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel, int32_t vel2048, bool restart);
+    void restartMono_(uint32_t sound, uint32_t ended);
+    uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity, int otherNotesHeld);
     void offsetsMoved(uint32_t sound);
     void startKeyOff(uint32_t slot);
     void dropPending(Slot&);
@@ -323,6 +328,8 @@ private:
     double lfoBeat_[kMaxSounds] = {};        // the host's beat clock at that start (the tempo-synced part LFO)
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
+    uint8_t monoNote_[kMaxSounds] = {};      // the mono part's sounding note (a slot + 1; 0: none)
+    uint64_t noteSerial_ = 0;                // the note-on serial the slots' order is read from
     uint32_t pendingSlots_ = 0;
     uint32_t live_ = 0;  // element voices in all pools (the silent test: the pools are many)
     double beat_ = 0;  // the host's beat clock (beats since the core was prepared), advanced by render and advance
