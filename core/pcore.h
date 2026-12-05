@@ -178,6 +178,7 @@ struct Compiled {
     int16_t velDepth = 64, velOffset = 64;  // the part's velocity sensitivity (raw)
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)
+    bool mono = false;                // mono mode: one note at a time, the newest held key starts again when it ends
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
     // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-15), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
@@ -193,7 +194,8 @@ struct Compiled {
         bool box1 = false;            // a box moves slot 1's depth (destination 57): its amplitude at every control step
         uint8_t depth1 = 0;           // slot 1's raw depth
         uint8_t wave = 0, reset = 2, cycle = 16, slope = 0;
-        float hz = 0, phase = 0;      // cycles a second; the start phase in cycles
+        float hz = 0, phase = 0;      // cycles a second (the free rate); the start phase in cycles
+        float syncRate = 0;           // cycles a beat while tempo synced (0: the free rate)
         float delay = 0, fadeIn = 0, hold = -1, fadeOut = 0;  // the envelope's seconds (hold < 0: for ever)
         int8_t step[16] = {};         // the user wave's steps (as displayed)
     } lfo;
@@ -258,6 +260,8 @@ public:
     // before the clamp; it moves sounding voices at every control step.
     void setElementOffset(uint32_t sound, uint32_t element, float steps);
     void reset();                                     // every voice off, controllers to rest
+    // The host's tempo, in beats a minute (clap_process_t::transport): the tempo-synced part LFOs read it. Audio thread.
+    void setTempo(double bpm);
     // Adds every voice into left/right for `frames` frames that start `from` frames into the host's
     // block. Control steps (envelopes, filter coefficients) fall every kSub frames from the block's
     // start, whatever the segments, so a block split by events renders as the unsplit one.
@@ -277,7 +281,7 @@ public:
     // Nothing sounds or waits to start: render(frames) then does no more than advance(frames).
     bool idle() const { return !pendingSlots_ && !live_ && !voiceCount(); }
     // The clock moves on without rendering (frames the host skipped while the instrument slept): part LFOs keep their phase.
-    void advance(int64_t frames) { clock_ += frames; }
+    void advance(int64_t frames) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); }
     uint32_t elementVoices() const;
     VoiceState voice(uint32_t v) const;
     // The note's loudest layer now, 1 for its sample at full scale (envelope, velocity, element and region level, volume,
@@ -287,7 +291,10 @@ public:
 private:
     struct Slot { bool on = false, keyUp = false, keyOff = false; uint8_t sound = 0; uint8_t layers = 0; uint8_t pool[kMaxLayers]; uint16_t id[kMaxLayers]; uint64_t age = 0; float volume = 1;
                   uint8_t key = 0, vel = 0, channel = 0; int16_t vel2048 = 0;
-                  uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers]; };  // layers a key-on delay holds back
+                  uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers];
+                  bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
+                  uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
+                  double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
     void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel);
@@ -296,7 +303,9 @@ private:
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);
     float quietLevel(const Pool&, uint32_t i) const;
     int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest) const;
-    uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity);
+    void noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel, int32_t vel2048, bool restart);
+    void restartMono_(uint32_t sound, uint32_t ended);
+    uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity, int otherNotesHeld);
     void offsetsMoved(uint32_t sound);
     void startKeyOff(uint32_t slot);
     void dropPending(Slot&);
@@ -316,10 +325,15 @@ private:
     int16_t elementOffset_[kMaxSounds][kMaxElements] = {};  // each element's level steps (setElementOffset)
     bool offsetOn_[kMaxSounds] = {};  // any offset or element offset is not zero
     int64_t lfoStart_[kMaxSounds] = {};      // the engine clock the sound's part LFO last started (reset) at
+    double lfoBeat_[kMaxSounds] = {};        // the host's beat clock at that start (the tempo-synced part LFO)
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
+    uint8_t monoNote_[kMaxSounds] = {};      // the mono part's sounding note (a slot + 1; 0: none)
+    uint64_t noteSerial_ = 0;                // the note-on serial the slots' order is read from
     uint32_t pendingSlots_ = 0;
     uint32_t live_ = 0;  // element voices in all pools (the silent test: the pools are many)
+    double beat_ = 0;  // the host's beat clock (beats since the core was prepared), advanced by render and advance
+    double tempo_ = 120.0;  // the host's tempo (setTempo), in beats a minute; 120 when the host gives none
     uint32_t rand_ = 0x9e3779b9u;            // random pitch draws              // slots with layers held back by a key-on delay
     float gain_[kMaxSounds], panL_[kMaxSounds], panR_[kMaxSounds];
     uint8_t bus_[kMaxSounds] = {};           // route(): each sound's bus

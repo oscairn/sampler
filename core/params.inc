@@ -172,3 +172,6 @@ X(Fine, "fine", -64, 63, 0)
 // random pan depth (raw): each note a whole number of raw pan steps, uniform within +-(depth - 1) / 4, added to the
 // element's pan and the key bank's before the balance law
 X(PanRandom, "pan_random", 0, 127, 0)
+// the element's velocity cross fade (raw 0-127, 0 none): the element's velocity limits widened by it for the
+// selection, and a straight line in amplitude from 0 at the widened edge to 1 at the limit (K55)
+X(VelXfade, "vel_xfade", 0, 127, 0)

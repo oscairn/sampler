@@ -765,6 +765,9 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     // steady_time; without one (-1) the clock stops while asleep. A block that returned early is one of the skipped.
     static clap_process_status process(const clap_plugin_t* p, const clap_process_t* pr) {
         auto& s = self(p);
+        // The host's tempo (clap_process_t::transport, at sample 0; a host that gives none is free running): the
+        // tempo-synced part LFOs read it. Audio thread, no allocation.
+        if (pr->transport && (pr->transport->flags & CLAP_TRANSPORT_HAS_TEMPO)) s.core->setTempo(pr->transport->tempo);
         const int64_t now = pr->steady_time;
         if (now < 0) s.renderedEnd = -1;
         else if (s.renderedEnd >= 0) {
