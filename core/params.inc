@@ -175,3 +175,6 @@ X(PanRandom, "pan_random", 0, 127, 0)
 // the element's velocity cross fade (raw 0-127, 0 none): the element's velocity limits widened by it for the
 // selection, and a straight line in amplitude from 0 at the widened edge to 1 at the limit (K55)
 X(VelXfade, "vel_xfade", 0, 127, 0)
+// alternate pan depth (as displayed, -64..+63; 0 none): each note of the element takes the other side, the sign
+// the first side, the magnitude the depth in raw pan steps added to the element pan before the balance law
+X(PanAlternate, "pan_alternate", -64, 63, 0)
