@@ -14,6 +14,7 @@ enum Field {
     C0, CENTS,             // the filter cutoff: cents from 440 Hz without the envelope (key follow, velocity in), the envelope's
     OFS,                   // cents the first section sits above the cutoff (type 3: its section; type 10: its low-pass, the high-pass as far below), else 0
     TOPC,                  // the cents (from 440 Hz) the first section rises to at most (type 3: above kTopHz) (laws::sectionTopCents)
+    P0, PST, PD,           // the portamento glide: the step it starts at, its per-sample step change and the step left (0: not gliding)
     CINV, CCI, CKI, CKF, CK, CKFG, CC1, CC2, CC1M, CC2M,  // the (first) section's coefficients (types 0, 6: both alike)
     HINV, HCI, HKI, HKF, HK, HKFG, HC1, HC2, HC1M, HC2M,  // the second section's (types 4, 5: the fixed high-pass; 1, 10: designed
                                                           // with the first; 2, 3: the one-pole)
@@ -54,6 +55,12 @@ struct CentsEnv {
     bool filter = false;       // the filter envelope (its release law differs: laws::filterReleaseFactor)
     bool moving() const { return stage != Sustain && stage != Done; }
 };
+
+// The portamento glide (the reference's, measured): a straight line in the step (not in cents) from the
+// note's step to the target step over the time the rate index gives, then the target. Its state is the
+// vector fields P0 (the target step), PST (the step the ramp started at) and PD (samples left), with
+// p.step/p.dstep the ramp; rate 127 is no glide.
+constexpr int kNoGlide = 127;
 
 struct VoiceScalar {  // 512 bytes (static_assert below): the pools index it by shifts
     uint16_t id = 0;           // the slot's layer id

@@ -6,7 +6,7 @@
 X(PartBendUp, "bend_up", 0, 24, 2)
 X(PartBendDown, "bend_down", -48, 0, -2)
 X(PartMono, "mono", 0, 1, 0)
-X(PartPortamento, "portamento", 0, 127, 0)
+X(PartPortamento, "portamento", 0, 127, 0)   // the portamento switch as the reference stores it (0 off, non-zero on)
 X(PartVelDepth, "vel_depth", 0, 127, 64)     // the part's velocity sensitivity depth (64: as played)
 X(PartVelOffset, "vel_offset", 0, 127, 64)   // and offset (64: none)
 X(PartSplitOutputs, "split_outputs", 0, 1, 0) // 1: elements to their connection's output port (the converter sets it)
@@ -197,3 +197,7 @@ X(PartFegDepthOffset, "part_feg_depth", -64, 63, 0)
 // the part's key assign: 0 single (a note ends the sound's notes already sounding on its key), 1 multi (they stack); the
 // reference stores 0 single, 1 multi. Multi is the default: sounds played so before the parameter existed
 X(PartKeyAssign, "key_assign", 0, 1, 1)
+// the portamento time index (127: none) and mode (0 last note, 1 last note legato, 2 the note, 3 the note legato); the
+// reference has no such part parameters: they are appended, so every part parameter index before them keeps its meaning
+X(PartPortamentoTime, "portamento_time", 0, 127, 127)
+X(PartPortamentoMode, "portamento_mode", 0, 3, 0)
