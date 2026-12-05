@@ -248,6 +248,14 @@ int randomPanSteps(int depth, uint32_t draw) noexcept
     return int((draw & 0xfffu) % (w + 1)) - int(((draw >> 12) & 0xfffu) % (w + 1));
 }
 
+int alternatePanSteps(int depth, int side) noexcept
+{
+    // measured (data/measurements/alternate-pan-2026-12-04): whole raw pan steps, the depth's own number of them except
+    // +63 (the top), which moves 64 (from element pan 32 to 96); `side` 1 the other side
+    const int steps = depth >= 63 ? 64 : depth;
+    return side ? -steps : steps;
+}
+
 float hpfKeyCents(int kf, int key) noexcept
 {
     // the cutoff's key follow law, about key 60: measured on white noise (type 4, the high-pass at 400, key follow 0, 32, 96,

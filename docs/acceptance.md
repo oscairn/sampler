@@ -791,6 +791,30 @@ draws symmetrically. Not measured: stereo key banks (the same balance law, mono 
 first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
 `random_pan`.
 
+## (v) Alternate pan depth against the reference
+
+Recordings in run alternate-pan-2026-12-04 (README there): a mono sine, effects off, the performance loaded fresh for each
+take; each strike's level at its own key (Goertzel, 50-120 ms after the event) read back as a raw pan through the
+calibration takes of random-pan-2026-12-04. `A_pPP_dDD`: 24 non-overlapping strikes of key 60 (0.15 s held, 0.3 s apart) at
+element pan PP and depth DD; `B`: keys 60 and 67 in turn, each held 0.45 s (overlapping); `C`: two elements, one playing only
+key 60, the other only 67, keys in turn; `D`: a key-off element (`XA Control` Key Off) alone, notes 60 then 67 nested (on 60,
+on 67, off 67, off 60), 12 times; `E`: with random pan.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| first note, side | the parameter's sign: +32 at pan 64 reads 96, -32 reads 32; +1/-1 at pan 32 read 33/31, +8/-8 read 40-41/24 | `laws::alternatePanSteps`, side 0 the sign | exact | first strike of every `A` take |
+| alternation | the other side every next note, every strike of all 8 `A` takes (24 each; a note-off between does not flip it) and of `B` (overlapping: 60 always 95-97, 67 always 31-33) | `altSide_`, flipped at every note-on | exact | 216 strikes |
+| steps | whole raw steps, the depth's number, except +63 (raw 127): 64 steps (pan 32 reads 96, then 1-2: 32 - 64 clamped); -64 at pan 96 reads 32, then 126-127 (clamped) | the same; +63 moves 64 | exact | `A_p32_dp63`, `A_p96_dm64` |
+| per part | one side for the sound: element 1 (key 60 only) always 96, element 2 (key 67 only) always 32 (a per-element counter would alternate each) | the sound's side, the same for all elements | exact | `C`, 24 strikes |
+| key-off elements | their own side, the parameter's sign the first key-off sound, flipped at each: 67's (first off) always 95-97, 60's always 31-35, though 60's notes took the + side | `altOffSide_`, flipped at each note's key-off start | exact | `D`, 24 key-off sounds |
+| with random pan | one sum, one clamp: with the random pan's law (acceptance (u), its generator), every strike explained by `clamp(pan + alt + draw)`: 64 of 64 at pan 32, +8, random 16; 64 of 64 at pan 16, +32, random 127 (clamping pan + alt first leaves 7 unexplained; the sides swapped, 62 and 50) | `e[AmpPan] + bankPan + panDraw + alt`, one clamp | exact | `E`, 128 strikes |
+
+Not measured: a stereo sample (the mono balance law only); the side when a note starts no element (the engine flips it
+at every note-on; the reference's code flips it at the end of its note-on, not read for a note with no element); what
+resets the sides besides loading the sound (the reference resets both in its part initialization). `D2` (key-off,
+non-overlapping notes 0.3 s apart) is not readable: each key-off sound still plays when the next of the same key starts.
+Engine: `pan_alternate`; core test `alternate_pan`; ABI test `alternate_pan_depth_alternates_the_notes`.
+
 ## (w) Portamento against the reference
 
 Recordings (run portamento-2026-12-04, README there; `esp_seq` through `rec-chunked.sh`, real time): one AWM2 part, one `Sine`
@@ -863,6 +887,7 @@ was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portam
 | D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
 | D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
+| D29 | Alternate pan depth (`pan_alternate`) | measured and matched ((v)); the side when a note starts no element and what resets the sides besides loading the sound are the engine's (flipped at every note-on; reset at install and reset) | open (those two cases) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.
