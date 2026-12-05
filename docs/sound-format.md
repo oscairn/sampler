@@ -42,7 +42,7 @@ waveforms has none. Every single-byte corruption and every truncation of a test 
 Parameter indices are stable: `params.inc` and `partparams.inc` only grow at their ends; a new
 parameter's default must be the behavior sounds had without it. So the part's `key_assign` (0 single, 1 multi)
 defaults to multi: the notes on one key stack, as before it existed. Single ends the same sound's earlier notes on
-that key with a short fade (the 3 ms choke time) and their NOTE_END.
+that key with the measured fade (a straight line in dB, 25 ms per 60 dB; docs/acceptance.md (x)) and their NOTE_END.
 
 ## Text form
 
