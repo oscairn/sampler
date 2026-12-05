@@ -1676,48 +1676,52 @@ static void randomPan() {
     }
 }
 
-// Portamento (the reference's law, docs/acceptance.md (w)): the switch, the time index and the four modes;
-// a note glides in a straight line in the step (not in cents) from the previous note's pitch (modes 0 and 1)
-// or its own (2 and 3), the legato modes only while another key is held, over the time the index gives.
+// Portamento (measured, docs/acceptance.md (v)): the rate index of a time and time mode, the rate of an index, and the glide
+// through the core: from the last note's key in a straight line in cents, a step each tick of the glide clock; time 0 none;
+// fingered only while another key is down; rate 2 starts at most an octave away; time 1 takes an octave's time.
 static void portamento() {
-    // the law itself: 127 no glide, the time indices 1, 2 and 3 the reference's three fastest, a distance of 0
-    // none, and the rate index within 0..126 otherwise
-    CHECK(laws::portamentoRate(127, 1200) == 127 && laws::portamentoRate(0, 1200) == 127 && laws::portamentoRate(4, 1200) == 127);
-    CHECK(laws::portamentoRate(1, 0) == 127);
-    int glides = 0;
-    for (int time = 1; time <= 3; ++time)
-        for (int cents = 1; cents <= 1200; ++cents) {
-            const int r = laws::portamentoRate(time, cents);
-            CHECK(r >= 0 && r <= 127);
-            CHECK(laws::portamentoSeconds(r) >= 0.0);
-            glides += r < 127;
-        }
-    CHECK(glides == 2400);  // the three fastest time indices glide at every distance from 200 cents up
-    CHECK(laws::portamentoSeconds(127) == 0.0);
-    CHECK(laws::portamentoGlides(0, false) && laws::portamentoGlides(2, false));
-    CHECK(!laws::portamentoGlides(1, false) && laws::portamentoGlides(1, true));
-    CHECK(!laws::portamentoGlides(3, false) && laws::portamentoGlides(3, true));
-    CHECK(laws::portamentoMode(0) == 0 && laws::portamentoMode(3) == 3 && laws::portamentoMode(127) == 0);
-    // through the engine: a sine at 441 Hz (root 60), a first note at key 60, then a second at key 72 (an octave
-    // up, 1200 cents); the pitch is read in 10 ms windows. Mode 2 with time 1 glides; time 127 does not.
-    auto centsAt = [](const std::vector<float>& o, int from, int to) {
-        int first = -1, last = -1, n = 0;
-        for (int i = from + 1; i < to; ++i)
-            if (o[size_t(2 * (i - 1))] < 0 && o[size_t(2 * i)] >= 0) { if (first < 0) first = i; last = i; ++n; }
-        return n < 2 ? 0.0 : 1200 * std::log2((44100.0 * (n - 1) / double(last - first)) / 441.0);
+    CHECK(laws::portamentoIndex(2, 0, 1200) == 118 && laws::portamentoIndex(5, 0, 1200) == 118 && laws::portamentoIndex(64, 0, 2400) == 81);
+    CHECK(laws::portamentoIndex(64, 1, 1200) == 81 && laws::portamentoIndex(64, 1, 2400) == 96 && laws::portamentoIndex(16, 1, -2400) == 120);
+    CHECK(laws::portamentoIndex(100, 1, 200) == 7 && laws::portamentoIndex(100, 3, 1200) == 32);
+    // measured (cents a second): time 64 3664, time 127 12.13, time 1 42988
+    NEAR(laws::portamentoCentsPerSecond(81), 3664.5, 3664.5 * 0.002);
+    NEAR(laws::portamentoCentsPerSecond(0), 12.13, 12.13 * 0.04);
+    NEAR(laws::portamentoCentsPerSecond(119), 42988, 42988 * 0.002);
+    // a 441 Hz sine at root 60; the pitch (cents from key 60) over a window of the output, from its rising zero crossings
+    auto cents = [](const std::vector<float>& o, double a, double b) {
+        double first = -1, last = -1; int n = 0;
+        for (size_t i = size_t(a * 44100) + 1; i < size_t(b * 44100) && i < o.size() / 2; ++i)
+            if (o[2 * i - 2] < 0 && o[2 * i] >= 0) { const double t = double(i) - 1 + o[2 * i - 2] / (o[2 * i - 2] - o[2 * i]); if (first < 0) first = t; last = t; ++n; }
+        return n < 2 ? -9999.0 : 1200 * std::log2(44100.0 * (n - 1) / (last - first) / 441.0);
     };
-    for (int time : {1, 127}) {
-        Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0", sine(44100, 441, 44100, 16384), 1, 44100.f, "0-44100", 44100);
-        r.sound->portamento = 1; r.sound->portamentoTime = uint8_t(time); r.sound->portamentoMode = 2;
-        r.core->install(0, r.sound.get());
+    // two notes 0.2 s apart (the first released at the second unless `legato`); the second note's output
+    auto play = [](const char* part, int second, bool legato) {
+        const std::string text = std::string("oscairn-sampler-sound/0\npart ") + part + "\nsample s\n"
+            "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+        Rig r(text.c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+        r.core->setGain(0, 1, 0);
         r.core->noteOn(0, 0, 0, 60, 1.0f);
-        r.run(4410);  // the first note at 441 Hz
-        r.core->noteOn(1, 0, 0, 72, 1.0f);
-        const auto o = r.run(4410);
-        const double mid = centsAt(o, 110, 2205);  // 2.5-50 ms after the second note
-        if (time == 127) NEAR(mid, 1200.0, 15.0);   // no glide: the new note at once (the window's period count is coarse)
-        else CHECK(mid > 1200.0 && mid < 2400.0);  // gliding: between the two pitches
+        r.run(8820);
+        if (!legato) r.core->noteOff(0);
+        r.core->noteOn(1, 0, 0, second, 1.0f);
+        return r.run(44100);
+    };
+    {   // time 64, an octave up: 36.56 cents a tick (9.977 ms) from 1200 below; there by 0.33 s
+        const auto o = play("portamento=64", 72, false);
+        for (double t : {0.05, 0.1, 0.15, 0.2, 0.25}) NEAR(cents(o, t - 0.005, t + 0.005), 3664.5 * t, 45.0);
+        NEAR(cents(o, 0.4, 0.5), 1200.0, 1.0);
     }
+    {   // the same down two octaves: twice as long
+        const auto o = play("portamento=64", 36, false);
+        NEAR(cents(o, 0.45, 0.47), -2400.0 + 2400.0 - 3664.5 * 0.46, 45.0);
+        NEAR(cents(o, 0.8, 0.9), -2400.0, 1.0);
+    }
+    NEAR(cents(play("portamento=0", 72, false), 0.01, 0.05), 1200.0, 1.0);                          // time 0: none
+    NEAR(cents(play("portamento=64 portamento_mode=0", 72, false), 0.01, 0.05), 1200.0, 1.0);       // fingered, re-struck: none
+    NEAR(cents(play("mono=1 portamento=64 portamento_mode=0", 72, true), 0.095, 0.105), 366.0, 45.0);  // fingered, legato (mono): glides
+    NEAR(cents(play("portamento=64 portamento_time_mode=2", 84, false), 0.095, 0.105), 1566.0, 45.0);  // rate 2: from an octave below
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.095, 0.105), 720.0, 75.0);   // time 1: index 96, about twice as fast
+    NEAR(cents(play("portamento=64 portamento_time_mode=1", 84, false), 0.4, 0.5), 2400.0, 1.0);
 }
 
 // Streamed voices play exactly as the same audio in memory: one-shots, transposed up two octaves and more,
