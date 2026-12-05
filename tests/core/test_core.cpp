@@ -977,6 +977,72 @@ static void partVelocity() {
     CHECK(keySounds(*r.sound, 60, 1));
 }
 
+// The element's velocity cross fade (K55): the element's velocity limits (vel_lo, vel_hi) widened by the fade for the
+// selection (the expansion widens the regions; in v0 the converter writes them widened), and a straight line in
+// amplitude from 0 at the widened edge to 1 at the limit, 1 inside. Two elements split at 64/65, panned apart, so each
+// is measured on its own channel. The key banks' own velocity splits inside one element stay hard.
+static void velocityCrossFade() {
+    const std::string text = "oscairn-sampler-sound/0\nsample s\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_hi=64 vel_xfade=10\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127 vel_lo=65 vel_xfade=10\n"
+                             "region key=0-127 vel=1-74 root=60 element=0 sample=0 loop=100-29000\n"
+                             "region key=0-127 vel=55-127 root=60 element=1 sample=0 loop=100-29000\n";
+    const std::string hard = "oscairn-sampler-sound/0\nsample s\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=1\n"
+                             "element ampeg_decay1=127 ampeg_decay2=127 amp_pan=127\n"
+                             "region key=0-127 vel=1-64 root=60 element=0 sample=0 loop=100-29000\n"
+                             "region key=0-127 vel=65-127 root=60 element=1 sample=0 loop=100-29000\n";
+    const double unit = 16384 * kUnit;
+    auto play = [&](const std::string& snd, int vel, uint32_t* voices = nullptr) {
+        Rig r(snd.c_str(), constant(30000, 16384), 44100.f, 44100);
+        r.core->noteOn(0, 0, 0, 60, float(vel) / 127.0f);
+        const auto o = r.run(4410);
+        if (voices) *voices = r.core->elementVoices();
+        return std::pair<double, double>(o[2 * 4000], o[2 * 4000 + 1]);
+    };
+    // inside its limits an element is at full level; across the widened band it fades in or out
+    for (int vel : {1, 32, 54, 55, 64}) {
+        const auto p = play(text, vel);
+        NEAR(p.first, unit, 1e-6);
+        NEAR(p.second, vel <= 55 ? 0.0 : (vel - 55) / 10.0 * unit, 1e-6);
+    }
+    for (int vel : {65, 70, 74, 75, 127}) {
+        const auto p = play(text, vel);
+        NEAR(p.second, unit, 1e-6);
+        NEAR(p.first, vel >= 74 ? 0.0 : (74 - vel) / 10.0 * unit, 1e-6);
+    }
+    // without the fade the limits are hard: the lower element ends at 64, the upper starts at 65
+    for (int vel : {64, 65}) {
+        const auto p = play(hard, vel);
+        NEAR(p.first, vel == 64 ? unit : 0.0, 1e-6);
+        NEAR(p.second, vel == 65 ? unit : 0.0, 1e-6);
+    }
+    // one element whose waveform splits at 63/64 (two key banks, the element's limits 1-127): the fade does not
+    // reach across the split, so a note near it plays one region at full level
+    const std::string split = "oscairn-sampler-sound/0\nsample s\nelement ampeg_decay1=127 ampeg_decay2=127 amp_pan=1 vel_xfade=10\n"
+                              "region key=0-127 vel=1-63 root=60 element=0 sample=0 loop=100-29000\n"
+                              "region key=0-127 vel=64-127 root=60 element=0 sample=0 loop=100-29000\n";
+    for (int vel : {58, 63, 64, 69}) {
+        uint32_t n = 0;
+        const auto p = play(split, vel, &n);
+        CHECK(n == 1);
+        NEAR(p.first, unit, 1e-6);
+    }
+    // the expansion widens the element's limits by the fade, and only those: a bank split inside stays where it is
+    std::unique_ptr<SoundData> a(new SoundData), b(new SoundData);
+    char err[256] = {};
+    KeyBank kb[2] = {{0, 127, 1, 63, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}, {0, 127, 64, 127, 60, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0}};
+    const char* refs[1] = {"sample:1111111111111111111111111111111111111111111111111111111111111111"};
+    WaveformData wd{kb, 2, refs, 1};
+    const std::string v1 = "oscairn-sampler-sound/1\nwaveform " + std::string(64, 'a') + "\nelement waveform=1 vel_lo=40 vel_hi=100 vel_xfade=10\n";
+    CHECK(readText(v1.c_str(), *a, err, sizeof err) && expand(*a, &wd, *b, err, sizeof err));
+    CHECK(b->regions == 2 && b->region[0].loVel == 30 && b->region[0].hiVel == 63 && b->region[1].loVel == 64 && b->region[1].hiVel == 110);
+    a->element[0].v[VelLo] = 5; a->element[0].v[VelHi] = 125;  // clipped to 1-127
+    CHECK(expand(*a, &wd, *b, err, sizeof err) && b->regions == 2 && b->region[0].loVel == 1 && b->region[1].hiVel == 127);
+    a->element[0].v[VelXfade] = 0; a->element[0].v[VelLo] = 40; a->element[0].v[VelHi] = 100;
+    CHECK(expand(*a, &wd, *b, err, sizeof err) && b->region[0].loVel == 40 && b->region[1].hiVel == 100);
+}
+
 // Elements 2-8 with the filter thru play 5.625 dB below element 1 (measured: docs/acceptance.md (i));
 // with a filter, the element's number changes nothing.
 static void elementNumber() {
@@ -1454,7 +1520,7 @@ int main() {
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo},
-        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch},
+        {"element_selection", elementSelection}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade},
         {"streaming", streaming},
     };
     for (auto& t : tests) {

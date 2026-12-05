@@ -14,7 +14,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 
 | Area | Played today | Not yet (reported, not approximated) |
 |---|---|---|
-| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits; coarse and fine tune; region level and pan; up to 32 elements | Velocity Cross Fade; regions or samples past 1024; elements past 32; host rates of 88.2 kHz and above 132.3 kHz |
+| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 32 elements | regions or samples past 1024; elements past 32; host rates of 88.2 kHz and above 132.3 kHz |
 | Element selection | trigger modes normal, key-off, cycle, random and the switch modes; element groups; key-on delay time | legato trigger mode (`xa_control=1`); key-on delay note length (tempo-synced) |
 | Filter | types 0 to 7, 10 and thru; cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, cutoff scaling break points | the other filter types (dual types among them) |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
@@ -58,7 +58,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | Alternate Pan Depth | 294 | 363 | yes | open |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
 | portamento (`portamento`) | 243 | 276 | yes | open |
-| Velocity Cross Fade | 238 | 303 | yes | open |
+| Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | open |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
 | controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | open |
@@ -195,6 +195,6 @@ Performances to "no sound-affecting drop" first; this engine's packages are thir
 
 1. The engine's reported items (2041 stock Performances touched): mono mode (408 Performances), Random Pan Depth
    (363), Alternate Pan Depth (294), part LFO tempo sync (313), the most used controller box destinations (81, 82,
-   52, 63, 76), Velocity Cross Fade (238), portamento (243), then the filter types.
+   52, 63, 76), portamento (243), then the filter types. Velocity Cross Fade (238, done).
 2. Element connection to the insertions (923 Performances, approximated today), with the host.
 3. Drum kits: a drum-kit form in the sound format and its playback (701 parts, 655 Performances muted today).

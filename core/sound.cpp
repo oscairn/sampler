@@ -455,7 +455,8 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
             const KeyBank& k = f.banks[b];
             // the reference picks the sample by key plus coarse tune: the bank serves keys lo - c..hi - c
             const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, int(v[KeyLo])}), hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, int(v[KeyHi])});
-            const int vlo = std::max<int>(k.velLo, v[VelLo]), vhi = std::min<int>(k.velHi, v[VelHi]);
+            // the element's velocity limits, widened by its velocity cross fade (the gain across the band: the core)
+            const int vlo = std::max<int>(k.velLo, std::max(1, v[VelLo] - v[VelXfade])), vhi = std::min<int>(k.velHi, std::min(127, v[VelHi] + v[VelXfade]));
             if (lo > hi || vlo > vhi) continue;
             if (d.regions == kMaxRegions) return err(e, cap, "the waveforms expand to more than %ld regions", long(kMaxRegions)), false;
             if (k.sample >= f.sampleCount) return err(e, cap, "a key bank names a sample its waveform lacks"), false;
