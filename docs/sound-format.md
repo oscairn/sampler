@@ -107,6 +107,10 @@ To write this format instead of SFZ for element parts:
   `amp_level` (the element level, today `group_volume`), `amp_pan` (today `oscairn_pan`),
   `elfo_pitch_ratio` / `elfo_amp_ratio` (today `oscairn_elfo_pitch_oncc1` / `_amp_oncc1`), and the
   selection ones (`xa_control`, `element_group`, `keyon_delay`, `keyon_delay_note`);
+  `vel_xfade` (the element's velocity cross fade, raw 0-127, 0 none: the element's velocity limits
+  widened by it for the selection, and a straight line in amplitude across the widened band, K55; in
+  version 0 the converter writes the regions widened and the element's `vel_lo` / `vel_hi`, which the
+  fade's gain reads, and leaves the key banks' own velocity splits as they are);
 - in version 1, a waveform per element (its id in a `waveform` line, `waveform=N` on the element) with the
   element's `key_lo`, `key_hi`, `vel_lo`, `vel_hi`, `coarse` and raw `fine`, which the engine expands
   ("Expansion of waveforms"); in version 0, one `region` per key bank and element written out by that
