@@ -254,6 +254,7 @@ struct Inst {
     long allocations = 0;
     bool badStatus = false, badTime = false;
     clap_process_status last = CLAP_PROCESS_CONTINUE;  // what the latest block returned
+    const clap_event_transport_t* transport = nullptr;  // the host's transport at sample 0 (null: a free-running host)
 
     explicit Inst(bool start = true) {
         auto& lib = library();
@@ -300,7 +301,7 @@ struct Inst {
         for (int k = 0; k < 4; ++k) { ring4[k].assign(frames, 0.f); rch[k] = ring4[k].data(); }
         clap_audio_buffer_t rbuf{}; rbuf.data32 = rch; rbuf.channel_count = 4;
         clap_process_t pr{};
-        pr.steady_time = frame; pr.frames_count = frames; pr.in_events = &in.api; pr.out_events = &out.api;
+        pr.steady_time = frame; pr.frames_count = frames; pr.in_events = &in.api; pr.out_events = &out.api; pr.transport = transport;
         pr.audio_outputs = buf; pr.audio_outputs_count = outputs;
         if (outputs > 1 && activatePorts && frame == 0) {
             auto act = static_cast<const clap_plugin_audio_ports_activation_t*>(p->get_extension(p, CLAP_EXT_AUDIO_PORTS_ACTIVATION));

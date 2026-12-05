@@ -107,9 +107,10 @@ To write this format instead of SFZ for element parts:
   `amp_level` (the element level, today `group_volume`), `amp_pan` (today `oscairn_pan`),
   `elfo_pitch_ratio` / `elfo_amp_ratio` (today `oscairn_elfo_pitch_oncc1` / `_amp_oncc1`), and the
   selection ones (`xa_control`, `element_group`, `keyon_delay`, `keyon_delay_note`);
-  `pan_random` (the element's random pan depth, raw 0-127, 0 none: each note a whole number of raw pan
-  steps, uniform within +-(depth - 1) / 4, added to the element's pan and the key bank's before the
-  balance law, D27);
+  `vel_xfade` (the element's velocity cross fade, raw 0-127, 0 none: the element's velocity limits
+  widened by it for the selection, and a straight line in amplitude across the widened band, K55; in
+  version 0 the converter writes the regions widened and the element's `vel_lo` / `vel_hi`, which the
+  fade's gain reads, and leaves the key banks' own velocity splits as they are);
 - in version 1, a waveform per element (its id in a `waveform` line, `waveform=N` on the element) with the
   element's `key_lo`, `key_hi`, `vel_lo`, `vel_hi`, `coarse` and raw `fine`, which the engine expands
   ("Expansion of waveforms"); in version 0, one `region` per key bank and element written out by that
@@ -118,7 +119,8 @@ To write this format instead of SFZ for element parts:
   dropped, so the order is not the number) and its connection (`element_connection`), with the part's
   `split_outputs` when the host should get the insertion ports;
 - the part's bend range (`bend_up`, `bend_down`), its velocity sensitivity depth and offset (`vel_depth`,
-  `vel_offset`, raw 0-127, 64 neutral), and `mono` / `portamento` when set (reported as not covered);
+  `vel_offset`, raw 0-127, 64 neutral), `mono` when set (the fork's law: K54, xa1), and `portamento` when set
+  (reported as not covered);
 - the part's key assign (`key_assign`, the reference's Key Assign Mode as it stores it: 0 single, 1 multi);
 - each element's EQ raw as the reference stores it (`eq_type`, `eq_q`, `eq_freq1`, `eq_gain1`, `eq_freq2`, `eq_gain2`; the
   frequencies 0-511 as they are: the engine reads their low 8 bits, as the reference, and keeps the high shelf within
