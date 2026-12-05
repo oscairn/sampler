@@ -154,6 +154,36 @@ TEST(late_stream_sheds_the_voice) {
     CHECK_EQ(a.ends(1), 1);
 }
 
+// The shed count is sent to the host: one CLAP_EVENT_PARAM_VALUE for parameter 26 with the new count in the block the
+// voice is shed or the next, and none in a block where the count did not move.
+TEST(late_stream_sheds_are_sent_to_the_host) {
+    Inst a;
+    CHECK(a.load(stateWith(oneShot())));
+    a.settle = false;
+    a.streaming->stall(a.p, true);
+    a.block(128, {on(0, 1, 0, 72)});
+    const size_t first = a.log.size();  // the blocks after the note-on: the shed is watched from here
+    long shedBlock = -1;
+    for (long b = 0; b < 400 && shedBlock < 0; ++b) {
+        a.block(128);
+        if (a.streaming->sheds(a.p)) shedBlock = b;
+    }
+    a.streaming->stall(a.p, false);
+    CHECK(shedBlock >= 0);
+    CHECK_EQ(a.streaming->sheds(a.p), 1u);
+    int sent = 0, early = 0;
+    for (size_t i = 0; i < a.log.size(); ++i) {
+        const Rec& r = a.log[i];
+        if (r.type != CLAP_EVENT_PARAM_VALUE || r.id != 26) continue;
+        if (i < first) { ++early; continue; }  // the count had not moved yet
+        ++sent;
+        CHECK_EQ(r.value, 1.0);
+        CHECK(r.frame >= shedBlock * 128 && r.frame < (shedBlock + 2) * 128);
+    }
+    CHECK_EQ(early, 0);
+    CHECK_EQ(sent, 1);  // once, and only when the count moved
+}
+
 // A block that cannot be read (an I/O error, a short read) is a late stream: the voice is shed with its fade, counted,
 // and the note ends once.
 TEST(unreadable_stream_sheds_the_voice) {
