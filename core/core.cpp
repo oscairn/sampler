@@ -120,6 +120,9 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.splitOutputs = d.part[PartSplitOutputs] != 0;
     out.multi = d.part[PartKeyAssign] != 0;
     out.mono = d.part[PartMono] != 0;
+    out.portaTime = uint8_t(d.part[PartPortamento]);
+    out.portaFull = d.part[PartPortamentoMode] != 0;
+    out.portaTimeMode = uint8_t(d.part[PartPortamentoTimeMode]);
     // the controller boxes the core moves (the others are reported by notCovered)
     out.boxes = 0;
     for (int k = 0; k < 16; ++k) {
@@ -896,6 +899,7 @@ void Core::install(uint32_t s, const Compiled* c) {
     lfoBeat_[s] = 0;
     altSide_[s] = altOffSide_[s] = 0;  // the alternate pans start over
     monoNote_[s] = 0;   // the mono part has no sounding note now
+    glideFrom_[s] = -1; // nothing to glide from
     for (auto& g : cycle_[s]) g = 0;
     draw_[s] = 0x2545f491u;
 }
@@ -972,6 +976,15 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
             }
         monoNote_[sound] = uint8_t(voice + 1);
     }
+    // portamento (measured, docs/acceptance.md (w)): from the sound's last note's key, full-time or (fingered) while another
+    // key of the sound is down; rate 2 and time 2 start at most an octave away; time 0 does not glide
+    if (s->portaTime && glideFrom_[sound] >= 0 && (s->portaFull || otherNotesHeld > 0 || restart)) {
+        float d = glideFrom_[sound] - 100.0f * float(key);
+        if (s->portaTimeMode >= 2) d = std::max(-1200.0f, std::min(1200.0f, d));
+        sl.glide = d;
+        sl.glideStep = float(laws::portamentoCentsPerSecond(laws::portamentoIndex(s->portaTime, s->portaTimeMode, d)) * laws::kGlideTick);
+    }
+    glideFrom_[sound] = 100.0f * float(key);
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
     const uint32_t plays = s->select ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
     // alternate pan depth (measured, docs/acceptance.md (v)): the sound's side for this note, the parameter's sign the
@@ -1034,6 +1047,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     p.pos[i] = 0;
     p.step[i] = int64_t(std::llround(v.baseStep * 4294967296.0));
     p.dstep[i] = 0;
+    // portamento: the note's glide (shortcut: a layer held back by a key-on delay starts it whole, from where the note began)
+    p.f[GLO][i] = sl.glideStep > 0 ? sl.glide : 0.0f;
+    p.f[GLS][i] = sl.glideStep;
     // level: velocity, level scaling, element level, the region's level, staging
     laws::Velocity vl{e[AmpVelSens], e[AmpVelOffset], e[AmpVelCurve]};
     float level = laws::velocityGain2048(vl, vel2048);
@@ -1290,6 +1306,7 @@ void Core::startKeyOff(uint32_t voice) {
     Slot& sl = slot_[voice];
     if (!sl.keyOff) return;
     sl.keyOff = false;
+    sl.glideStep = 0;  // a key-off element sounds at the note's own pitch (shortcut: not measured with portamento)
     const Compiled* s = sound_[sl.sound];
     if (!s) return;
     // alternate pan depth (measured, docs/acceptance.md (v)): the key-off elements take the sound's own key-off side,
@@ -1531,6 +1548,7 @@ void Core::reset() {
     live_ = 0;
     for (auto& s : slot_) s = Slot{};
     for (auto& m : monoNote_) m = 0;  // no mono part has a sounding note now
+    for (auto& g : glideFrom_) g = -1;
     noteSerial_ = 0;
     pendingSlots_ = 0;
     rand_ = 0x9e3779b9u;  // the random pitches start over
@@ -1715,7 +1733,14 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         const float bend = bend_[v.channel];
         const Compiled* s = sound_[v.sound];
         const float bendCents = s ? (bend >= 0 ? bend * s->bendUp : -bend * s->bendDown) * 100.0f : 0.0f;
-        const float pitch = pc + lfoCents + bendCents + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
+        float pitch = pc + lfoCents + bendCents + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
+        // portamento: the glide's cents less a step at each tick of the engine's glide clock since the voice started
+        if (p.f[GLO][i] != 0) {
+            const double tick = laws::kGlideTick * sr_;
+            const float left = std::fabs(p.f[GLO][i]) - p.f[GLS][i] * float(std::floor(double(clock_) / tick) - std::floor(double(v.start) / tick));
+            if (left > 0) pitch += std::copysign(left, p.f[GLO][i]);
+            else p.f[GLO][i] = 0;
+        }
         if (pitch != v.curPitch || fresh) {
             v.curPitch = pitch;
             const double target = std::min(v.baseStep * std::exp2(double(pitch) / 1200.0), kMaxStep);
@@ -1736,7 +1761,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         }
         // steady: the next control steps would change nothing until an event marks the voice dirty
         v.steady = grid && v.amp.stage == AmpEnv::Sustain && !v.feg.moving() && !v.peg.moving() && lfoCents == 0 && lfoGain == 1 && !v.plfo
-                && p.f[DGL][i] == 0 && p.f[DGR][i] == 0 && p.dstep[i] == 0;
+                && p.f[DGL][i] == 0 && p.f[DGR][i] == 0 && p.dstep[i] == 0 && p.f[GLO][i] == 0;
     }
 }
 
