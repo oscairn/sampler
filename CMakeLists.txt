@@ -42,7 +42,9 @@ set_target_properties(oscairn_sampler PROPERTIES PREFIX "" SUFFIX ".clap" OUTPUT
 if(APPLE)
     target_link_options(oscairn_sampler PRIVATE "LINKER:-exported_symbol,_clap_entry")
 elseif(UNIX)
-    target_link_options(oscairn_sampler PRIVATE "LINKER:--exclude-libs,ALL")
+    # A linker version script exports only clap_entry; --exclude-libs alone hides the static libraries'
+    # symbols but leaves the plugin's own default-visibility objects (libstdc++ weak templates) exported.
+    target_link_options(oscairn_sampler PRIVATE "LINKER:--version-script,${CMAKE_CURRENT_SOURCE_DIR}/src/exports.map")
 endif()
 if(CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64" AND NOT APPLE AND NOT MSVC)
     target_compile_options(oscairn_sampler PRIVATE -march=x86-64-v2)  # the baseline of the device images, at most
@@ -85,3 +87,5 @@ target_compile_definitions(pcm_tests PRIVATE "PCM_SOURCE_DIR=\"${CMAKE_CURRENT_S
 add_dependencies(pcm_tests pcbench)
 target_compile_definitions(pcm_tests PRIVATE "PCBENCH=\"$<TARGET_FILE:pcbench>\"")  # the tests run its render and coverage
 add_test(NAME abi COMMAND pcm_tests $<TARGET_FILE:oscairn_sampler>)
+# The exported symbol list is exactly clap_entry (src/exports.map on Linux, -exported_symbol on macOS).
+add_test(NAME exports COMMAND python3 ${CMAKE_CURRENT_SOURCE_DIR}/tools/check_exports.py $<TARGET_FILE:oscairn_sampler>)
