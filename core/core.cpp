@@ -186,6 +186,17 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     return true;
 }
 
+// The element's velocity cross fade (K55): a straight line in amplitude from 0 at the widened edge to 1 at the
+// element's limit (vel_lo, vel_hi; not the key banks' velocity splits inside the waveform, which stay hard). The
+// regions already reach the widened limits (the expansion, or the converter in v0); no fade, no gain.
+static inline float velXfadeGain(int vel, int lo, int hi, int fade) {
+    if (fade <= 0) return 1.0f;
+    if (vel < lo - fade || vel > hi + fade) return 0.0f;
+    if (vel < lo) return float(vel - (lo - fade)) / float(fade);
+    if (vel > hi) return float(hi + fade - vel) / float(fade);
+    return 1.0f;
+}
+
 bool keySounds(const Compiled& s, int key, int velocity) {
     if (!s.loaded) return false;
     velocity = laws::velocityFrom2048(laws::partVelocity2048(velocity, s.velDepth, s.velOffset));  // as noteOn
@@ -1028,6 +1039,8 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     level *= std::pow(10.0f, (float(r.level) / 100.0f) * 0.05f);
     level *= float(std::pow(10.0, kStagingDb / 20.0));
     level *= 1.0f / 32768.0f;  // 16-bit sample values to full scale
+    // the element's velocity cross fade: a straight line in amplitude across the widened limits (K55)
+    level *= velXfadeGain(vel, e[VelLo], e[VelHi], e[VelXfade]);
     if (s.plan[ri].filter == Filter::Thru && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
     if (s.plan[ri].filter != Filter::Thru) {
         level *= laws::filterGain(e[FilGain]);
