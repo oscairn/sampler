@@ -535,13 +535,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     bool readPatch(std::istream& in, Patch& p, uint32_t count = kParamCount) {  // count: the values a state 1 holds (3)
         double x[kParamCount];
         for (uint32_t i = 0; i < kParamCount; ++i) x[i] = kParams[i].def;
-        // The values a snapshot holds are the ones its version had: the list ends where the quoted library begins, so a
-        // snapshot written before a parameter existed keeps that parameter's default (the same rule as the count above).
-        for (uint32_t i = 0; i < count; ++i) {
-            in >> std::ws;
-            if (in.peek() == '"' || in.peek() == std::char_traits<char>::eof()) { in.clear(); break; }
-            if (!(in >> x[i]) || !validValue(Param(i), x[i])) return false;
-        }
+        for (uint32_t i = 0; i < count; ++i) if (!(in >> x[i]) || !validValue(Param(i), x[i])) return false;
         std::string library, path, b64;
         if (!(in >> std::quoted(library) >> std::quoted(path) >> b64)) return false;
         std::shared_ptr<const Sound> sound;
