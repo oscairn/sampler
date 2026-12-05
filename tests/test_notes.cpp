@@ -597,3 +597,37 @@ TEST(velocity_cross_fade_switches_elements_gradually) {
         CHECK(vel == 64 ? (p.first > 1e-3f && p.second < 1e-6f) : (p.second > 1e-3f && p.first < 1e-6f));
     }
 }
+
+// The part LFO's tempo sync follows the host's tempo (clap_process_t::transport): a quarter-note slot (11) on the
+// pitch swings once a second at 60 bpm and once a third of a second at 180, through the built .clap (a square wave, so
+// two edges a cycle).
+TEST(part_lfo_tempo_sync_follows_the_host_tempo) {
+    const std::string snd = "oscairn-sampler-sound/0\npart plfo_wave=6 plfo_tempo_sync=1 plfo_tempo_speed=11 plfo_dst1=65 plfo_depth1=64\n"
+                            "sample sine.osp\nelement ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\n"
+                            "region key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    clap_event_transport_t tr{};
+    tr.header = {sizeof tr, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_TRANSPORT, 0};
+    tr.flags = CLAP_TRANSPORT_HAS_TEMPO;
+    for (double bpm : {60.0, 180.0}) {
+        Inst a;
+        CHECK(a.load(stateWith(snd)));
+        tr.tempo = bpm;
+        a.transport = &tr;
+        a.block(128, {on(0, 1, 0, 57, 1.0)});
+        a.run(48000);
+        // each 1200-frame window's frequency from its first and last upward zero crossing (interpolated), then the
+        // square's edges: the windows' frequency crossing the mean
+        std::vector<double> f;
+        for (size_t w = 1200; w + 1200 <= a.L.size(); w += 1200) {
+            double first = -1, last = -1; int n = 0;
+            for (size_t i = w + 1; i < w + 1200; ++i)
+                if (a.L[i - 1] < 0 && a.L[i] >= 0) { const double t = double(i - 1) + a.L[i - 1] / double(a.L[i - 1] - a.L[i]); if (first < 0) first = t; last = t; ++n; }
+            if (n > 1) f.push_back((n - 1) / (last - first));
+        }
+        double mean = 0;
+        for (double x : f) mean += x / double(f.size());
+        int changes = 0;
+        for (size_t i = 1; i < f.size(); ++i) changes += (f[i - 1] < mean) != (f[i] < mean);
+        CHECK(std::fabs(changes - 2.0 * bpm / 60.0) <= 1.0);
+    }
+}

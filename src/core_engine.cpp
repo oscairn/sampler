@@ -104,6 +104,7 @@ public:
     uint32_t voiceCount() const override { return core_->voiceCount(); }
     bool idle() const override { return core_->idle(); }
     void advance(uint64_t frames) override { core_->advance(int64_t(frames)); }
+    void setTempo(double bpm) override { core_->setTempo(bpm); }
     VoiceInfo voice(uint32_t v) const override {
         const auto s = core_->voice(v);
         return {s.sounding, s.releasing, s.level, s.age};

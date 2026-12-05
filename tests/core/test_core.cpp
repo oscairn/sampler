@@ -1354,6 +1354,47 @@ static void partLfo() {
     }
 }
 
+// The part LFO's tempo sync: one cycle a note length of the reference's list (16th ... 4thX64 at 5-24); a quarter-note
+// slot (11) swings once a second at 60 bpm and three times at 180; the free speed is not read while sync is on.
+static void partLfoTempoSync() {
+    NEAR(laws::partLfoTempoRate(5), 4.0, 1e-6);         // 16th
+    NEAR(laws::partLfoTempoRate(6), 3.0, 1e-6);         // 8th triplet
+    NEAR(laws::partLfoTempoRate(7), 1 / 0.375, 1e-5);   // dotted 16th
+    NEAR(laws::partLfoTempoRate(11), 1.0, 1e-6);        // quarter
+    NEAR(laws::partLfoTempoRate(13), 1 / 1.5, 1e-6);    // dotted quarter
+    NEAR(laws::partLfoTempoRate(16), 1 / 3.0, 1e-6);    // dotted half
+    NEAR(laws::partLfoTempoRate(17), 0.25, 1e-6);       // 4thX4
+    NEAR(laws::partLfoTempoRate(24), 1 / 64.0, 1e-7);   // 4thX64
+    NEAR(laws::partLfoTempoRate(0), 4.0, 1e-6);         // below the list: the 16th
+    auto text = [](const std::string& part) {
+        return "oscairn-sampler-sound/0\npart " + part + "\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\n"
+               "region key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+    };
+    const auto high = [](const std::vector<float>& o, int from, int to) { return sineCents(o, from, to, 441, 44100) > 0; };
+    for (double bpm : {60.0, 180.0}) {  // the square's sign changes twice a cycle
+        Rig r(text("plfo_wave=6 plfo_tempo_sync=1 plfo_tempo_speed=11 plfo_dst1=65 plfo_depth1=64").c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+        r.core->setTempo(bpm);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o = r.run(44100);
+        int changes = 0;
+        bool was = high(o, 0, 1024);
+        for (int at = 1024; at + 1024 < 44100; at += 1024) { const bool now = high(o, at, at + 1024); changes += now != was; was = now; }
+        NEAR(changes, 2.0 * bpm / 60.0, 1.0);
+    }
+    {   // the free speed is not read while sync is on: the same sound at speed 0 and at 63 is bit-identical
+        std::vector<float> out[2];
+        for (int k = 0; k < 2; ++k) {
+            const std::string t = text(std::string("plfo_wave=6 plfo_tempo_sync=1 plfo_tempo_speed=11 plfo_speed=") + (k ? "63" : "0") + " plfo_dst1=65 plfo_depth1=64");
+            Rig r(t.c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+            r.core->setTempo(90);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(44100);
+            out[k].assign(o.begin(), o.end());
+        }
+        CHECK(out[0] == out[1]);
+    }
+}
+
 // Element selection (the fork's law): cycle per group in element order, random per group about evenly, the switch modes by
 // the part's switches 1 and 2, legato never in a poly part. Each element at its own level tells which one played.
 static void elementSelection() {
@@ -1612,7 +1653,7 @@ int main() {
         {"kernel_by_transposition", kernelByTransposition}, {"key_off_elements", keyOffElements}, {"half_damper", halfDamper},
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
-        {"part_lfo", partLfo},
+        {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade},
         {"streaming", streaming},
     };

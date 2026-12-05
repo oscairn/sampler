@@ -109,6 +109,10 @@ extern const int16_t kBoxSpan[kBoxDests];
 enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, kLfoDests };
 int lfoDest(int reference) noexcept;  // -1: not built
 float partLfoHz(int speed) noexcept;  // cycles a second at a speed (0: no motion)
+// The tempo-synced oscillator's rate, in cycles a beat (a quarter note): one cycle a note length of the reference's list
+// (`plfo_tempo_speed` 5-24: 16th ... 4thX64; 11, the default, a quarter note). The list is the reference's parameter
+// table; the timing is not measured on the reference (its component does not load here).
+float partLfoTempoRate(int raw) noexcept;
 constexpr double kPartLfoLag = 0.010;
 // The LFO's envelope from its start (seconds), 0..1: nothing for the delay; the fade in a straight line in dB from -26 dB
 // to full; the hold (127: for ever); the fade out a straight line in dB to -26 dB, then nothing. Times by partLfoTime.

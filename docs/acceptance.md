@@ -630,7 +630,7 @@ pitch is not affected); after a take with a high resonance the next takes play l
 and cutoff figure above comes from takes recorded before either in their session; later takes were re-recorded or left
 out.
 
-Not built (reported): tempo sync, the random speed, the resonance destination (its takes clipped), destinations other than
+Not built (reported): the random speed (tempo sync is built since, D28), the resonance destination (its takes clipped), destinations other than
 the four.
 
 A box on slot 1's depth (destination 57; batch N, `n_b57_*`: the wheel stepped 0-127 through ratios +32, +63, +127 at depth
@@ -803,6 +803,7 @@ this repository).
 | D24 | The instrument sleeps (CLAP_PROCESS_SLEEP) when nothing sounds or waits. The one state that runs with time while no voice sounds is the engine clock, which the part LFO's free-running phase (`plfo_keyon_reset=0`) and its random waves' seed (any reset setting) read | the clock catches up from the host's `steady_time` when it wakes, so the phase is as if every idle block had been rendered; a host that gives no `steady_time` (-1) leaves the clock where it stopped, and the phase restarts from there | by design |
 | D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
+| D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.
