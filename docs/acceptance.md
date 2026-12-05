@@ -791,7 +791,7 @@ draws symmetrically. Not measured: stereo key banks (the same balance law, mono 
 first build (+-(depth - 1) / 4, uniform; depths 1-4 drawing nothing) was wrong and is replaced. Engine: `pan_random`; core test
 `random_pan`.
 
-## (v) Portamento against the reference
+## (w) Portamento against the reference
 
 Recordings (run portamento-2026-12-04, README there; `esp_seq` through `rec-chunked.sh`, real time): one AWM2 part, one `Sine`
 element (key 60 at 261.6 Hz), effects off, Portamento Switch on in the part and the performance. Takes: rate 1, full-time,
