@@ -19,7 +19,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Filter | types 0 to 7, 10 and thru; cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, cutoff scaling break points | the other filter types (dual types among them) |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
 | Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ | Random, Alternate and Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
-| LFOs | element LFO (reference mode); part LFO waves, speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO tempo sync, tempo speed, random speed; other part LFO destinations |
+| LFOs | element LFO (reference mode); part LFO waves, speed, tempo sync and tempo speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO random speed; other part LFO destinations |
 | Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
 | Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends | mono mode; portamento; micro tuning |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
@@ -54,7 +54,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | drum-kit part muted: the sound format has no drum-kit form | 655 | 701 | yes | open |
 | mono mode (`mono`) | 408 | 479 | yes | open |
 | Random Pan Depth | 363 | 471 | yes | open |
-| part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | open |
+| part LFO tempo sync (`plfo_tempo_sync`) | 313 | 378 | yes | done: one cycle a note length of the reference's list at the host's tempo (D28); core test `part_lfo_tempo_sync`, ABI test `part_lfo_tempo_sync_follows_the_host_tempo` |
 | Alternate Pan Depth | 294 | 363 | yes | open |
 | controller box destination 81 (`boxN_dst=81`) | 264 | 313 | yes | open |
 | portamento (`portamento`) | 243 | 276 | yes | open |

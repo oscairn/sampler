@@ -356,6 +356,15 @@ float partLfoHz(int speed) noexcept
     return std::exp2(-4.26258f + 0.124591f * float(speed));
 }
 
+float partLfoTempoRate(int raw) noexcept
+{
+    // One cycle a note length, the reference's list (its parameter table, values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
+    // 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4, 4thX5, 4thX6, 4thX7, 4thX8, 4thX16, 4thX32, 4thX64, in beats
+    // (quarter notes). Below 5 (not in the list) reads as 5. The note lengths are the list's; not measured on the reference.
+    static const float beats[20] = {0.25f, 1.0f / 3, 0.375f, 0.5f, 2.0f / 3, 0.75f, 1, 4.0f / 3, 1.5f, 2, 8.0f / 3, 3, 4, 5, 6, 7, 8, 16, 32, 64};
+    return 1.0f / beats[std::max(5, std::min(24, raw)) - 5];
+}
+
 float partLfoTime(int raw) noexcept
 {
     // one law for the delay, fade in, hold and fade out (round 6, batch M: a square at 6.5 Hz; delays and holds every 8 / 16
