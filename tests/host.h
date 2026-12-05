@@ -137,6 +137,7 @@ struct StreamingExt {
     void (*failReads)(const clap_plugin_t*, bool);
     uint64_t (*idlePasses)(const clap_plugin_t*);  // the process's I/O thread's passes that found nothing to do
     uint64_t (*bytesRead)(const clap_plugin_t*);   // bytes the process has read from packs
+    uint64_t (*wakes)(const clap_plugin_t*);       // the process's calls that wake the I/O thread
 };
 
 struct Rec { uint16_t type; int32_t id; int16_t port, channel, key; uint32_t time; long frame; double value; };

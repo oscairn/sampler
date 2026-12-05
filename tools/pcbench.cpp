@@ -284,6 +284,13 @@ static int rawq(int argc, char** argv) {
 // The cost cases' sound: one region over every key with the pads' element (or thru), mono or stereo.
 // A streamed plan's I/O thread, run between blocks (outside the measured window): every active ring filled as far as
 // it may be, the region's frames from its head on, its loop (too long to keep: it streams) wrapped.
+// The shell's wake (src/streamer.cpp's wakeStreams: a fence, then the I/O thread's sleeping flag), posted after a block
+// that changed a stream (Core::takeStreamWake), inside the measured window as the shell does on the audio thread.
+static void shellWake() {
+    static std::atomic<bool> sleeping{false};
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (sleeping.load(std::memory_order_relaxed)) sleeping.exchange(false, std::memory_order_relaxed);
+}
 struct Feed {
     SampleView view;
     void serve(Core& core) const {
@@ -356,6 +363,7 @@ static int cg(int argc, char** argv) {
         if (m && (!whole || b == first)) CALLGRIND_ZERO_STATS;
         if (h.sounds > 1) h.blockOnBuses(L, R, bev.data(), bev.size());
         else h.block(L, R, bev.data(), bev.size());
+        if (h.core->takeStreamWake()) shellWake();
         if (m && !whole) CALLGRIND_DUMP_STATS;
         if (m) fprintf(tsv, "%ld\t%u\n", b - first, h.core->elementVoices());
         for (int i = 0; i < B; ++i) for (float x : {L[i], R[i]}) { uint32_t bits; memcpy(&bits, &x, 4); hash = (hash ^ bits) * 1099511628211ULL; }

@@ -250,6 +250,26 @@ TEST(idle_io_thread_sleeps) {
     CHECK(idlePassesInASecond(a) <= 2);
 }
 
+// The audio thread wakes the I/O thread at most once a block: eight streamed notes start in one block and play on,
+// and the count of wake calls moves by at most one a block (it used to move after every change of a ring's state or
+// position, several a block).
+TEST(stream_wake_is_called_at_most_once_a_block) {
+    Inst a;
+    CHECK(a.load(stateWith(oneShot())));
+    a.settle = false;
+    const uint64_t first = a.streaming->wakes(a.p);
+    uint64_t most = 0;
+    for (int b = 0; b < 200; ++b) {
+        const uint64_t before = a.streaming->wakes(a.p);
+        if (b == 0) a.block(128, {on(0, 1, 0, 60), on(0, 1, 0, 62), on(0, 1, 0, 64), on(0, 1, 0, 65),
+                                  on(0, 1, 0, 67), on(0, 1, 0, 69), on(0, 1, 0, 71), on(0, 1, 0, 72)});
+        else a.block(128);
+        most = std::max(most, a.streaming->wakes(a.p) - before);
+    }
+    std::printf("  %llu wakes in 200 blocks, at most %llu a block\n", (unsigned long long)(a.streaming->wakes(a.p) - first), (unsigned long long)most);
+    CHECK(most == 1);  // the blocks streamed, and woke the thread once a block at most
+}
+
 // The first streamed note after a long idle wakes the thread in time: no shed, and the same samples as decoded whole.
 TEST(streamed_note_after_idle_starts_on_time) {
     setenv("OSCAIRN_SAMPLER_DECODE_WHOLE", "1", 1);
