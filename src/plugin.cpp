@@ -123,6 +123,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     bool slept = false;                   // audio thread: the last process returned SLEEP
     bool rendered = false;                // audio thread: this block reached the core
     int64_t renderedEnd = -1;             // audio thread: the host's steady_time the core's clock has reached, -1 unknown
+    uint32_t shedsSent = 0;               // the shed count the host last saw (audio thread; param_flush, never concurrent with process, too)
 
     explicit Plugin(const clap_host_t* h) : host(h) {
         plugin = {&kDescriptor, this, init, destroy, activate, deactivate, startProcessing, stopProcessing, reset, process, getExtension, onMainThread};
@@ -413,7 +414,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     // catches up from steady_time. False while any block work is left: a voice in any context (fading and released ones
     // too, and the core's tails and held-back layers), a queued selection, a NOTE_END owed or a selection to show, a
     // discarded sound the main thread still has to let go of, a snapshot load. Streams need nothing from the audio
-    // thread (the I/O thread takes released rings back on its own) and the shed counter is read, never pushed.
+    // thread (the I/O thread takes released rings back on its own) and the shed counter is read, never waited on.
     bool asleep() const {
         uint32_t voicesLeft = 0;
         for (const auto& c : contexts) voicesLeft += c.voices.load(std::memory_order_relaxed);
@@ -463,6 +464,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         rendered = true;
         core->render(left, right, to - from, from);
+        sendSheds(output, eventTime);
         for (uint32_t i = 0; i < kVoices; ++i)  // a voice the core finished: its note ends here
             if (voices[i].active && !core->voice(i).sounding) {
                 const auto at = eventTime; eventTime = to ? to - 1 : 0;
@@ -819,9 +821,20 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         in >> *v;
         return !in.fail();
     }
-    static void paramFlush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t*) {
+    static void paramFlush(const clap_plugin_t* p, const clap_input_events_t* in, const clap_output_events_t* out) {
         auto& s = self(p);
         for (uint32_t i = 0, n = in->size(in); i < n; ++i) s.applyParam(in->get(in, i));
+        s.sendSheds(out, 0);  // flush is never concurrent with process
+    }
+    // The shed count (the core's atomic), to the host when it moved since it last took it: one event, no allocation, no
+    // lock. A push the host's list refused is sent again next time.
+    void sendSheds(const clap_output_events_t* out, uint32_t time) {
+        const uint32_t sheds = core->streamSheds();
+        if (sheds == shedsSent || !out) return;
+        clap_event_param_value_t ev{};
+        ev.header = {sizeof(ev), time, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE, 0};
+        ev.param_id = kShedsId; ev.note_id = -1; ev.port_index = -1; ev.channel = -1; ev.key = -1; ev.value = double(sheds);
+        if (out->try_push(out, &ev.header)) shedsSent = sheds;
     }
 
     // oscairn.ui: every parameter has a hint. Roles for the role banks (level, pan, cutoff, resonance, element level 1);

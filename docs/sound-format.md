@@ -108,6 +108,10 @@ To write this format instead of SFZ for element parts:
   `elfo_pitch_ratio` / `elfo_amp_ratio` (today `oscairn_elfo_pitch_oncc1` / `_amp_oncc1`), and the
   selection ones (`xa_control`, `element_group`, `keyon_delay`, `keyon_delay_note`);
   `pan_random` (the element's random pan depth, raw 0-127, 0 none: each element voice a whole number of raw pan steps from the reference's distribution tables, added to the element's pan and the key bank's before the balance law; measured, acceptance (u));
+  `pan_alternate` (the alternate pan depth, raw -64..+63 as displayed, 0 none: the sound's side flips at every
+  note-on, the parameter's sign the first note after the sound is installed or reset, in raw pan steps (+63: 64)
+  added to the element's pan and the key bank's before the balance law; key-off elements keep their own side,
+  flipped at each key-off start; measured, acceptance (v));
   `vel_xfade` (the element's velocity cross fade, raw 0-127, 0 none: the element's velocity limits
   widened by it for the selection, and a straight line in amplitude across the widened band, K55; in
   version 0 the converter writes the regions widened and the element's `vel_lo` / `vel_hi`, which the
@@ -120,8 +124,9 @@ To write this format instead of SFZ for element parts:
   dropped, so the order is not the number) and its connection (`element_connection`), with the part's
   `split_outputs` when the host should get the insertion ports;
 - the part's bend range (`bend_up`, `bend_down`), its velocity sensitivity depth and offset (`vel_depth`,
-  `vel_offset`, raw 0-127, 64 neutral), `mono` when set (the fork's law: K54, xa1), and `portamento` when set
-  (reported as not covered);
+  `vel_offset`, raw 0-127, 64 neutral), `mono` when set (the fork's law: K54, xa1), and the portamento: `portamento`
+  the time 0-127 (0 off), `portamento_mode` (0 fingered, 1 full-time, the default) and `portamento_time_mode` (0 rate 1, the
+  default; 1 time 1; 2 rate 2; 3 time 2), as the reference stores them (acceptance w);
 - the part's key assign (`key_assign`, the reference's Key Assign Mode as it stores it: 0 single, 1 multi);
 - each element's EQ raw as the reference stores it (`eq_type`, `eq_q`, `eq_freq1`, `eq_gain1`, `eq_freq2`, `eq_gain2`; the
   frequencies 0-511 as they are: the engine reads their low 8 bits, as the reference, and keeps the high shelf within

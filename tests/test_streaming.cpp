@@ -101,6 +101,10 @@ PacedNote pacedNote(Inst& a, const char* what) {
 bool keptNote(Inst& a, const char* what, int idleMs, PacedNote& r) {
     double worst = 0;
     for (int i = 1; i <= kAttempts; ++i) {
+        // The plugin's clock is the process calls: a discarded attempt's note is still releasing (release 60, about
+        // 1.35 s) however long the test sleeps, and the next attempt would start over its tail. Render it out first,
+        // before the idle wait, so the I/O thread is idle again when the note comes.
+        for (int b = 0; b < 2000 && a.voices(); ++b) a.block(128);
         std::this_thread::sleep_for(std::chrono::milliseconds(idleMs));
         r = pacedNote(a, what);
         if (r.late <= kMaxLate) return true;
@@ -152,6 +156,36 @@ TEST(late_stream_sheds_the_voice) {
     CHECK(jump < 0.1f);                 // no step: the tone moves at most about 0.06 a frame here
     a.block(128, {off(0, 1, 0, 72)});
     CHECK_EQ(a.ends(1), 1);
+}
+
+// The shed count is sent to the host: one CLAP_EVENT_PARAM_VALUE for parameter 26 with the new count in the block the
+// voice is shed or the next, and none in a block where the count did not move.
+TEST(late_stream_sheds_are_sent_to_the_host) {
+    Inst a;
+    CHECK(a.load(stateWith(oneShot())));
+    a.settle = false;
+    a.streaming->stall(a.p, true);
+    a.block(128, {on(0, 1, 0, 72)});
+    const size_t first = a.log.size();  // the blocks after the note-on: the shed is watched from here
+    long shedBlock = -1;
+    for (long b = 0; b < 400 && shedBlock < 0; ++b) {
+        a.block(128);
+        if (a.streaming->sheds(a.p)) shedBlock = b;
+    }
+    a.streaming->stall(a.p, false);
+    CHECK(shedBlock >= 0);
+    CHECK_EQ(a.streaming->sheds(a.p), 1u);
+    int sent = 0, early = 0;
+    for (size_t i = 0; i < a.log.size(); ++i) {
+        const Rec& r = a.log[i];
+        if (r.type != CLAP_EVENT_PARAM_VALUE || r.id != 26) continue;
+        if (i < first) { ++early; continue; }  // the count had not moved yet
+        ++sent;
+        CHECK_EQ(r.value, 1.0);
+        CHECK(r.frame >= shedBlock * 128 && r.frame < (shedBlock + 2) * 128);
+    }
+    CHECK_EQ(early, 0);
+    CHECK_EQ(sent, 1);  // once, and only when the count moved
 }
 
 // A block that cannot be read (an I/O error, a short read) is a late stream: the voice is shed with its fade, counted,

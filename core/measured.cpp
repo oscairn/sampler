@@ -289,6 +289,14 @@ int randomPanSteps(int depth, uint8_t draw) noexcept
     return 0;  // every distribution's weights sum to 256: not reached
 }
 
+int alternatePanSteps(int depth, int side) noexcept
+{
+    // measured (data/measurements/alternate-pan-2026-12-04): whole raw pan steps, the depth's own number of them except
+    // +63 (the top), which moves 64 (from element pan 32 to 96); `side` 1 the other side
+    const int steps = depth >= 63 ? 64 : depth;
+    return side ? -steps : steps;
+}
+
 float hpfKeyCents(int kf, int key) noexcept
 {
     // the cutoff's key follow law, about key 60: measured on white noise (type 4, the high-pass at 400, key follow 0, 32, 96,
@@ -496,6 +504,39 @@ float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int sl
     }
 }
 
+
+// ---- portamento ----
+namespace {
+// the reference's tables (read from its code): the rate index of each time 0-127, and each index's rate (measured: 1.2775
+// units a cent a second, docs/acceptance.md (w))
+constexpr uint8_t kGlideIndex[128] = {
+    122, 119, 118, 118, 118, 118, 117, 117, 117, 116, 116, 116, 115, 115, 114, 114, 114, 113, 113, 112, 112, 112, 111, 111,
+    110, 110, 109, 109, 108, 108, 107, 107, 106, 106, 105, 104, 104, 103, 103, 102, 101, 101, 100, 99, 99, 98, 97, 96, 96, 95,
+    94, 93, 92, 92, 91, 90, 89, 88, 87, 86, 85, 84, 83, 82, 81, 80, 78, 77, 76, 75, 73, 72, 71, 69, 68, 66, 65, 64, 63, 61, 60,
+    58, 57, 55, 54, 52, 51, 49, 48, 47, 45, 44, 42, 41, 40, 39, 37, 36, 35, 33, 32, 31, 30, 28, 27, 26, 25, 24, 22, 21, 20, 19,
+    17, 16, 15, 14, 13, 11, 10, 9, 8, 6, 5, 4, 3, 2, 1, 0};
+constexpr int32_t kGlideRate[128] = {
+    15, 39, 53, 67, 80, 94, 108, 123, 138, 155, 171, 189, 207, 226, 246, 266, 287, 310, 333, 357, 382, 408, 434, 462, 491,
+    521, 552, 583, 616, 650, 685, 722, 759, 797, 837, 877, 919, 962, 1006, 1052, 1098, 1146, 1195, 1245, 1296, 1348, 1402,
+    1457, 1513, 1570, 1628, 1688, 1748, 1810, 1873, 1937, 2002, 2068, 2135, 2204, 2274, 2343, 2415, 2487, 2560, 2714, 2797,
+    2883, 2974, 3069, 3169, 3274, 3384, 3500, 3621, 3750, 3885, 4027, 4177, 4335, 4503, 4680, 4867, 5065, 5276, 5499, 5736,
+    5988, 6257, 6543, 6849, 7176, 7525, 7900, 8302, 8734, 9199, 9701, 10244, 10831, 11469, 12162, 12917, 13743, 14647,
+    15642, 16738, 17951, 19298, 20800, 22482, 24375, 26519, 28959, 31758, 34992, 38764, 43210, 48515, 54938, 62858, 72849,
+    85828, 103382, 128561, 168301, 244379, 768000};
+}  // namespace
+
+int portamentoIndex(int time, int timeMode, double cents) noexcept {
+    const int r = kGlideIndex[std::max(0, std::min(127, time))];
+    if (timeMode != 1 && timeMode != 3) return r;
+    const double want = double(kGlideRate[r]) * std::fabs(cents) / 1200.0;
+    if (want <= kGlideRate[0]) return 0;
+    if (want >= kGlideRate[127]) return 127;
+    int i = 1;
+    while (kGlideRate[i] < want) ++i;
+    return want - kGlideRate[i - 1] < kGlideRate[i] - want ? i - 1 : i;  // the nearer (a tie: the faster)
+}
+
+double portamentoCentsPerSecond(int index) noexcept { return kGlideRate[std::max(0, std::min(127, index))] / 1.2775; }
 
 }  // namespace laws
 }  // namespace pcm

@@ -792,6 +792,70 @@ Not measured: stereo key banks (the same balance law, mono and stereo alike, (c)
 first two builds' laws (+-(depth - 1) / 4 uniform, then a triangle within +-(depth + 1) / 2 fitted to these takes) are
 replaced. Engine: `pan_random`; core test `random_pan`.
 
+## (v) Alternate pan depth against the reference
+
+Recordings in run alternate-pan-2026-12-04 (README there): a mono sine, effects off, the performance loaded fresh for each
+take; each strike's level at its own key (Goertzel, 50-120 ms after the event) read back as a raw pan through the
+calibration takes of random-pan-2026-12-04. `A_pPP_dDD`: 24 non-overlapping strikes of key 60 (0.15 s held, 0.3 s apart) at
+element pan PP and depth DD; `B`: keys 60 and 67 in turn, each held 0.45 s (overlapping); `C`: two elements, one playing only
+key 60, the other only 67, keys in turn; `D`: a key-off element (`XA Control` Key Off) alone, notes 60 then 67 nested (on 60,
+on 67, off 67, off 60), 12 times; `E`: with random pan.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| first note, side | the parameter's sign: +32 at pan 64 reads 96, -32 reads 32; +1/-1 at pan 32 read 33/31, +8/-8 read 40-41/24 | `laws::alternatePanSteps`, side 0 the sign | exact | first strike of every `A` take |
+| alternation | the other side every next note, every strike of all 8 `A` takes (24 each; a note-off between does not flip it) and of `B` (overlapping: 60 always 95-97, 67 always 31-33) | `altSide_`, flipped at every note-on | exact | 216 strikes |
+| steps | whole raw steps, the depth's number, except +63 (raw 127): 64 steps (pan 32 reads 96, then 1-2: 32 - 64 clamped); -64 at pan 96 reads 32, then 126-127 (clamped) | the same; +63 moves 64 | exact | `A_p32_dp63`, `A_p96_dm64` |
+| per part | one side for the sound: element 1 (key 60 only) always 96, element 2 (key 67 only) always 32 (a per-element counter would alternate each) | the sound's side, the same for all elements | exact | `C`, 24 strikes |
+| key-off elements | their own side, the parameter's sign the first key-off sound, flipped at each: 67's (first off) always 95-97, 60's always 31-35, though 60's notes took the + side | `altOffSide_`, flipped at each note's key-off start | exact | `D`, 24 key-off sounds |
+| with random pan | one sum, one clamp: with the random pan's law (acceptance (u), its generator), every strike explained by `clamp(pan + alt + draw)`: 64 of 64 at pan 32, +8, random 16; 64 of 64 at pan 16, +32, random 127 (clamping pan + alt first leaves 7 unexplained; the sides swapped, 62 and 50) | `e[AmpPan] + bankPan + panDraw + alt`, one clamp | exact | `E`, 128 strikes |
+
+Not measured: a stereo sample (the mono balance law only); the side when a note starts no element (the engine flips it
+at every note-on; the reference's code flips it at the end of its note-on, not read for a note with no element); what
+resets the sides besides loading the sound (the reference resets both in its part initialization). `D2` (key-off,
+non-overlapping notes 0.3 s apart) is not readable: each key-off sound still plays when the next of the same key starts.
+Engine: `pan_alternate`; core test `alternate_pan`; ABI test `alternate_pan_depth_alternates_the_notes`.
+
+## (w) Portamento against the reference
+
+Recordings (run portamento-2026-12-04, README there; `esp_seq` through `rec-chunked.sh`, real time): one AWM2 part, one `Sine`
+element (key 60 at 261.6 Hz), effects off, Portamento Switch on in the part and the performance. Takes: rate 1, full-time,
+re-struck notes 60, 72, 60, 84, 60 (or 60, 62, 60 at slow times) at times 0, 1, 2, 3, 4, 8, 16, 24, 32, 48, 64, 80, 96, 112,
+120, 127; time 64 in time modes 1-3 and times 16 and 100 in time 1 over +-2, +-12, +-24 semitones; fingered and full-time,
+poly and mono, legato and re-struck; a mono top key released over a held one; a note while the last still glides (time 100);
+the performance's switch off; the performance's time offset -32. The pitch of each note from the sine's zero crossings, period
+by period (`scripts/an.py`, `table.py`).
+
+The reference's code, read for the tables (its `_CalcPortamentoRate`, AWM at 0x70ce1c, FM at 0x6f86e8; `_dtg_SetPortamento`
+at 0x70cc30): the time picks a rate index from a 128-byte table (0x20e6de2); in time modes 1 and 3 (the `(mode | 2) == 3` test)
+the index is the one whose value in a 128-entry table (0x20e6e64) is nearest that table's value at the time's index x the
+distance in cents / 1200 (a multiply by 0x1b4e81b5 and a shift by 39 is the division by 1200); a time below 1 sets no start
+offset; two of the cases clamp the distance to 1200 cents. Both tables are in `core/measured.cpp`.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| path | a straight line in cents (not in frequency), in equal steps 9.977 ms apart (440 samples at 44.1 kHz) on a clock not tied to the note: the first step 0-10 ms after the onset | the glide's cents less a step at each tick of one engine clock (`laws::kGlideTick`) | - | every gliding note |
+| rate 1, cents a second, times 1, 2-4, 8, 16, 24, 32, 48, 64, 80, 96, 100, 112, 120, 127 | 42988, 37936, 33817, 24861, 17600, 13108, 7201, 3664, 1781, 753, 593, 242.3, 108.5, 12.13 (the same for every interval and both directions; times 2, 3 and 4 alike, as their rate index is) | the index's table value / 1.2775: 43004, 37977, 33824, 24860, 17598, 13102, 7201, 3663, 1780, 753, 594, 242.7, 108.0, 11.74 | within 0.4% but time 127 (3.2% slow) | 14 times |
+| time 0 | no glide | none | - | 11 notes |
+| time 1 / time 2 | about the octave's time for any interval (time 64: 0.31-0.34 s for 2, 12 and 24 semitones); the step is the nearest index's (time 64 over 2400 cents: 71.86 cents a step, index 96's 71.85; time 16 over 2400: 490.7, index 120's table / 1.2775 = 490.8; time 100 over 200 and 2400: index 7 and 48 within 1%) | the code's nearest index, its rate | as rate 1 | 3 takes |
+| rate 2 / time 2 | start at most an octave away (24 semitones up or down glide from 12 away) | the distance clamped to +-1200 cents | - | 4 notes each |
+| fingered / full-time | fingered glides only while another key is down (poly and mono); full-time every note, also after the last note ended | as measured | - | 4 takes |
+| the source | the last note's key, not where its glide had got to (time 100: 84 struck 0.4 s into a glide from 60 to 72, at 200 cents above 60, starts at 72, 1200 cents below, not 2200) | `glideFrom_`, the last note's key | - | 1 take |
+| mono, a top key released over a held one | the held key comes back gliding, in both modes | the restarted held key glides (it counts as held) | - | 2 takes |
+| the performance's switch and time offset | switch off: no glide; offset -32 at part time 64 plays time 32 (130.8 cents a step) | not in the engine: the converter's (it writes `portamento` = the part's time when both switches are on; the offset is not added yet) | - | 2 takes |
+
+The engine's render (`pcbench render` with a 441 Hz sine, the takes' own events; `scripts/compare.py`) against the reference's,
+each note's path aligned on its onset: rate 1 time 64, octave: glide 318 against 311 ms (up), 321 against 327 ms (down), path
+rms 31 and 21 cents, 4-5 cents with the best shift within 10 ms (the two clocks' phases); time 112 and time 100 in time 1: path
+rms 0.8-4.6 cents; time 127: 16.77 against 16.23 s over 200 cents (rms 5 cents); time 64 in rate 2 and time 2: path rms 2-36,
+shifted 1.5-7 cents; times 1 and 16: glides of 2-10 steps, path rms 21-214 cents on the onset (a step's phase), 3-66 shifted.
+Not compared through `pcbench`: mono (its note-off finds no key whose voice mono cut); the core test covers fingered legato.
+
+Not measured: velocity or other controllers on the time, the Legato Slope, other sample rates (the tick is taken as 9.977 ms at
+every rate), key-off elements under portamento (they sound at their pitch), a note held back by a key-on delay (it glides from
+its start). The first build's law (read from the code alone: only times 1-3 glide, a straight line in the step, "modes" 0-3)
+was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portamentoCentsPerSecond`; core test `portamento`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |
@@ -824,6 +888,7 @@ replaced. Engine: `pan_random`; core test `random_pan`.
 | D25 | Mono mode is the fork's law (K54, xa1), not measured on the reference: key-off elements are cut too, and the restart's held-key order is the engine's | the fork's 6 ms off time; the rest as written | open (no take); the law is the fork's |
 | D26 | The element's velocity cross fade (`vel_xfade`) | the fade's shape unmeasured: the engine widens the element's limits (not the key banks' splits inside its waveform) by the fade for the selection and fades a straight line in amplitude across the widened band (K55; the fork measured nothing, and no take of the reference was recorded here) | open (the law is built and reported as covered; the shape is the engine's) |
 | D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
+| D29 | Alternate pan depth (`pan_alternate`) | measured and matched ((v)); the side when a note starts no element and what resets the sides besides loading the sound are the engine's (flipped at every note-on; reset at install and reset) | open (those two cases) |
 | D30 | Random pan depth's draw sequence (`pan_random`) | the reference's LFOs step the same 8-bit generator as the voices (one step about every 1.2 s in the probe, more at a fast part LFO), so its pan bytes move between the generator's odd and even states; the engine's LFOs do not, so from a reset its voices take the odd states only: at depth 127, 51 of 64 left against the reference's 63% in the takes ((u)) | open (which LFOs draw, and when, is not measured) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,

@@ -76,6 +76,9 @@ int randomPanSteps(int depth, uint8_t draw) noexcept;
 // The reference's random generator, one step: an 8-bit linear congruential generator (x 179 + 17, mod 256), which from
 // 0 visits 128 of the 256 bytes, odd and even in turn; each element voice steps it twice and takes the first as its pan draw
 inline uint8_t panDrawStep(uint8_t x) noexcept { return uint8_t(x * 179u + 17u); }
+// Raw pan steps of the alternate pan depth (-64..63; +63 moves 64), signed for the note's side (`side`: 0 the parameter's
+// sign, 1 the other; measured, docs/acceptance.md (v))
+int alternatePanSteps(int depth, int side) noexcept;
 
 // ---- pitch key follow ----
 float pitchKeyFollowCents(int raw) noexcept;  // cents a key at a raw sensitivity (96: 100, 64: 0)
@@ -128,6 +131,17 @@ float partLfoDepth(int dest, int depth) noexcept;
 // The wave at a phase (cycles from the start): bipolar waves within -1..1, triangle+ and saw up 0..1, saw down -1..0;
 // the sample and hold waves one value a cycle (`seed` picks the sequence); the user wave its steps / 64
 float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int slope, uint32_t seed) noexcept;
+
+// ---- portamento ----
+// Measured on the reference (docs/acceptance.md (w)), with its time tables read from its code. A gliding note starts at the
+// pitch of the sound's last note and moves to its own in a straight line in cents, in steps of kGlideTick seconds (one clock
+// for the engine); the time picks a rate index (portamentoIndex), the index a rate (portamentoCentsPerSecond).
+constexpr double kGlideTick = 440.0 / 44100.0;
+// The rate index of a time 1-127 (time 0 does not glide), and, in the time modes (1 time 1, 3 time 2), of a glide over
+// `cents`: the index whose rate is nearest the time's rate x cents / 1200 (so a glide takes about as long as an octave
+// does in the rate modes).
+int portamentoIndex(int time, int timeMode, double cents) noexcept;
+double portamentoCentsPerSecond(int index) noexcept;
 
 }  // namespace laws
 }  // namespace pcm
