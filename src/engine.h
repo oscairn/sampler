@@ -142,6 +142,9 @@ public:
     // left[k], right[k]: output bus k, pcm::kOutputs of them (the same buffers as bus 0 when that port is absent:
     // everything sums there); each context plays on the bus route() gave it.
     virtual void render(float* const* left, float* const* right, uint32_t frames, uint32_t from) = 0;
+    // Audio thread, at the end of every host block: posts the I/O thread's wake once if a stream changed while the
+    // block rendered (pcm::Core::takeStreamWake; src/streamer.h's wakeStreams).
+    virtual void endBlock() = 0;
     // A context's output bus, and whether its sound's elements may split off to buses 1 and 2 (pcm::Core::route)
     virtual void route(uint32_t context, uint32_t bus, bool elements) = 0;
     virtual uint32_t voiceCount() const = 0;                        // voices sounding, fading ones included

@@ -24,15 +24,16 @@ struct StreamSource {
 // touches them. The thread starts with the first instance and stops with the last.
 void attachStreams(pcm::Stream* streams, uint32_t count);
 void detachStreams(pcm::Stream* streams);
-// A ring changed (the audio thread, through Stream::wake, set at attach): wakes the thread if it sleeps. Never waits,
-// locks or allocates.
+// The audio thread's wake: posts the thread if it sleeps (the core records that a ring changed and the shell calls this
+// once a block; pcore.h's Stream rules). Never waits, locks or allocates.
 void wakeStreams();
 // Held while freeing what streams read (their sources, records and packs): the thread is between units.
 std::unique_lock<std::mutex> holdStreams();
 // Tests: stall the thread (it decodes nothing; released rings still come back), wait until it has
-// filled every active ring (main thread), and its passes that found nothing to do.
+// filled every active ring (main thread), its passes that found nothing to do, and the wakeStreams calls.
 void stallStreams(bool on);
 void settleStreams();
 uint64_t idleStreamPasses();
+uint64_t streamWakes();
 
 }  // namespace pcmshell

@@ -100,6 +100,7 @@ public:
     void keyUp(uint32_t v) override { core_->keyUp(v); }
     void setSustain(int16_t ch, double x) override { core_->setSustain(ch, float(x)); }
     void render(float* const* l, float* const* r, uint32_t n, uint32_t from) override { sync(); core_->render(l, r, n, from); }
+    void endBlock() override { if (core_->takeStreamWake()) wakeStreams(); }
     void route(uint32_t c, uint32_t bus, bool elements) override { core_->route(c, bus, elements); }
     uint32_t voiceCount() const override { return core_->voiceCount(); }
     bool idle() const override { return core_->idle(); }
@@ -114,7 +115,7 @@ public:
         if (c >= kContexts) return {0, 0};
         return {cost_[c].voice.load(std::memory_order_relaxed), cost_[c].rest.load(std::memory_order_relaxed)};
     }
-    void reset() override { sync(); core_->reset(); }
+    void reset() override { sync(); core_->reset(); if (core_->takeStreamWake()) wakeStreams(); }
     uint64_t streamSheds() const override { return core_->streamSheds(); }
     void setHermite(bool on) override { core_->setInterp(on ? pcm::Interp::Hermite : pcm::Interp::Sinc); }
 
