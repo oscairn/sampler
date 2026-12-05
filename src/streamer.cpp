@@ -32,6 +32,7 @@ struct Service {
     bool running = false;
     std::atomic<bool> stall{false};
     std::atomic<uint64_t> idle{0};  // passes that found nothing to do
+    std::atomic<uint64_t> wakes{0};  // wakeStreams calls (the tests count them)
     // With nothing to do the thread sleeps on a semaphore, posted by whoever turns `sleeping` off: a post is counted, so
     // one made before the thread waits is not lost, and posting never blocks (wakeStreams).
     std::atomic<bool> sleeping{false};
@@ -151,7 +152,6 @@ void run() {
 void attachStreams(pcm::Stream* streams, uint32_t count) {
     Service& sv = service();
     std::lock_guard<std::mutex> g(sv.lock);
-    for (uint32_t k = 0; k < count; ++k) streams[k].wake = wakeStreams;
     sv.sets.emplace_back(streams, count);
     if (!sv.running) { sv.running = true; sv.thread = std::thread(run); }
 }
@@ -170,10 +170,12 @@ void detachStreams(pcm::Stream* streams) {
 
 void wakeStreams() {
     Service& sv = service();
+    sv.wakes.fetch_add(1, std::memory_order_relaxed);
     std::atomic_thread_fence(std::memory_order_seq_cst);  // the ring's change before the flag (see run)
     if (sv.sleeping.load(std::memory_order_relaxed) && sv.sleeping.exchange(false, std::memory_order_relaxed)) sv.post();
 }
 
+uint64_t streamWakes() { return service().wakes.load(std::memory_order_relaxed); }
 std::unique_lock<std::mutex> holdStreams() { return std::unique_lock<std::mutex>(service().lock); }
 
 void stallStreams(bool on) { service().stall.store(on); wakeStreams(); }
