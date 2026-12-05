@@ -8,6 +8,7 @@
 
 namespace {
 constexpr clap_id kKnob1 = 3, kRibbon = 11, kSwitch1 = 12, kCutoff = 14, kResonance = 15, kLevel1 = 16, kFine = 18, kRelease = 24;
+constexpr clap_id kFegAttack = 59, kFegDecay1 = 60;  // the appended destinations (issue #8), past the element levels
 // A saw-like test sound through filter type 0 (the sine through a low cutoff), with optional part settings.
 std::string filtered(const std::string& part) {
     return "oscairn-sampler-sound/0\n" + (part.empty() ? std::string() : "part " + part + "\n") +
@@ -112,12 +113,54 @@ TEST(parameter_hints_and_flags) {
         oscairn_param_hint_t h{};
         CHECK(ui->param_hint(a.p, info.id, &h));
         if (h.role < 64) ++roles[h.role];
-        CHECK_EQ(bool(info.flags & CLAP_PARAM_IS_MODULATABLE), info.id >= kCutoff && info.id <= kRelease);
+        CHECK_EQ(bool(info.flags & CLAP_PARAM_IS_MODULATABLE), (info.id >= kCutoff && info.id <= kRelease) || info.id >= kFegAttack);
     }
     oscairn_param_hint_t none{};
     CHECK(!ui->param_hint(a.p, a.params->count(a.p), &none));
     CHECK(roles[OSCAIRN_ROLE_LEVEL] == 1 && roles[OSCAIRN_ROLE_PAN] == 1 && roles[OSCAIRN_ROLE_CUTOFF] == 1 && roles[OSCAIRN_ROLE_RESONANCE] == 1
           && roles[OSCAIRN_ROLE_LEVEL_1] == 1 && roles[OSCAIRN_ROLE_OUTPUT_BUS] == 1);
+}
+
+// The FEG destinations (ids 59 and 60, issue #8): modulatable offsets in raw index steps, read at note-on, and a
+// modulation sounds as the element's own time (the filter envelope's attack and decay 1), sample for sample.
+TEST(feg_destinations_are_modulatable_offsets) {
+    Inst a(false);
+    const auto* ui = static_cast<const oscairn_plugin_ui_t*>(a.p->get_extension(a.p, OSCAIRN_EXT_UI));
+    CHECK(ui && ui->param_hint);
+    if (!ui || !ui->param_hint) return;
+    for (clap_id id : {kFegAttack, kFegDecay1}) {
+        clap_param_info_t info{};
+        CHECK(a.params->get_info(a.p, id, &info));
+        CHECK(info.flags & CLAP_PARAM_IS_MODULATABLE);
+        CHECK(info.min_value == -128 && info.max_value == 128 && info.default_value == 0);
+        oscairn_param_hint_t h{};
+        CHECK(ui->param_hint(a.p, id, &h));
+        CHECK(h.role == (id == kFegAttack ? OSCAIRN_ROLE_FILTER_ATTACK : OSCAIRN_ROLE_FILTER_DECAY));
+    }
+    // the sound: a lowpass the filter envelope sweeps, its decay 1 64; the box takes 32 off decay 1
+    const std::string env = "fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32 fileg_attack=0 fileg_decay1=64"
+                            " fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=0 fileg_decay2_level=0";
+    auto sound = [&](const std::string& part) {
+        return "oscairn-sampler-sound/0\n" + (part.empty() ? std::string() : "part " + part + "\n") +
+               "sample sine.osp\nelement ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50 " + env + "\n"
+               "region key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+    };
+    Inst box, modded, plain;
+    CHECK(box.load(stateWith(sound("box1_src=1 box1_dst=82 box1_ratio=-16"))));
+    CHECK(modded.load(stateWith(sound(""))));
+    CHECK(plain.load(stateWith(sound(""))));
+    box.block(128, {midi(0, 0xb0, 1, 127), on(0, 1, 0, 57, 1.0)});
+    modded.block(128, {mod(0, kFegDecay1, -32.0), on(0, 1, 0, 57, 1.0)});
+    plain.block(128, {on(0, 1, 0, 57, 1.0)});
+    box.run(44100); modded.run(44100); plain.run(44100);
+    CHECK(box.L == modded.L && box.R == modded.R);  // the box and the modulation sound the same
+    CHECK(box.L != plain.L);                        // and the box moved the decay 1
+    CHECK_EQ(modded.value(kFegDecay1), 0.0);      // a modulation is not the value
+    Inst back;
+    CHECK(back.load(modded.save()));
+    back.block(128, {on(0, 1, 0, 57, 1.0)});
+    back.run(9600);
+    CHECK(back.L == std::vector<float>(plain.L.begin(), plain.L.begin() + back.L.size()));  // the state keeps no modulation
 }
 
 // Element levels (ids 27-58, Element 1-32 Level): an offset in the element level destination's raw steps, added to its
@@ -181,7 +224,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
     CHECK(a.load(stateWith(kTwoElements)));
     a.block(128, {param(0, kElement1 + 1, -128), param(0, kElement1 + 31, 12.5)});
     const std::string s = a.save();
-    CHECK(s.rfind("oscairn-sampler-state 4\n", 0) == 0);
+    CHECK(s.rfind("oscairn-sampler-state 5\n", 0) == 0);
     Inst b;
     CHECK(b.load(s) && b.save() == s);
     CHECK_EQ(b.value(kElement1 + 1), -128.0);
@@ -193,12 +236,12 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
     once.block(128, {on(0, 1, 0, 57, 1.0)});
     once.run(4800);
     CHECK(std::fabs(peak(b.L, b.L.size() - 1000) / peak(once.L, once.L.size() - 1000) - 0.5f) < 0.01f);
-    // a state 3: the 26 values before the element levels
+    // a state 3: the 26 values before the element levels (the FEG destinations come after the 32 element levels)
     const size_t head = s.find('\n') + 1, line = s.find('\n', head);
     size_t cut = head;
     for (int k = 0; k < 26; ++k) cut = s.find(' ', cut + 1);  // the 26th value's end
     size_t rest = cut;
-    for (int k = 0; k < 32; ++k) rest = s.find(' ', rest + 1);
+    for (int k = 0; k < 34; ++k) rest = s.find(' ', rest + 1);  // the 32 element levels and the two FEG destinations
     CHECK(rest < line);
     const std::string old = "oscairn-sampler-state 3\n" + s.substr(head, cut - head) + s.substr(rest, line - rest) + "\n";
     Inst c;
