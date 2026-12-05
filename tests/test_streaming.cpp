@@ -101,6 +101,10 @@ PacedNote pacedNote(Inst& a, const char* what) {
 bool keptNote(Inst& a, const char* what, int idleMs, PacedNote& r) {
     double worst = 0;
     for (int i = 1; i <= kAttempts; ++i) {
+        // The plugin's clock is the process calls: a discarded attempt's note is still releasing (release 60, about
+        // 1.35 s) however long the test sleeps, and the next attempt would start over its tail. Render it out first,
+        // before the idle wait, so the I/O thread is idle again when the note comes.
+        for (int b = 0; b < 2000 && a.voices(); ++b) a.block(128);
         std::this_thread::sleep_for(std::chrono::milliseconds(idleMs));
         r = pacedNote(a, what);
         if (r.late <= kMaxLate) return true;
