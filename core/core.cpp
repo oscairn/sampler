@@ -1067,8 +1067,11 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     level *= 1.0f / 32768.0f;  // 16-bit sample values to full scale
     // the element's velocity cross fade: a straight line in amplitude across the widened limits (K55)
     level *= velXfadeGain(vel, e[VelLo], e[VelHi], e[VelXfade]);
-    if (s.plan[ri].filter == Filter::Thru && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
-    if (s.plan[ri].filter != Filter::Thru) {
+    // filter type 21: no section, a flat response at a filter's level: the filter gain and the EQ boosts apply, the
+    // element's number does not (measured: data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t))
+    const bool filtered = s.plan[ri].filter != Filter::Thru || e[FilType] == 21;
+    if (!filtered && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
+    if (filtered) {
         level *= laws::filterGain(e[FilGain]);
         // element EQ Boost6/12/18: a flat +6.02/+12.04/+18.06 dB; bypassed with the filter Thru (measured)
         if (e[EqType] >= 2 && e[EqType] <= 4) level *= float(1 << (e[EqType] - 1));

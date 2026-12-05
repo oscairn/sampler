@@ -750,6 +750,13 @@ widths 0-127).
 - Two high-pass sections at resonance 88 and above (type 6; as type 0, the fork's K24): the reference saturates (peaks
   43-55 dB over the passband with harmonics, the stopband filled) where the engine stays linear (peaks to 62 dB at 120):
   rms 23-37 dB over those takes (register D19).
+- Type 21 (run filter-types-2026-12-05b, README there; the same noise method, each take against its session's first,
+  element-1 thru take): flat, no section, at a filter's level. At cutoffs 0-1023, resonance 0-127 and HPF cutoffs 0-512 the
+  bands sit 5.6-5.7 dB below the thru (mean -5.70; the filter gain law at its default 230: -5.45); filter gain 255: +3.13
+  (the law +3.25); EQ Boost12: +6.31 (the law -5.45 + 12.04 = +6.59); element 2 (element 1 off): -5.70 against the
+  element-1 thru, where element 2 thru reads -5.60 (acceptance (i)), so the element's number does not reach it. The engine
+  plays it through the thru plan at the filtered level (`filterGain`, the EQ boosts, no element-number step); a 2-band or
+  parametric element EQ on it is not built (reported). Core test `filter_type_21`.
 - Engine: `fil_type` 1, 2, 3, 6, 7, 10 (`filterOf`, `laws::filterOffsetCents`, `laws::sectionTopCents`); core test
   `filter_types` (each type's level at 12 tones against the sections' response computed in the test; every built type at
   cutoffs 0-1023 and resonance 0 and 127 stays finite and within the sections' peak gain).
