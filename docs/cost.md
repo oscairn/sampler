@@ -191,13 +191,19 @@ cache, each has a 32 KB first-level data cache. `tools/cost/cache.sh` runs the h
 simulator (cachegrind's, through callgrind for one dump a block) set to those caches (`--D1=32768,4,64
 --LL=524288,16,64`) and reports the first-level and last-level data read misses a block and per voice-block for 1, 8,
 32 and 64 voices at mixed pitches (keys 48-72, so up to 13 different kernels). **Gate** (`cache.sh SRC OUT check`, run
-in CI on aarch64 beside the instruction gate): no case's misses per voice-block more than 25 % + 2 over
-`tools/cost/cache-baseline.txt`. The simulator is LRU and has the cache to itself: it counts what the core's own data
-does, not what other cores evict.
+in CI on aarch64 beside the instruction gate): the same cases with the first-level cache simulated fully associative
+(`--D1=32768,512,64`), no case's misses per voice-block more than 25 % + 2 over `tools/cost/cache-baseline.txt`. The
+simulator is LRU and has the cache to itself: it counts what the core's own data does, not what other cores evict.
 
-The kernel bank (`kSinc`) is aligned to 8 KB, the cache's way size: at 64 bytes its sets moved with the size of the code
-and tables linked before it, and the 1-voice cases swung with them (stereo 5.8 against 83.5 D1mr a voice-block for a
-2 KB table added elsewhere, the same data reads; local aarch64 g++ 13.3). With the alignment both read the same.
+Why fully associative: up to 8 voices nearly every first-level miss of the 4-way cache is a conflict miss, and those
+depend on where the stack and heap land against the kernel bank, not on the code's reads. The same binary read 43.8
+D1mr a voice-block for mono-sinc-1 in the local container and 86.0 in CI, and 31.5 to 50.9 locally as the environment
+grew from 2 to 4 KB; fully associative it read 1.8 in each (its last-level misses, the samples' first touch). On the
+device the cache is indexed by physical address, so which lines conflict changes with the pages a run is given anyway.
+The gated figure counts first touch and capacity: a voice that reads more memory, or a working set past 32 KB (32 and
+64 voices). The kernel bank (`kSinc`) stays aligned to 8 KB, the 4-way cache's way size, which kept the 1-voice cases
+from swinging with the size of the code linked before it (stereo 5.8 against 83.5 a voice-block for a 2 KB table added
+elsewhere) but not with the stack and heap. The table below is the device's 4-way configuration (`cache.sh SRC OUT`).
 
 | voices | mono, 20-tap (0.8.0) D1 / LL | mono, 8-tap (0.9.0) D1 / LL | stereo, 20-tap D1 / LL | stereo, 8-tap D1 / LL | mono, Hermite D1 / LL |
 |---|---|---|---|---|---|

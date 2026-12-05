@@ -2,17 +2,22 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Data-cache misses of the DSP core with valgrind's cache simulator (cachegrind's, run through callgrind so
 # that each measured 128-frame block is its own dump), configured to the target device's caches: 32 KB
-# 4-way first-level data cache, one 512 KB 16-way last-level cache, 64-byte lines (docs/cost.md).
+# 4-way first-level data cache, one 512 KB 16-way last-level cache, 64-byte lines (docs/cost.md). The gate
+# ("check") simulates the first-level cache fully associative instead (32 KB, 512 ways): the 4-way cache's
+# conflict misses depend on where the stack and heap land against the kernel bank, which the environment,
+# the paths and unrelated code move (mono-sinc-1 read 44 in a local container and 86 in CI from one binary, and a fully
+# associative cache 1.8 for both), so only the misses of capacity and first touch are gated.
 # Runs on aarch64 Linux with g++ and valgrind, as cg.sh:
 #   docker run --rm -v "$PWD":/src:ro --tmpfs /out:exec IMAGE sh /src/tools/cost/cache.sh /src /out [check]
 # Prints, for 1, 8, 32 and 64 held voices at mixed pitches (keys 48-72), the first-level and last-level data
 # read misses per block and per voice-block (mean over the measured blocks, the first dropped). With "check"
-# it fails (exit 1) when a case's misses per voice-block are more than 25 % over tools/cost/cache-baseline.txt
-# plus 2 (the simulator is deterministic; the slack is for compiler changes).
+# it fails (exit 1) when a case's misses per voice-block, the first level fully associative, are more than 25 %
+# over tools/cost/cache-baseline.txt plus 2 (the simulator is deterministic; the slack is for compiler changes).
 set -e
 SRC=$1; OUT=$2; MODE=$3
 F="-std=c++17 -O3 -DNDEBUG -mcpu=cortex-a53"
-CACHES="--D1=32768,4,64 --LL=524288,16,64 --I1=32768,2,64"
+D1=32768,4,64; [ "$MODE" = check ] && D1=32768,512,64
+CACHES="--D1=$D1 --LL=524288,16,64 --I1=32768,2,64"
 mkdir -p "$OUT/cache"
 [ -x "$OUT/pcbench" ] || g++ $F "$SRC"/core/*.cpp "$SRC/tools/pcbench.cpp" -o "$OUT/pcbench"
 run() {  # name voices plan interp
