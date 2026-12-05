@@ -248,6 +248,13 @@ int randomPanSteps(int depth, uint32_t draw) noexcept
     return int((draw & 0xfffu) % (w + 1)) - int(((draw >> 12) & 0xfffu) % (w + 1));
 }
 
+int alternatePanSteps(int depth, int side) noexcept
+{
+    // measured (data/measurements/alternate-pan-2026-12-04): the depth is a whole number of raw pan steps, the sign of the
+    // parameter the side of the element's first note after the sound is installed or reset, the other side on the next note
+    return side ? -depth : depth;
+}
+
 float hpfKeyCents(int kf, int key) noexcept
 {
     // the cutoff's key follow law, about key 60: measured on white noise (type 4, the high-pass at 400, key follow 0, 32, 96,

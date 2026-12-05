@@ -292,12 +292,13 @@ private:
     struct Slot { bool on = false, keyUp = false, keyOff = false; uint8_t sound = 0; uint8_t layers = 0; uint8_t pool[kMaxLayers]; uint16_t id[kMaxLayers]; uint64_t age = 0; float volume = 1;
                   uint8_t key = 0, vel = 0, channel = 0; int16_t vel2048 = 0;
                   uint8_t pending = 0; uint16_t pendRegion[kMaxLayers]; int64_t pendAt[kMaxLayers];
+                  uint32_t altMask = 0;  // bit e: the side this note gives element e (alternate pan depth)
                   bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
                   uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
                   double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
-    void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel);
+    void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel, int altSide);
     void control(Pool&, uint32_t i, bool grid);
     float partLfo(Pool&, uint32_t i);
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);
@@ -328,6 +329,7 @@ private:
     double lfoBeat_[kMaxSounds] = {};        // the host's beat clock at that start (the tempo-synced part LFO)
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
+    uint8_t altSide_[kMaxSounds] = {};  // each sound's alternate pan direction (alternate pan depth), flipped a note
     uint8_t monoNote_[kMaxSounds] = {};      // the mono part's sounding note (a slot + 1; 0: none)
     uint64_t noteSerial_ = 0;                // the note-on serial the slots' order is read from
     uint32_t pendingSlots_ = 0;
