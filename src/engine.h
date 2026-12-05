@@ -121,6 +121,7 @@ public:
     virtual bool drop(uint32_t context) = 0;
 
     // Audio thread from here on.
+    virtual void setTempo(double bpm) = 0;  // the host's tempo, in beats a minute (the tempo-synced part LFOs)
     virtual bool keySounds(uint32_t context, int16_t key, double velocity) = 0;  // velocity 0..1
     virtual bool multiKeys(uint32_t context) = 0;  // key assign multi: a note leaves the sound's earlier ones on its key sounding
     virtual void noteOn(uint32_t voice, uint32_t context, int16_t channel, int16_t key, double velocity) = 0;
