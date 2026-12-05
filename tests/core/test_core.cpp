@@ -2060,12 +2060,12 @@ static void drumKit() {
     std::string text = "oscairn-sampler-sound/1\npart drum_kit=1\n";
     for (int k = 0; k < 73; ++k) {
         text += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + " amp_level=" + std::to_string(127 - k);
-        if (k == 0) text += " receive_note_off=1 alternate_group=7 key_output=9";
+        if (k == 0) text += " receive_note_off=1 alternate_group=127 key_output=95";
         text += "\n";
     }
     CHECK(readText(text.c_str(), *a, err, sizeof err));
     if (!readText(text.c_str(), *a, err, sizeof err)) { std::printf("  kit text: %s\n", err); return; }
-    CHECK(a->elements == 73 && a->part[kit] == 1 && a->element[0].v[rno] == 1 && a->element[0].v[ag] == 7 && a->element[0].v[ko] == 9);
+    CHECK(a->elements == 73 && a->part[kit] == 1 && a->element[0].v[rno] == 1 && a->element[0].v[ag] == 127 && a->element[0].v[ko] == 95);
     CHECK(a->element[72].v[KeyLo] == 72 && a->element[72].v[KeyHi] == 72 && a->element[72].v[AmpLevel] == 55);
     // blob and text round trips
     std::vector<uint8_t> blob(writeBlob(*a, nullptr, 0));
@@ -2086,6 +2086,15 @@ static void drumKit() {
     std::vector<uint8_t> pb(writeBlob(*b, nullptr, 0));
     writeBlob(*b, pb.data(), pb.size());
     CHECK(readBlob(pb.data(), pb.size(), *x, err, sizeof err) && *b == *x);
+    // the minimum kit (one key) and the new parameters at their maxima round trip
+    CHECK(readText("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 receive_note_off=1 alternate_group=127 key_output=95\n", *b, err, sizeof err));
+    CHECK(b->elements == 1 && b->part[kit] == 1 && b->element[0].v[rno] == 1 && b->element[0].v[ag] == 127 && b->element[0].v[ko] == 95);
+    std::vector<uint8_t> mb(writeBlob(*b, nullptr, 0));
+    writeBlob(*b, mb.data(), mb.size());
+    CHECK(readBlob(mb.data(), mb.size(), *x, err, sizeof err) && *b == *x);
+    std::vector<char> mt(writeText(*b, nullptr, 0) + 1);
+    writeText(*b, mt.data(), mt.size());
+    CHECK(readText(mt.data(), *x, err, sizeof err) && *b == *x);
     // the refusals, each with the reason it names
     auto refused = [&](const std::string& s, const char* why) {
         CHECK(!readText(s.c_str(), *x, err, sizeof err));
@@ -2106,6 +2115,9 @@ static void drumKit() {
     std::string many = "oscairn-sampler-sound/1\n";
     for (int k = 0; k < 33; ++k) many += "element\n";
     refused(many, "more than 32 elements");
+    std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n";
+    for (int k = 0; k < 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + "\n";
+    refused(kit74, "too many elements");
     // playback is not built: compile() refuses a kit, and a sound with more elements than the core plays
     std::unique_ptr<Compiled> c(new Compiled);
     CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "drum kit"));
