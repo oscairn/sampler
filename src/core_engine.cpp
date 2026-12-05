@@ -80,6 +80,7 @@ public:
     }
     void noteOff(uint32_t v) override { core_->noteOff(v); }
     void choke(uint32_t v, uint32_t frames) override { core_->choke(v, frames); }
+    uint32_t chokeRelease(uint32_t v) override { return core_->chokeRelease(v); }
     void kill(uint32_t v) override { core_->kill(v); }
     void setVolume(uint32_t v, double g) override { core_->setVolume(v, float(g)); }
     void setParam(uint32_t c, Param p, double x) override {

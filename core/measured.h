@@ -11,6 +11,12 @@ namespace laws {
 // envelope's full scale; docs/acceptance.md (e))
 constexpr double kReleaseEndDb = -96.45;
 
+// A key assign Single re-struck key: the sound's earlier note on the key falls on a straight line in dB from
+// the new note's onset, at 25 ms per 60 dB (2.3-2.6 dB a ms measured), from the level it stands at, down to
+// the release's end; the same whether that note is held, released or held by the pedal, and whatever the
+// element's release time (measured: data/measurements/single-retrigger-2026-12-04/README.md)
+constexpr double kSingleRetriggerSecondsPer60dB = 0.025;
+
 // The filter envelope's release time at an index as a share of the pitch envelope's (1.5 x the
 // decay table's time per 60 dB): measured, periodic in the index's place within its octave of 8.
 float filterReleaseFactor(int32_t index) noexcept;

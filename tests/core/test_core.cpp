@@ -1619,6 +1619,49 @@ static void randomPitch() {
     for (int k = 0; k < 7; ++k) CHECK(count[k] >= 8);
 }
 
+// Key assign Single's re-struck key: the shell calls Core::chokeRelease on the sound's earlier note on the key. The
+// old note falls on a straight line in dB at 25 ms per 60 dB (2.4 dB a ms) from the level it stands at, whatever the
+// element's release time and whether it is held, released or held by the pedal (measured:
+// data/measurements/single-retrigger-2026-12-04/README.md). The core has no key assign, so the test starts both notes
+// and calls the method the shell calls for the earlier one.
+static void singleRetrigger() {
+    const long hold = 4800;  // the old note's steady level; released, 1000 frames into its release
+    for (double sr : {44100.0, 48000.0, 96000.0}) {
+        for (int mode = 0; mode < 3; ++mode) {  // 0 held, 1 released, 2 held by the pedal
+            // release 0 is this engine's instant release (the fork's law), so nothing is left to fade; 50 and 127 are
+            // the released cases (the reference's r0/r127 takes differ from its release 96 not at all)
+            const std::vector<int> releases = mode == 1 ? std::vector<int>{50, 127} : std::vector<int>{50};
+            for (int release : releases) {
+                Rig r("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=" + std::to_string(release),
+                      constant(44100, 16384), 1, 44100.f, nullptr, sr);
+                r.core->noteOn(0, 0, 0, 60, 1.0f);
+                r.run(hold, 16);
+                if (mode == 1) { r.core->noteOff(0); r.run(1000, 16); }
+                if (mode == 2) { r.core->setSustain(0, 1.0f); r.core->keyUp(0); r.run(1000, 16); }
+                const double at0 = r.core->voice(0).level > 0 ? 20.0 * std::log10(r.core->voice(0).level) : 0.0;
+                r.core->noteOn(1, 0, 0, 60, 1.0f);  // the new note on the key
+                r.core->chokeRelease(0);              // what the shell does to the earlier note
+                long done = 0;
+                for (long target : {long(0.010 * sr), long(0.020 * sr)}) {
+                    while (done + 16 <= target) { r.run(16, 16); done += 16; }  // control steps, so the level is exact
+                    const double level = r.core->voice(0).level;
+                    const double db = level > 0 ? 20.0 * std::log10(level) - at0 : -1e9;
+                    const double want = -60.0 * double(done) / (laws::kSingleRetriggerSecondsPer60dB * sr);
+                    if (!(std::fabs(db - want) <= 2.0)) {
+                        ++failures;
+                        std::printf("  sr %.0f mode %d release %d: %.3f s old note %.2f dB, want %.2f\n", sr, mode, release, double(done) / sr, db, want);
+                    }
+                    // a note-off or the pedal coming up during the fade does not bring the note's own release back
+                    if (mode == 0) r.core->noteOff(0);
+                    if (mode == 2) { r.core->setSustain(0, 0.0f); r.core->noteOff(0); }
+                }
+                r.run(long(0.040 * sr), 16);  // past the line's end (96 dB at 25 ms per 60 dB): only the new note sounds
+                CHECK(r.core->elementVoices() == 1);
+            }
+        }
+    }
+}
+
 // Random pan depth (the reference's law, docs/acceptance.md (u)): whole raw pan steps from the depth's distribution, the
 // draw a byte of the reference's 8-bit generator (two steps an element voice, the first the draw), added to the element's
 // pan and the key bank's before the balance law.
@@ -1880,7 +1923,7 @@ int main() {
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
-        {"streaming", streaming},
+        {"streaming", streaming}, {"single_retrigger", singleRetrigger},
     };
     for (auto& t : tests) {
         const int before = failures;

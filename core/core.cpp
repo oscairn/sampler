@@ -1451,6 +1451,38 @@ void Core::choke(uint32_t voice, uint32_t frames) {
     }
 }
 
+// A key assign Single re-struck key (the shell's call): the earlier note falls on a straight line in dB at
+// laws::kSingleRetriggerSecondsPer60dB from the level it stands at (the release segment entered again keeps the
+// rate from where it stands), whatever the element's release time, and the slot is free at the release's end.
+// Returns the frames the fade takes, for the shell's choke countdown.
+uint32_t Core::chokeRelease(uint32_t voice) {
+    if (voice >= kMaxVoices || !slot_[voice].on) return 0;
+    Slot& sl = slot_[voice];
+    dropPending(sl);
+    uint32_t frames = 0;
+    for (int k = 0; k < sl.layers; ++k) {
+        Pool& p = pool_[sl.pool[k]];
+        for (uint32_t i = 0; i < p.n; ++i) {
+            VoiceScalar& v = p.v[i];
+            if (v.id != sl.id[k]) continue;
+            ampAdvance(v.amp, clock_ - 1, sr_);
+            if (v.amp.stage == AmpEnv::Done || v.amp.stage == AmpEnv::Fade) continue;
+            v.amp.again = true;
+            v.amp.releaseOverride = laws::kSingleRetriggerSecondsPer60dB;
+            ampEnter(v.amp, AmpEnv::Release, sr_);
+            v.releasing = true;
+            v.steady = false;
+            v.cut = true;
+            float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
+            ampFields(v.amp, f, int(i));
+            v.quiet = quietLevel(p, i);  // the release's end: the envelope level its output is -96 dBFS at
+            const double endDb = v.quiet > 0.0 ? 20.0 * std::log10(double(v.quiet)) : laws::kFloorDb;
+            frames = std::max(frames, uint32_t(std::max(0.0, (v.amp.db - endDb) * laws::kSingleRetriggerSecondsPer60dB / 60.0 * sr_) + 1.0));
+        }
+    }
+    return frames;
+}
+
 void Core::free_(Pool& p, uint32_t i) {
     dropStream(scratch_, p.v[i]);
     const uint32_t last = --p.n;
