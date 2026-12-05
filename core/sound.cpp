@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Sound format v1 (v0 reads unchanged): the binary blob, its text form, validation, the expansion of
-// waveforms into regions and the coverage report (docs/sound-format.md is the normative text).
+// waveforms into regions, the drum-kit form and the coverage report (docs/sound-format.md is the normative text).
 //
 // Blob (little-endian):
 //   0  "OSMP"   4  u16 version (0, or 1 with waveforms)   6  u16 flags (0)   8  u32 size of the whole blob
@@ -90,6 +90,21 @@ const char* checkRegion(const Region& r, uint32_t elements, uint32_t samples) {
 // having regions too, or with inverted limits; a sound with nothing to play.
 const char* checkSound(const SoundData& d) {
     if (!d.elements) return "a sound needs an element";
+    if (d.part[PartDrumKit]) {
+        if (d.elements > kMaxKitKeys) return "a drum kit has more than 73 keys";
+        if (d.regions || d.waveforms) return "a drum kit has regions or waveforms";
+        bool key[kMaxKitKeys] = {};  // a kit's keys, one element a key
+        for (uint32_t e = 0; e < d.elements; ++e) {
+            const int16_t* v = d.element[e].v;
+            if (v[Waveform]) return "a drum kit element names a waveform";
+            if (v[KeyLo] != v[KeyHi]) return "a drum kit element's key limits are not one key";
+            if (v[KeyLo] > 72) return "a drum kit key is above the reference's 73 keys (C0..C6)";
+            if (key[v[KeyLo]]) return "a drum kit has two elements on one key";
+            key[v[KeyLo]] = true;
+        }
+        return nullptr;
+    }
+    if (d.elements > kMaxElements) return "a sound has more than 32 elements";
     bool plays = d.regions > 0;
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;
@@ -147,7 +162,7 @@ bool operator==(const SoundData& a, const SoundData& b) {
 size_t writeBlob(const SoundData& d, uint8_t* out, size_t cap) {
     W8 w{out, cap};
     w.u8('O'); w.u8('S'); w.u8('M'); w.u8('P');
-    w.u16(d.waveforms ? 1 : 0); w.u16(0); w.u32(0); w.u32(0);  // version 0 when it has no waveform: v0 sounds keep their bytes
+    w.u16(d.waveforms || d.part[PartDrumKit] ? 1 : 0); w.u16(0); w.u32(0); w.u32(0);  // version 0 when it has no waveform and is not a kit: v0 sounds keep their bytes
     w.u16(d.samples); w.u16(d.elements); w.u16(d.regions); w.u16(kPartParamCount);
     for (int i = 0; i < kPartParamCount; ++i) w.u16(uint16_t(d.part[i]));
     for (uint32_t i = 0; i < d.samples; ++i) { w.u8(d.refLength[i]); for (int k = 0; k < d.refLength[i]; ++k) w.u8(uint8_t(d.ref[i][k])); }
@@ -163,7 +178,7 @@ size_t writeBlob(const SoundData& d, uint8_t* out, size_t cap) {
         w.u16(r.element); w.u16(r.sample); w.u32(uint32_t(r.tune)); w.u32(uint32_t(r.level)); w.u16(uint16_t(r.pan)); w.u16(0);
         w.u32(r.loopStart); w.u32(r.loopEnd);
     }
-    if (d.waveforms) { w.u16(d.waveforms); for (uint32_t i = 0; i < d.waveforms; ++i) for (int k = 0; k < 32; ++k) w.u8(d.waveform[i][k]); }
+    if (d.waveforms || d.part[PartDrumKit]) { w.u16(d.waveforms); for (uint32_t i = 0; i < d.waveforms; ++i) for (int k = 0; k < 32; ++k) w.u8(d.waveform[i][k]); }  // version 1 always counts the waveforms, a kit's zero among them
     const size_t n = w.n;
     if (n <= cap) {
         W8 h{out + 8, 8}; h.u32(uint32_t(n)); h.u32(crc32(out + 16, n - 16));
@@ -182,7 +197,7 @@ bool readBlob(const uint8_t* blob, size_t size, SoundData& d, char* e, size_t ca
     if (crc32(blob + 16, size - 16) != crc) return err(e, cap, "checksum mismatch"), false;
     d.samples = r.u16(); d.elements = r.u16(); d.regions = r.u16();
     const uint32_t parts = r.u16();
-    if (d.samples > kMaxSamples || d.elements > kMaxElements || d.regions > kMaxRegions) return err(e, cap, "too many samples, elements or regions"), false;
+    if (d.samples > kMaxSamples || d.elements > kMaxKitKeys || d.regions > kMaxRegions) return err(e, cap, "too many samples, elements or regions"), false;
     if (version == 0 && (!d.elements || !d.regions || !d.samples)) return err(e, cap, "a sound needs a sample, an element and a region"), false;
     // a blob written before later part parameters were added has fewer: those keep their defaults
     if (parts > kPartParamCount) return err(e, cap, "%ld part parameters, this engine knows %ld", long(parts), long(kPartParamCount)), false;
@@ -192,6 +207,8 @@ bool readBlob(const uint8_t* blob, size_t size, SoundData& d, char* e, size_t ca
         if (v < kPartParamDefs[i].lo || v > kPartParamDefs[i].hi) return err(e, cap, "part parameter %ld out of range", i), false;
         d.part[i] = int16_t(v);
     }
+    // a drum kit is a version 1 sound: it has no regions, which version 0 requires
+    if (version == 0 && d.part[PartDrumKit]) return err(e, cap, "a drum kit is a version 1 sound"), false;
     for (uint32_t i = 0; i < d.samples; ++i) {
         const uint32_t n = r.u8();
         for (uint32_t k = 0; k < n; ++k) d.ref[i][k] = char(r.u8());
@@ -337,7 +354,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
         }
         if (kind.is("part") || kind.is("element")) {
             const bool part = kind.is("part");
-            if (!part && d.elements == kMaxElements) return bad("too many elements at", kind);
+            if (!part && d.elements == kMaxKitKeys) return bad("too many elements at", kind);
             Element& el = d.element[part ? 0 : d.elements];
             if (!part) el = Element{};
             for (int k = 1; k < nt; ++k) {
@@ -382,6 +399,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
         return bad("unknown line", kind);
     }
     if (!header) return err(e, cap, "line 1: expected 'oscairn-sampler-sound/0'"), false;
+    if (!v1 && d.part[PartDrumKit]) return err(e, cap, "line %ld: a drum kit is a version 1 sound", line), false;
     if (!v1 && (!d.samples || !d.elements || !d.regions)) return err(e, cap, "line %ld: a sound needs a sample, an element and a region", line), false;
     if (const char* why = checkSound(d)) { if (e && cap) std::snprintf(e, cap, "line %d: %s", line, why); return false; }
     for (uint32_t i = 0; i < d.regions; ++i)
@@ -394,7 +412,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
 
 size_t writeText(const SoundData& d, char* out, size_t cap) {
     Out o{out, cap};
-    o.put(d.waveforms ? "oscairn-sampler-sound/1\n" : "oscairn-sampler-sound/0\n");
+    o.put(d.waveforms || d.part[PartDrumKit] ? "oscairn-sampler-sound/1\n" : "oscairn-sampler-sound/0\n");
     bool part = false;
     for (int i = 0; i < kPartParamCount; ++i)
         if (d.part[i] != kPartParamDefs[i].def) { o.put(part ? " " : "part "); o.put(kPartParamDefs[i].id); o.put("="); o.num(d.part[i]); part = true; }
@@ -509,6 +527,7 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
 uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     uint32_t n = 0;
     auto add = [&](uint16_t el, int16_t param, const char* why, bool part = false) { if (n < cap && out) out[n] = {el, param, why, part}; ++n; };
+    if (d.part[PartDrumKit]) add(0, PartDrumKit, "a drum kit (playback is not built)", true);
     // a note starts at most kMaxLayers regions (overlapping key banks of a waveform each start one)
     uint32_t most = 0;
     for (int key = 0; key < 128 && most <= kMaxLayers; ++key)
@@ -552,6 +571,9 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     }
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;
+        if (v[ReceiveNoteOff]) add(uint16_t(e), ReceiveNoteOff, "a drum key's receive note off is not built");
+        if (v[AlternateGroup]) add(uint16_t(e), AlternateGroup, "a drum key's alternate group is not built");
+        if (v[KeyOutput]) add(uint16_t(e), KeyOutput, "a drum key's output select is not built");
         const int type = v[FilType];
         if (type != 18 && type != 21 && filterOf(type) == Filter::Thru)
             add(uint16_t(e), FilType, "filter types other than 0-8, 10, 16, 18 (thru) and 21");

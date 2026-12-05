@@ -145,6 +145,9 @@ starting with "no" are reported at every value but the default (any other start:
 | LFO Box 1-3 Switch | Off, On | yes: `plfo_box_sw1`, `plfo_box_sw2`, `plfo_box_sw3`: the element's switch for each part LFO slot | measured here (acceptance p): off, slot 2 plays alone | core test `part_lfo` |
 | Part LFO Destination 1-3 Depth Ratio | 0 – 127 | partial: `plfo_ratio1`, `plfo_ratio2`, `plfo_ratio3`: a slot on the cutoff or the level scaled by ratio / 127 (level: ratio 0 measured, scaling in between assumed as for the cutoff); no effect on the pitch (measured; not scaled); on the pan or resonance a ratio other than 127 is reported | measured here (acceptance p): pitch at ratios 0-96, the level at 0, the cutoff at 0 (still) and 64 (half, a take of lesser trust) | core test `part_lfo` |
 | Part LFO Phase Offset | +0, +90, +120, +180, +240, +270 | partial: `plfo_phase_offset`: no effect (measured on one element, and between two with resets each on and first on); with reset off and more than one element a non-zero offset is reported | measured here (acceptance p) | - |
+| Receive Note Off | Off, On | no: `receive_note_off` (a drum key's, sound format v1 drum kits; playback is not built) | - | - |
+| Alternate Group | 0: Off, 1 – 127 | no: `alternate_group` (a drum key's; playback is not built) | - | - |
+| Drum Key Output Select | 0: MainL&R, 8: AsgnL&R, 9-23: USB1&2 – USB29&30, 64 – 95: AsgnL, AsgnR, USB1 – USB30 | no: `key_output` (a drum key's output; playback is not built) | - | - |
 
 ## Part
 
@@ -170,6 +173,7 @@ starting with "no" are reported at every value but the default (any other start:
 | Output ports (where the elements' insertion routing goes) | yes: `split_outputs` (set by the converter): 1 puts each element on its connection's port (0 main / thru, 1 to insertion A, 2 to insertion B); 0, or a host that gives the main port only, sums everything on the main port | structural | ABI test `output_ports` (the main port alone carries the split ports' sum, sample for sample) |
 | Part EQ, insertion effects, sends, dry level, output select | the host's effects chain, outside this plugin | - | - |
 | Arpeggio, step sequencer, controller receive/transmit switches | the host's | - | - |
+| Drum Kit | no: `drum_kit` (1: the sound's elements are drum keys, one per key, at most 73; playback is not built) | - | - |
 
 ## Regions, samples, rates
 
