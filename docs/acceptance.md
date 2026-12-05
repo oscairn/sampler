@@ -856,6 +856,28 @@ every rate), key-off elements under portamento (they sound at their pitch), a no
 its start). The first build's law (read from the code alone: only times 1-3 glide, a straight line in the step, "modes" 0-3)
 was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portamentoCentsPerSecond`; core test `portamento`.
 
+## (y) Overlapping key banks against the reference
+
+Recordings: run rd73-level-2026-11-25 (the owner's "Rd 73 Chill"; `B_nobox_v127`, the KEYBOARD part alone, dry, Part
+Volume 127, no box) and run issue-19-2026-12-05 (README there: the same part at Performance Volume 118, as stored, and
+127, `M_pv118`, `M_pv127`; `M_pv118` repeats `B_nobox_v127` within 0.02 dB). Keys 48, 60 and 72 at velocities 20-127, each
+note's RMS 5-205 ms after its onset (`scripts/levels.py`, `englv.py` there); the engine's render of the converted
+KEYBOARD sound (`pcbench render` at 44.1 kHz, `eng/` there) before and after.
+
+Element 3 of the part (velocities 1-75, level 117) uses a waveform (`04a6f78a...`, read with `samplepack waveform show`)
+whose banks 46-48 (level -9.00 dB) and 48-50 (level -7.88 dB) both reach key 48 at every velocity. The engine started
+both; the reference plays one, and its level is the later bank's.
+
+| what | measured | engine | tolerance | points |
+|---|---|---|---|---|
+| key 48, velocities 20/40/60 (element 3) | engine minus reference before: +3.02/+3.04/+3.00 dB against +1.18 to +1.31 at keys 60 and 72; after: +1.37/+1.38/+1.34 | one region: a key two banks of different key ranges both reach at one velocity belongs to the later bank in canonical order (with the coarse tune applied, past velocity layers between them) | 0.2 dB of keys 60 and 72 | 3 notes |
+| velocities 80-127 (element 3 does not play) | +1.08 to +1.12 at key 48, unchanged | unchanged | - | 4 notes |
+| Performance Volume 118 | 1.11-1.13 dB below Performance Volume 127 on every note; the engine (no master) minus the reference at 127: median +0.06 dB (-0.05 to +0.25), at 118: +1.18 (the "1.15 dB louder") | not the Sampler's: the converter writes the master as -1.49 dB at 118, so with it applied the engine plays 0.31 dB below the reference (median, -0.11 to -0.42) | - | 21 notes |
+
+Not measured: the reference's key-bank selection code (not read); the rule rests on this one key, where the earlier bank's
+level would put key 48 1.12 dB below its neighbors. A bank nested inside an earlier bank's range cuts that bank's top.
+Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |

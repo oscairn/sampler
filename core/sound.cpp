@@ -453,8 +453,22 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
         for (uint32_t b = 0; b < f.count; ++b) { lowest = std::min<int>(lowest, f.banks[b].keyLo); highest = std::max<int>(highest, f.banks[b].keyHi); }
         for (uint32_t b = 0; b < f.count; ++b) {
             const KeyBank& k = f.banks[b];
-            // the reference picks the sample by key plus coarse tune: the bank serves keys lo - c..hi - c
-            const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, int(v[KeyLo])}), hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, int(v[KeyHi])});
+            // the reference picks the sample by key plus coarse tune: the bank serves keys lo - c..hi - c. A key two
+            // banks with different key ranges both reach at the same velocity belongs to the later bank (measured: the
+            // "Rd 73 Chill" KEYBOARD part, element 3, whose waveform's banks 46-48 and 48-50 both reach key 48; the
+            // reference plays key 48 1.8 dB below the engine, which started both, at velocities 1-75 and level with it
+            // above 75, where the element does not play: data/measurements/rd73-level-2026-11-25, issue #19). Banks
+            // with the same key range (velocity layers, a left/right pair) and banks whose velocity ranges are disjoint
+            // keep their keys.
+            int hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, int(v[KeyHi])});
+            // (any later bank, not only the next: a velocity layer of this bank's range may come between)
+            for (uint32_t j = b + 1; j < f.count; ++j) {
+                const KeyBank& later = f.banks[j];
+                if (later.keyLo <= k.keyHi && later.velLo <= k.velHi && k.velLo <= later.velHi &&
+                    (later.keyLo != k.keyLo || later.keyHi != k.keyHi))
+                    hi = std::min(hi, later.keyLo - c - 1);
+            }
+            const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, int(v[KeyLo])});
             // the element's velocity limits, widened by its velocity cross fade (the gain across the band: the core)
             const int vlo = std::max<int>(k.velLo, std::max(1, v[VelLo] - v[VelXfade])), vhi = std::min<int>(k.velHi, std::min(127, v[VelHi] + v[VelXfade]));
             if (lo > hi || vlo > vhi) continue;
