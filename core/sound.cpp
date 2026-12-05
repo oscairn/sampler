@@ -539,8 +539,11 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;
         const int type = v[FilType];
-        if (type != 18 && filterOf(type) == Filter::Thru)
-            add(uint16_t(e), FilType, "filter types other than 0-7, 10 and 18 (thru)");
+        if (type != 18 && type != 21 && filterOf(type) == Filter::Thru)
+            add(uint16_t(e), FilType, "filter types other than 0-7, 10, 18 (thru) and 21");
+        laws::Biquad bq;
+        if (type == 21 && laws::elementEq(v[EqType], v[EqQ], v[EqFreq1], v[EqGain1], v[EqFreq2], v[EqGain2], 48000.0, bq))
+            add(uint16_t(e), EqType, "the element EQ (2-band, parametric) with filter type 21 is not built");
         if (v[ElfoMode] == 1) add(uint16_t(e), ElfoMode, "the element LFO's own settings (settings mode) are not built");
         if (v[ElfoMode] == 0 && v[ElfoAmpRatio] < 0) add(uint16_t(e), ElfoAmpRatio, "a negative element LFO amplitude ratio is not measured");
         if (v[KeyOnDelayNote]) add(uint16_t(e), KeyOnDelayNote, "a key-on delay of a note length at the tempo is not built");
