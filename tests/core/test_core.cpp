@@ -1068,6 +1068,22 @@ static void elementNumber() {
     CHECK(r.core->elementVoices() == 16);
 }
 
+// Filter type 21: no section, flat, at a filter's level (the filter gain and the EQ boosts apply, the element's number
+// does not). Against the element-1 thru, the band means of the takes in data/measurements/filter-types-2026-12-05b
+// (t21_*, u21_*, w21_*; docs/acceptance.md (t)).
+static void filterType21() {
+    auto level = [](const std::string& el) {
+        Rig r(el + " fil_keyfollow=64 fileg_depth=0", constant(48000, 16384), 1, 48000.f, "100-40000");
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        return double(r.run(9600)[2 * 9000]);
+    };
+    const double thru = level("fil_type=18");
+    const struct { const char* el; double db; } cases[] = {
+        {"fil_type=21", -5.70}, {"fil_type=21 element_number=2", -5.70}, {"fil_type=21 fil_cutoff=0", -5.70},
+        {"fil_type=21 fil_cutoff=1023 fil_resonance=127", -5.70}, {"fil_type=21 fil_gain=255", 3.13}, {"fil_type=21 eq_type=3", 6.31}};
+    for (const auto& c : cases) NEAR(20 * std::log10(level(c.el) / thru), c.db, 0.3);
+}
+
 // Controller boxes (measured: docs/acceptance.md (l)): the fine tune at the wheel's values, each box truncated
 // toward zero before the sum, the sum within the span, the element's switch, the bend as a source; a box on the
 // cutoff or the level plays as the static value it lands on.
@@ -1872,7 +1888,7 @@ static void streaming() {
 
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
-        {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"law_values", lawValues}, {"attack_shape", attackShape},
+        {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
         {"release_shape", releaseShape}, {"quiet_end", quietEnd}, {"starts_and_splits", startsAndSplits}, {"loops", loops}, {"stereo_and_rates", stereoAndRates},
         {"pan_laws", panLaws}, {"filter_types_4_5", filterTypes45}, {"filter_types", filterTypes}, {"element_eq", elementEq},
         {"kernel_by_transposition", kernelByTransposition}, {"key_off_elements", keyOffElements}, {"half_damper", halfDamper},

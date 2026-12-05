@@ -16,7 +16,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 |---|---|---|
 | Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 32 elements | regions or samples past 1024; elements past 32; host rates of 88.2 kHz and above 132.3 kHz |
 | Element selection | trigger modes normal, key-off, cycle, random and the switch modes; element groups; key-on delay time | legato trigger mode (`xa_control=1`); key-on delay note length (tempo-synced) |
-| Filter | types 0 to 7, 10 and thru; cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, cutoff scaling break points | the other filter types (dual types among them) |
+| Filter | types 0 to 7, 10, 21 and thru; cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, cutoff scaling break points | the other filter types (dual types among them) |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
 | Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ, the element's random and alternate pan depths | Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
 | LFOs | element LFO (reference mode); part LFO waves, speed, tempo sync and tempo speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; destinations level, pitch, cutoff and pan | part LFO random speed; other part LFO destinations |
@@ -71,7 +71,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | part LFO slot 1 depth ratio (`plfo_ratio1`) | 130 | 135 | yes | open |
 | controller box destination 58 (`boxN_dst=58`) | 129 | 140 | yes | open |
 | part LFO slot 2 depth ratio (`plfo_ratio2`) | 127 | 138 | yes | open |
-| filter type 21 (`fil_type=21`) | 122 | 134 | yes | open |
+| filter type 21 (`fil_type=21`) | 122 | 134 | yes | done: no section, flat at a filter's level, measured (acceptance t); core test `filter_type_21`; with a 2-band or parametric element EQ still reported |
 | controller box source 18 (`boxN_src=18`) | 117 | 155 | yes | open |
 | part LFO slot 2 destination (`plfo_dst2`) | 115 | 123 | yes | open |
 | controller box destination 53 (`boxN_dst=53`) | 111 | 133 | yes | open |
