@@ -387,7 +387,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
                 else if (n.is("tune") && fixed2(v, f) && f >= -1200000 && f <= 1200000) g.tune = int32_t(f);
                 else if (n.is("level") && fixed2(v, f) && f >= -14400 && f <= 4800) g.level = int32_t(f);
                 else if (n.is("pan") && fixed2(v, f) && f >= -10000 && f <= 10000) g.pan = int16_t(f);
-                else if (n.is("element") && integer(v, a) && a >= 0 && a < long(kMaxElements)) { g.element = uint16_t(a); haveElement = true; }
+                else if (n.is("element") && integer(v, a) && a >= 0 && a < long(kMaxKitKeys)) { g.element = uint16_t(a); haveElement = true; }
                 else if (n.is("sample") && integer(v, a) && a >= 0 && a < long(kMaxSamples)) { g.sample = uint16_t(a); haveSample = true; }
                 else if (n.is("loop") && range(v, a, b) && a >= 0 && a < b) { g.loop = 1; g.loopStart = uint32_t(a); g.loopEnd = uint32_t(b); }
                 else return bad("bad region token", tok[k]);
