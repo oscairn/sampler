@@ -531,8 +531,8 @@ TEST(key_assign_single_fades_the_earlier_note) {
     CHECK(steady > 0 && cut < 2.5f * steady);
 }
 
-// Random pan depth (D27): each note a whole number of raw pan steps, uniform within +-(depth - 1) / 4, added to the
-// element's pan and the key bank's before the balance law, so the same note sounds at a different pan every time.
+// Random pan depth (D27): each note a whole number of raw pan steps from the reference's distribution for the depth,
+// added to the element's pan and the key bank's before the balance law, so the same note sounds at a different pan.
 TEST(random_pan_depth_spreads_the_notes) {
     // the balance law's level ratio for a raw pan (the documented law, copied so a note's pan can be read back)
     auto panRatio = [](int pan) {

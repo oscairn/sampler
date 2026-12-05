@@ -342,6 +342,7 @@ private:
     double beat_ = 0;  // the host's beat clock (beats since the core was prepared), advanced by render and advance
     double tempo_ = 120.0;  // the host's tempo (setTempo), in beats a minute; 120 when the host gives none
     uint32_t rand_ = 0x9e3779b9u;            // random pitch draws              // slots with layers held back by a key-on delay
+    uint8_t panRand_ = 0;                    // random pan draws (the reference's 8-bit generator)
     float gain_[kMaxSounds], panL_[kMaxSounds], panR_[kMaxSounds];
     uint8_t bus_[kMaxSounds] = {};           // route(): each sound's bus
     bool elements_[kMaxSounds];              // and whether its elements may split off

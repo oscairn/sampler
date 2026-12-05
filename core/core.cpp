@@ -1076,10 +1076,13 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.level = level * laws::levelGain(e[AmpLevel]);
     // pan: the key bank's pan (the region's, -100..100 as raw 1..127) and the element's added in raw
     // steps, then the element's balance law, mono and stereo alike (measured: docs/acceptance.md (c));
-    // random pan depth (D27, measured): each note a whole number of raw steps, triangular within +-(depth + 1) / 2, drawn
-    // only when the depth is not 0 (a sound without it draws nothing, as before)
+    // random pan depth (D27, the reference's law, docs/acceptance.md (u)): whole raw steps from the depth's distribution,
+    // the draw the reference's 8-bit generator, stepped twice for every element voice (its depth 0 or not), the first
+    // step the draw; the generator's few states are why the reference leans left at high depths
     const int bankPan = int(std::lround(float(r.pan) / 10000.0f * 63.0f));
-    const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0;
+    const uint8_t panByte = panRand_ = laws::panDrawStep(panRand_);
+    panRand_ = laws::panDrawStep(panRand_);
+    const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], panByte) : 0;
     // alternate pan depth (measured, docs/acceptance.md (v)): the note's side, in raw steps in the same sum, one clamp
     const int alt = e[PanAlternate] ? laws::alternatePanSteps(e[PanAlternate], altSide) : 0;
     v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw + alt)));
@@ -1552,6 +1555,7 @@ void Core::reset() {
     noteSerial_ = 0;
     pendingSlots_ = 0;
     rand_ = 0x9e3779b9u;  // the random pitches start over
+    panRand_ = 0;  // and the random pans (the reference's generator starts at 0)
     for (auto& b : bend_) b = 0;
     for (auto& w : wheel_) w = 0;
     for (auto& d : pedal_) d = 0;
