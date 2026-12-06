@@ -2287,7 +2287,8 @@ static void soundParametersDoc() {
         const long hi = std::strtol(range.c_str() + dd + 2, &e2, 10);
         if (e1 != range.c_str() + dd || e2 == range.c_str() + dd + 2 || *e2 != 0) continue;
         char* e3 = nullptr;
-        const long def = std::strtol(trim(cells[4]).c_str(), &e3, 10);
+        const std::string defText = trim(cells[4]);  // e3 points into it: not a temporary
+        const long def = std::strtol(defText.c_str(), &e3, 10);
         if (*e3 != 0) continue;
         table->push_back(Row{index, id, lo, hi, def});
     }
