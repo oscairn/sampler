@@ -76,6 +76,7 @@ inline constexpr ParamInfo kParams[kParamCount] = {
     ELEMENT_LEVEL(17), ELEMENT_LEVEL(18), ELEMENT_LEVEL(19), ELEMENT_LEVEL(20), ELEMENT_LEVEL(21), ELEMENT_LEVEL(22), ELEMENT_LEVEL(23), ELEMENT_LEVEL(24),
     ELEMENT_LEVEL(25), ELEMENT_LEVEL(26), ELEMENT_LEVEL(27), ELEMENT_LEVEL(28), ELEMENT_LEVEL(29), ELEMENT_LEVEL(30), ELEMENT_LEVEL(31), ELEMENT_LEVEL(32),
     {"FEG Attack", "feg_attack", -128, 128, 0, false}, {"FEG Decay 1", "feg_decay1", -128, 128, 0, false},
+    // the envelope times (issue #61): raw index steps, the span 128 of core/measured.cpp's cases 76, 77, 83 and 84
     {"AEG Decay 1", "aeg_decay1", -128, 128, 0, false}, {"AEG Decay 2", "aeg_decay2", -128, 128, 0, false},
     {"FEG Decay 2", "feg_decay2", -128, 128, 0, false}, {"FEG Release", "feg_release", -128, 128, 0, false}};
 #undef ELEMENT_LEVEL
