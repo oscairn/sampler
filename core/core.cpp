@@ -1141,9 +1141,14 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     a.last = clock_ - 1;
     ampEnter(a, AmpEnv::Attack, sr_);
     // the pitch envelope (37.5 cents a step) and the filter envelope (75)
-    auto cenv = [&](CentsEnv& c, int base, int depthValue, int velDepth, int curve, int segs, int vt, int kt, int ktc, float perStep, float& scale) {
+    // base: the element's hold time; atkBox/dcyBox: the note-on steps of the boxes on the filter envelope's attack and
+    // decay 1 times (destinations 81 and 82; 0 for the pitch envelope, which has none)
+    auto cenv = [&](CentsEnv& c, int base, int depthValue, int velDepth, int curve, int segs, int vt, int kt, int ktc, float perStep, float& scale, int atkBox, int dcyBox) {
         scale = laws::filterDepthVelocityFactor(e[velDepth], e[curve], vel);
         int32_t t[5] = {e[base], e[base + 1], e[base + 2], e[base + 3], e[base + 4]};
+        // the boxes' steps, each toward zero and the sum within +-span (noteOnSteps), added to the element's time and
+        // clamped before the time scaling, as the reference clamps the element byte plus its box sum
+        t[1] = clampIndex(t[1] + atkBox); t[2] = clampIndex(t[2] + dcyBox);
         if (e[vt] != 0 || e[kt] != 0) {
             laws::TimeScaling s2{e[segs], e[vt], e[kt], e[ktc], 127};  // shortcut (the fork's): the release gets the whole key shift
             const laws::TimeShifts h = laws::timeShifts(s2, key, vel);
@@ -1159,8 +1164,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     float fs = 1, ps = 1;
     v.feg.filter = true;
     const int fegDepth = std::max(-64, std::min(63, e[FilEgDepth] + noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDepth)));
-    cenv(v.feg, FilEgHold, fegDepth, FilEgVelDepth, FilEgVelDepthCurve, FilEgVelTimeSegments, FilEgVelTime, FilEgKeyTime, FilEgKeyTimeCenter, 75.0f, fs);
-    cenv(v.peg, PitchEgHold, e[PitchEgDepth], PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps);
+    cenv(v.feg, FilEgHold, fegDepth, FilEgVelDepth, FilEgVelDepthCurve, FilEgVelTimeSegments, FilEgVelTime, FilEgKeyTime, FilEgKeyTimeCenter, 75.0f, fs,
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxFegAttack), noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay1));
+    cenv(v.peg, PitchEgHold, e[PitchEgDepth], PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps, 0, 0);
     v.pegScale = ps;
     // the filter: cutoff with key follow and velocity
     const float keyCents = float(e[FilKeyFollow] - 64) * 3.125f * float(key - 60) + laws::cutoffVelocityCents(e[FilCutoff], e[FilVelSens], vel);

@@ -111,7 +111,10 @@ float boxCurveAt(int curve, float c) noexcept;
 // step; the others are read when the note starts (the filter envelope's depth: measured so).
 // The element LFO's pitch and amplitude depth (destinations 64 and 65) take the box output itself (span 8192), summed with the
 // mod wheel's element LFO ratios, into elfoPitchDepthCents / elfoAmpDepthDb.
-enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, kBoxDests };
+// The filter envelope's attack and decay 1 times (destinations 81 and 82) take raw index steps (span 128), read at
+// note-on: the reference's `_dtg_PvCtrlrElFegAtkTime` (0x706238) and `_dtg_PvCtrlrElFegDcy1Time` (0x7062b4) sum the
+// box set's slots and clamp to -128..127, `_dtg_SetFeg` (0x707ed4) adds them to the element's time byte.
+enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, kBoxDests };
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built

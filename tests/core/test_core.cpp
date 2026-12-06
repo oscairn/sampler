@@ -1274,6 +1274,35 @@ static void controllerBoxes() {
         for (auto* x : {a.get(), b.get()}) x->core->noteOff(0);
         CHECK(a->run(22050) == b->run(22050));
     }
+    {   // the filter envelope's attack (destination 81) and decay 1 (82) boxes, span 128, read at note-on: the takes
+        // (data/measurements/box-dest-81-82-2026-12-05) at base 32 read ratio +16 at wheel 64 as +16 steps, +32 at wheel 64
+        // and +16 at wheel 127 as +32, the wheel at 0 as nothing; a static index is the same sound
+        const char* env = "fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=0 fileg_decay2_level=0 ";
+        struct { int dst; int ratio; float wheel; int steps; } cases[] = {
+            {81, 16, 64 / 127.f, 16}, {81, 32, 64 / 127.f, 32}, {81, 16, 1.0f, 32}, {81, 16, 0.0f, 0},
+            {82, 16, 64 / 127.f, 16}, {82, 32, 64 / 127.f, 32}, {82, 16, 1.0f, 32}, {82, 16, 0.0f, 0}};
+        for (auto& c : cases) {
+            auto a = rig("box1_dst=" + std::to_string(c.dst) + " box1_ratio=" + std::to_string(c.ratio),
+                         std::string(env) + "fileg_attack=" + (c.dst == 81 ? "32" : "0") + " fileg_decay1=" + (c.dst == 82 ? "32" : "0"));
+            auto b = rig("", std::string(env) + "fileg_attack=" + (c.dst == 81 ? std::to_string(32 + c.steps) : "0") +
+                                 " fileg_decay1=" + (c.dst == 82 ? std::to_string(32 + c.steps) : "0"));
+            a->core->setModWheel(0, c.wheel);
+            for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+            CHECK(a->run(44100) == b->run(44100));
+        }
+        // two boxes on 81 sum (16 + 16 at wheel 64 from base 32: index 64; the takes' esp4/b81x2_a32_w064), and past 127
+        // the time plays as 127 (32 + 32 at wheel 127 from base 120; code only: _dtg_SetFeg clamps the byte plus the box
+        // sum; the time scaling clamps too, so this case holds without the clamp in cenv)
+        const std::string two = "box1_dst=81 box1_ratio=16 box2_src=1 box2_dst=81 box2_ratio=16";
+        struct { int base; float wheel; int steady; } sums[] = {{32, 64 / 127.f, 64}, {120, 1.0f, 127}};
+        for (auto& c : sums) {
+            auto a = rig(two, std::string(env) + "fileg_attack=" + std::to_string(c.base) + " fileg_decay1=0");
+            auto b = rig("", std::string(env) + "fileg_attack=" + std::to_string(c.steady) + " fileg_decay1=0");
+            a->core->setModWheel(0, c.wheel);
+            for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+            CHECK(a->run(44100) == b->run(44100));
+        }
+    }
 }
 
 // The box curves (core/curves.inc, measured at the wheel's 128 values): through the controllers' map each lands on its values
