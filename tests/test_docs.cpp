@@ -1,0 +1,331 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// docs/parameters.md and the code agree (oscairn/sampler#60).
+//
+// Checked against the code: every parameter the plugin reports through the CLAP ABI (id, name,
+// min, max, default, stepped, read-only, modulatable) against docs/parameters.md's table, and
+// every patch-text key against src/engine.h's kParams; every OSCAIRN_SAMPLER_* string literal
+// read from src/*.cpp and src/*.h against the "## Hidden settings" table (both directions).
+// Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
+// value"), and the hidden settings' values, default and what-it-does columns (free text).
+#include <dirent.h>
+#include <algorithm>
+#include <cmath>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <regex>
+#include <set>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "check.h"
+#include "host.h"
+
+namespace {
+
+std::string readAll(const std::string& path) {
+    std::ifstream f(path, std::ios::binary);
+    if (!f) return {};
+    std::ostringstream o;
+    o << f.rdbuf();
+    return o.str();
+}
+
+std::string trim(std::string s) {
+    size_t a = s.find_first_not_of(" \t\r\n");
+    size_t b = s.find_last_not_of(" \t\r\n");
+    return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+}
+
+std::vector<std::string> split(const std::string& s, const std::string& sep) {
+    std::vector<std::string> out;
+    size_t p = 0;
+    while (true) {
+        size_t q = s.find(sep, p);
+        out.push_back(s.substr(p, q == std::string::npos ? std::string::npos : q - p));
+        if (q == std::string::npos) return out;
+        p = q + sep.size();
+    }
+}
+
+// A number as the doc writes it: decimal, or a power with an optional subtraction ("2^32-1").
+bool number(const std::string& in, double& out) {
+    std::string t = trim(in);
+    if (t.empty()) return false;
+    size_t p = t.find('^');
+    if (p != std::string::npos) {
+        char* e1 = nullptr;
+        const double b = std::strtod(t.c_str(), &e1);
+        if (e1 != t.c_str() + p) return false;
+        char* e2 = nullptr;
+        const long ex = std::strtol(t.c_str() + p + 1, &e2, 10);
+        if (e2 == t.c_str() + p + 1) return false;
+        double v = std::pow(b, double(ex));
+        if (*e2 == '-') {
+            char* e3 = nullptr;
+            const double sub = std::strtod(e2 + 1, &e3);
+            if (!e3 || *e3 != 0) return false;
+            v -= sub;
+        } else if (*e2 != 0) return false;
+        out = v;
+        return true;
+    }
+    char* e = nullptr;
+    out = std::strtod(t.c_str(), &e);
+    return e != t.c_str() && *e == 0;
+}
+
+// One id, or a range "a-b".
+bool oneId(const std::string& s, std::vector<uint32_t>& ids) {
+    const size_t dash = s.find('-');
+    if (dash == std::string::npos) {
+        char* e = nullptr;
+        const long v = std::strtol(s.c_str(), &e, 10);
+        if (e == s.c_str() || *e != 0 || v < 0) return false;
+        ids.push_back(uint32_t(v));
+        return true;
+    }
+    char* e1 = nullptr;
+    const long a = std::strtol(s.c_str(), &e1, 10);
+    if (e1 != s.c_str() + dash) return false;
+    char* e2 = nullptr;
+    const long b = std::strtol(s.c_str() + dash + 1, &e2, 10);
+    if (e2 == s.c_str() + dash + 1 || *e2 != 0 || a < 0 || b < a) return false;
+    for (long v = a; v <= b; ++v) ids.push_back(uint32_t(v));
+    return true;
+}
+
+bool parseIds(const std::string& s, std::vector<uint32_t>& ids) {
+    if (s.find(',') != std::string::npos) {
+        for (const auto& part : split(s, std::string(","))) if (!oneId(trim(part), ids)) return false;
+        return !ids.empty();
+    }
+    return oneId(trim(s), ids);
+}
+
+struct Row {
+    std::vector<uint32_t> ids;
+    std::vector<std::string> cells;  // id | name | patch-text key | range | default | what it does
+};
+
+// The table rows of path whose first cell is an id, a comma list of ids or an id range.
+std::vector<Row> rows(const std::string& path) {
+    std::vector<Row> out;
+    std::ifstream f(path);
+    if (!f) return out;
+    std::string line;
+    while (std::getline(f, line)) {
+        if (line.empty() || line[0] != '|') continue;
+        std::vector<std::string> cells;
+        for (const auto& c : split(line, std::string("|"))) {
+            std::string cell = trim(c);
+            cell.erase(std::remove(cell.begin(), cell.end(), '`'), cell.end());
+            cells.push_back(cell);
+        }
+        // cells[0] is empty (the line starts with '|'); the id is cells[1].
+        if (cells.size() < 6) continue;
+        Row r;
+        if (!parseIds(cells[1], r.ids)) continue;
+        r.cells = {cells[1], cells[2], cells[3], cells[4], cells[5]};
+        out.push_back(r);
+    }
+    return out;
+}
+
+// The name the doc's row gives id: a list cell names each id, a range cell's "1-8" is the id's
+// position in the range.
+std::string rowName(const Row& r, uint32_t id) {
+    if (r.ids.size() == 1) return r.cells[1];
+    if (r.cells[1].find(',') != std::string::npos) {
+        const auto names = split(r.cells[1], std::string(","));
+        for (size_t k = 0; k < r.ids.size() && k < names.size(); ++k) if (r.ids[k] == id) return trim(names[k]);
+        return {};
+    }
+    const std::regex re(R"(([0-9]+)-([0-9]+))");
+    return std::regex_replace(r.cells[1], re, std::to_string(id - r.ids.front() + 1));
+}
+
+// The patch-text key the doc's row gives id, with the same substitution.
+std::string rowKey(const Row& r, uint32_t id) {
+    if (r.ids.size() == 1) return r.cells[2];
+    if (r.cells[2].find(',') != std::string::npos) {
+        const auto keys = split(r.cells[2], std::string(","));
+        for (size_t k = 0; k < r.ids.size() && k < keys.size(); ++k) if (r.ids[k] == id) return trim(keys[k]);
+        return {};
+    }
+    const size_t p = r.cells[2].find("..");
+    if (p == std::string::npos) return {};
+    const std::string left = r.cells[2].substr(0, p);
+    const size_t a = left.find_first_of("0123456789");
+    if (a == std::string::npos) return {};
+    const size_t b = left.find_last_of("0123456789");
+    return left.substr(0, a) + std::to_string(id - r.ids.front() + 1) + left.substr(b + 1);
+}
+
+struct Range {
+    double min = 0, max = 0;
+    bool stepped = false, readOnly = false;
+};
+
+bool parseRange(const std::string& cell, Range& r) {
+    std::string t = cell;
+    r.stepped = t.find(", stepped") != std::string::npos;
+    r.readOnly = t.find("read-only") != std::string::npos;
+    for (const char* m : {", stepped", ", read-only", "read-only"}) {
+        const size_t p = t.find(m);
+        if (p != std::string::npos) t.erase(p, std::strlen(m));
+    }
+    t = trim(t);
+    std::string a, b;
+    const size_t p = t.find("..");
+    if (p != std::string::npos) {
+        a = t.substr(0, p);
+        b = t.substr(p + 2);
+    } else {
+        const size_t q = t.find(" or ");
+        if (q == std::string::npos) return false;
+        a = t.substr(0, q);
+        b = t.substr(q + 4);
+    }
+    return number(a, r.min) && number(b, r.max);
+}
+
+// The keys of src/engine.h's kParams, in index order: a literal entry's key, or the key the
+// ELEMENT_LEVEL(n) macro gives (the macro's replacement list is not parsed, so its key is the one
+// the macro defines).
+std::vector<std::string> paramKeys(const std::string& source) {
+    std::vector<std::string> keys;
+    const size_t begin = source.find("kParams[kParamCount] = {");
+    if (begin == std::string::npos) return keys;
+    const size_t end = source.find("\n};", begin);
+    if (end == std::string::npos) return keys;
+    const std::string body = source.substr(begin, end - begin);
+    const std::regex re(R"re(\{"([^"]*)", "([^"]*)",|ELEMENT_LEVEL\(([0-9]+)\))re");
+    for (std::sregex_iterator it(body.begin(), body.end(), re), last; it != last; ++it) {
+        const auto& m = *it;
+        keys.push_back(m[1].matched ? m[2].str() : std::string("element") + m[3].str() + "_level");
+    }
+    return keys;
+}
+
+// Every OSCAIRN_SAMPLER_* string literal in src/*.cpp and src/*.h.
+std::set<std::string> envNames(const std::string& dir) {
+    std::set<std::string> out;
+    DIR* d = opendir(dir.c_str());
+    if (!d) return out;
+    const std::regex re(R"("OSCAIRN_SAMPLER_[A-Z0-9_]+")");
+    while (dirent* e = readdir(d)) {
+        const std::string name = e->d_name;
+        if (name.size() < 4 || (name.compare(name.size() - 4, 4, ".cpp") && name.compare(name.size() - 2, 2, ".h"))) continue;
+        const std::string text = readAll(dir + "/" + name);
+        for (std::sregex_iterator it(text.begin(), text.end(), re), last; it != last; ++it)
+            out.insert(it->str().substr(1, it->str().size() - 2));
+    }
+    closedir(d);
+    return out;
+}
+
+// The names in docs/parameters.md's "## Hidden settings" table.
+std::set<std::string> hiddenNames(const std::string& path) {
+    std::set<std::string> out;
+    std::ifstream f(path);
+    if (!f) return out;
+    std::string line;
+    bool in = false;
+    while (std::getline(f, line)) {
+        if (line.rfind("## ", 0) == 0) in = line.rfind("## Hidden settings", 0) == 0;
+        if (!in || line.empty() || line[0] != '|') continue;
+        if (line.find("---") != std::string::npos) continue;
+        const auto cells = split(line, std::string("|"));
+        if (cells.size() < 3) continue;
+        std::string name = trim(cells[1]);
+        name.erase(std::remove(name.begin(), name.end(), '`'), name.end());
+        if (!name.empty() && name != "name") out.insert(name);
+    }
+    return out;
+}
+
+}  // namespace
+
+TEST(parameters_md_matches_the_plugin_parameters) {
+    const std::string source = PCM_SOURCE_DIR "/docs/parameters.md";
+    const auto doc = rows(source);
+    CHECK(!doc.empty());
+    Inst a(false);
+    CHECK(a.params != nullptr);
+    if (!a.params) return;
+    const uint32_t count = a.params->count(a.p);
+    CHECK(count > 0);
+
+    std::vector<clap_param_info_t> info(count);
+    for (uint32_t i = 0; i < count; ++i) CHECK(a.params->get_info(a.p, i, &info[i]));
+
+    // Every id in exactly one row, and every row names an id the plugin has.
+    std::set<uint32_t> docIds;
+    for (const auto& r : doc) {
+        for (const uint32_t id : r.ids) {
+            CHECK(docIds.insert(id).second);
+            bool has = id == 26;
+            for (uint32_t i = 0; i < count; ++i) has = has || info[i].id == id;
+            CHECK(has);
+        }
+    }
+    for (uint32_t i = 0; i < count; ++i) CHECK(docIds.count(info[i].id) == 1);
+
+    // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none).
+    const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/src/engine.h"));
+    CHECK_EQ(long(keys.size()), long(count - 1));
+
+    // The modulatable ids, from the doc's sentence ("the box destinations (ids 14-24, 59-60) are
+    // also modulatable").
+    std::set<uint32_t> modulatable;
+    const std::string text = readAll(source);
+    const size_t mod = text.find("modulatable");
+    if (mod != std::string::npos) {
+        const size_t ids = text.rfind("ids ", mod);
+        if (ids != std::string::npos) {
+            const size_t stop = text.find(')', ids);
+            if (stop != std::string::npos) {
+                std::vector<uint32_t> v;
+                if (parseIds(text.substr(ids + 4, stop - ids - 4), v)) modulatable.insert(v.begin(), v.end());
+            }
+        }
+    }
+    CHECK(!modulatable.empty());
+
+    for (uint32_t i = 0; i < count; ++i) {
+        const clap_param_info_t& p = info[i];
+        const Row* row = nullptr;
+        for (const auto& r : doc) for (const uint32_t id : r.ids) if (id == p.id) row = &r;
+        CHECK(row != nullptr);
+        if (!row) continue;
+        CHECK(std::strcmp(p.name, rowName(*row, p.id).c_str()) == 0);
+        if (p.id == 26) {
+            CHECK(row->cells[2] == "(none)");
+        } else {
+            const uint32_t k = p.id > 26 ? p.id - 1 : p.id;
+            CHECK(k < keys.size());
+            if (k < keys.size()) CHECK(rowKey(*row, p.id) == keys[k]);
+        }
+        Range range;
+        CHECK(parseRange(row->cells[3], range));
+        if (parseRange(row->cells[3], range)) {
+            CHECK(p.min_value == range.min);
+            CHECK(p.max_value == range.max);
+            CHECK(bool(p.flags & CLAP_PARAM_IS_STEPPED) == range.stepped);
+            CHECK(bool(p.flags & CLAP_PARAM_IS_READONLY) == range.readOnly);
+        }
+        double def = 0;
+        if (number(row->cells[4], def)) CHECK(p.default_value == def);
+        CHECK(bool(p.flags & CLAP_PARAM_IS_MODULATABLE) == (modulatable.count(p.id) == 1));
+    }
+}
+
+TEST(hidden_settings_md_matches_the_environment) {
+    const std::set<std::string> env = envNames(PCM_SOURCE_DIR "/src");
+    const std::set<std::string> doc = hiddenNames(PCM_SOURCE_DIR "/docs/parameters.md");
+    CHECK(!env.empty());
+    for (const auto& n : env) CHECK(doc.count(n) == 1);
+    for (const auto& n : doc) CHECK(env.count(n) == 1);
+}
