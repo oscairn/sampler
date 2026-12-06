@@ -118,8 +118,9 @@ against Hermite's 7,466 (docs/cost.md) and 2 KB of table. Hermite stays the core
 
 ## Memory and threads
 
-The core is preallocated with the instance (4 pools of 128 element voices, the kernel table, the
-scratch windows, the stream pool: `sizeof(pcm::Core)`). A sound's audio in memory (heads and loop
+The core is preallocated with the instance (22 pools of 256 element voices, the kernel table, the scratch
+windows, the stream pool: `sizeof(pcm::Core)` 6,564,672 bytes on macOS arm64; the note slots, pool and stream
+sizes and what the stock set needs of them are in [plan.md](plan.md), "Fixed sizes"). A sound's audio in memory (heads and loop
 bodies, below) is loaded on the main thread and counted as asset bytes in `oscairn.memory`. The shell publishes a compiled sound per context through a triple buffer the audio
 thread installs from; installing a context's new sound ends the voices of its old one, and the main
 thread drops an entry's sound (and so its samples) only when it overwrites that entry, which is never
