@@ -15,11 +15,13 @@ sustained pedal run plus repeated 10-note chords; `pcbench dense`).
 | Size | Was | Now | The numbers | Memory an instance |
 |---|---|---|---|---|
 | Note slots (`kMaxVoices`) | 64 | 64 (kept) | the dense 42 notes (32 pedal + 10 chord) fit; 64 is the shell's and the device's cap | - |
-| Element voices a plan (`kPoolVoices`) | 128 | 256 | the stock set's one-plan need: median 42, p95 168, max 672; 128 dropped layers in every dense run (peak 128, up to 2,414 refused notes and layers), 256 covers the p95 (dense peak 256, at most 1,941) | pools 4,418,304 bytes (was 2,210,560); `sizeof(Core)` 6,564,672 |
+| Element voices a plan (`kPoolVoices`) | 128 | 128 (kept) | the stock set's one-plan need for 42 held notes: median 42, p95 168, max 672; in dense playing 14 of the 20 sounds fill a pool at 128 (up to 2,414 refused notes and layers), 13 still do at 256 (up to 1,941) and some at 672 (up to 873): no size ends the refusals, so the size stays and what a full pool does is the open question (it refuses the new layer, the newest sound: issue #58) | pools 2,210,560 bytes; `sizeof(Core)` 4,356,928 (256: 4,418,304 and 6,564,672) |
 | Streams (`kStreams`) | 128 | 128 (kept) | dense peak 128 (the pool is taken), the I/O thread recycles rings | 2,107,392 bytes |
 
 The refused notes and layers are counted (`Core::skippedNotes`, read by `pcbench dense`): a note with no slot, a
 layer whose plan's pool is full, a region past a note's 16-layer limit. The sizes are printed by `pcbench sizes`.
+`pcbench dense` gives a note no slot when all 64 still sound (the shell would take one) and runs no I/O thread, so its
+counts are upper bounds.
 The cost gates (`tools/cost/`) count instructions a block, which the pool's size does not change (the same loops
 and field strides); they are run in the aarch64 container, not on the development machine.
 

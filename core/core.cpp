@@ -1037,7 +1037,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const Region& r = s.region[ri];
     const SampleView& sv = s.sample[ri];
     Pool& p = poolOf(s.plan[ri]);
-    if (p.n >= kPoolVoices) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); return; }  // a full pool skips the layer
+    if (p.n >= kPoolVoices) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); return; }  // shortcut: a full pool skips the new layer, counted; what it should do instead is issue #58
     Stream* stream = nullptr;
     if (sv.stream && !(stream = takeStream())) { streamSheds_.fetch_add(1, std::memory_order_relaxed); return; }  // every stream taken
     const int16_t* e = s.element[r.element].v;

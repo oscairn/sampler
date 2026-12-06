@@ -214,7 +214,7 @@ bool keySounds(const Compiled&, int key, int velocity);
 constexpr uint32_t kMaxVoices = 64;   // the caller's voice slots (notes); a note plays every region it hits
 constexpr uint32_t kMaxSounds = 8;    // sound slots
 constexpr uint32_t kMaxLayers = 16;   // regions a note may start
-constexpr uint32_t kPoolVoices = 256; // element voices of one plan (issue #25: the stock set's p95 needs 168, 128 dropped layers)
+constexpr uint32_t kPoolVoices = 128; // element voices of one plan (issue #25: kept; docs/plan.md "Fixed sizes")
 constexpr int kSub = 16;              // frames between control steps, from each block's start
 constexpr uint32_t kOutputs = 11;     // render's output buses: 0-8 the caller's ports, 9 and 10 two more (see route)
 
