@@ -492,11 +492,17 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `core/curves.inc`), straight between
   them; they agree with those 17-point tables at their points within 5 of 1024 (11 for the analog engine's, whose points
   sat at its earlier source map's values). The curves' shapes do not depend on the engine: the same table serves the three.
+- Channel pressure (box source 2) enters a box through the same map as the wheel and moves it while the note holds
+  (2026-12-05, `data/measurements/box-source-2-2026-12-05`: a Sine at key 69, one box to the fine tune at ratio +63, the
+  source stepped 0, 8, ..., 120, 127 every 0.3 s; the pressure take equals the wheel take at every value, largest
+  difference 0.5 cent; ratio -64 and the bipolar box follow the law within 3.0 cents, the sine's own +1.5 cent offset
+  inside every error).
 - Not measured or not built: the boxes on the envelope times and depths (the filter envelope's depth did not move while
-  a note held: read at note-on, not verified), the element LFO, pan, the part LFO; channel pressure's map. The knobs,
+  a note held: read at note-on, not verified), the element LFO, pan, the part LFO. The knobs,
   ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
-  the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings) and the
+  the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings), core test
+  `box_source_2_pressure` (the fine tune at the takes' pressure values, and the sound not reported) and the
   ABI test `box_sources_drive_their_boxes`. Found on the way: a box made the reference's thru-filter sine probes of one
   recording batch play 6-40 dB quieter; the same jobs recorded again played at the normal level (a recorder-state
   artefact; only levels within one take are used).

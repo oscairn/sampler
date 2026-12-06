@@ -519,14 +519,13 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         }
     if (most > kMaxLayers) add(0, -1, "a note starts more regions than a note may (the rest do not sound)");
     // controller boxes: the destinations, sources and curves measured (laws::boxDest, boxCurve, controlSource); the foot
-    // switch, sequenced and envelope-follower sources are not built, channel pressure's map is not measured
+    // switch, sequenced and envelope-follower sources are not built
     for (int k = 0; k < 16; ++k) {
         const int16_t* b = d.part + PartBox1Src + 8 * k;
         if (!b[1] || !b[2]) continue;
         const int base = PartBox1Src + 8 * k;
         if (laws::boxDest(b[1]) < 0) add(0, int16_t(base + 1), "a controller box destination this engine does not move yet", true);
         else if (!((b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17))) add(0, int16_t(base), "a controller box source not built (foot switch, sequenced, envelope followers)", true);
-        else if (b[0] == 2) add(0, int16_t(base), "channel pressure as a box source: its map is not measured", true);
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
         else if (b[1] == 65 && b[2] < 0) add(0, int16_t(base + 2), "a negative ratio on the element LFO's amplitude depth is not measured", true);
     }
