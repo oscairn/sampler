@@ -214,7 +214,7 @@ bool keySounds(const Compiled&, int key, int velocity);
 constexpr uint32_t kMaxVoices = 64;   // the caller's voice slots (notes); a note plays every region it hits
 constexpr uint32_t kMaxSounds = 8;    // sound slots
 constexpr uint32_t kMaxLayers = 16;   // regions a note may start
-constexpr uint32_t kPoolVoices = 128; // element voices of one plan
+constexpr uint32_t kPoolVoices = 256; // element voices of one plan (issue #25: the stock set's p95 needs 168, 128 dropped layers)
 constexpr int kSub = 16;              // frames between control steps, from each block's start
 constexpr uint32_t kOutputs = 11;     // render's output buses: 0-8 the caller's ports, 9 and 10 two more (see route)
 
@@ -300,6 +300,9 @@ public:
     // The clock moves on without rendering (frames the host skipped while the instrument slept): part LFOs keep their phase.
     void advance(int64_t frames) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); }
     uint32_t elementVoices() const;
+    // The most element voices one plan's pool holds now, and (when given) that pool's index (2 * kFilters
+    // pools: mono and stereo x the filters). Any thread.
+    uint32_t maxPoolVoices(uint32_t* pool = nullptr) const;
     VoiceState voice(uint32_t v) const;
     // The note's loudest layer now, 1 for its sample at full scale (envelope, velocity, element and region level, volume,
     // the sound's level; no pass over its samples), and its layers sounding

@@ -1931,6 +1931,13 @@ void Core::reap_() {
 
 uint32_t Core::voiceCount() const { uint32_t n = 0; for (const auto& s : slot_) n += s.on; return n; }
 uint32_t Core::elementVoices() const { uint32_t n = 0; for (const auto& p : pool_) n += p.n; return n; }
+uint32_t Core::maxPoolVoices(uint32_t* pool) const {
+    uint32_t best = 0, bi = 0;
+    for (uint32_t k = 0; k < 2 * kFilters; ++k)
+        if (pool_[k].n > best) { best = pool_[k].n; bi = k; }
+    if (pool) *pool = bi;
+    return best;
+}
 
 VoiceState Core::voice(uint32_t v) const {
     if (v >= kMaxVoices || !slot_[v].on) return {false, false, 0, 0};
