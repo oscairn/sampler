@@ -87,7 +87,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | controller box destination 63 (`boxN_dst=63`) | 170 | 200 | yes | open |
 | Scaling Pan Depth | 166 | 182 | yes | open |
 | filter type 8 (`fil_type=8`) | 140 | 146 | yes | open |
-| controller box destination 76 (`boxN_dst=76`) | 134 | 214 | yes | open |
+| controller box destination 76 (`boxN_dst=76`) | 134 | 214 | yes | done: the amplitude envelope's decay 1 time, raw index steps (span 128), read at note-on as the reference reads it (`_dtg_PvCtrlrElAegDcy1Time` 0x705fcc, `_dtg_SetAeg` 0x702640); code only, not measured on the reference (acceptance l); core test `controller_boxes` |
 | controller box destination 56 (`boxN_dst=56`) | 134 | 143 | yes | open |
 | part LFO slot 1 depth ratio (`plfo_ratio1`) | 130 | 135 | yes | open |
 | controller box destination 58 (`boxN_dst=58`) | 129 | 140 | yes | open |
@@ -104,8 +104,8 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | filter type 16 (`fil_type=16`) | 85 | 89 | yes | open |
 | controller box curve 2 (`boxN_curve=2`) | 75 | 106 | yes | partly done (0.9.10): 14 members measured; counted again, 74 parts (56 Performances) on members not probed; 0.9.11: 17 more members measured, not counted again |
 | controller box destination 61 (`boxN_dst=61`) | 71 | 90 | yes | open |
-| controller box destination 84 (`boxN_dst=84`) | 69 | 97 | yes | open |
-| controller box destination 77 (`boxN_dst=77`) | 65 | 90 | yes | open |
+| controller box destination 84 (`boxN_dst=84`) | 69 | 97 | yes | done: the filter envelope's release time, raw index steps (span 128), read at the note-off as the reference reads it (`_dtg_PvCtrlrElFegRlsTime` 0x7063ac, `_dtg_SetFegRelease` 0x708714); code only, not measured on the reference (acceptance l); core test `controller_boxes` |
+| controller box destination 77 (`boxN_dst=77`) | 65 | 90 | yes | done: the amplitude envelope's decay 2 time, raw index steps (span 128), read at note-on as the reference reads it (`_dtg_PvCtrlrElAegDcy2Time` 0x706048, `_dtg_SetAeg` 0x702640); code only, not measured on the reference (acceptance l); core test `controller_boxes` |
 | part LFO slot 3 depth ratio (`plfo_ratio3`) | 65 | 68 | yes | open |
 | controller box destination 69 (`boxN_dst=69`) | 61 | 70 | yes | open |
 | element trigger mode legato (`xa_control=1`) | 61 | 64 | yes | open |
@@ -126,7 +126,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | controller box destination 59 (`boxN_dst=59`) | 25 | 33 | yes | open |
 | controller box ratio (`boxN_ratio`) | 25 | 27 | yes | open |
 | filter type 15 (`fil_type=15`) | 23 | 23 | yes | open |
-| controller box destination 83 (`boxN_dst=83`) | 22 | 31 | yes | open |
+| controller box destination 83 (`boxN_dst=83`) | 22 | 31 | yes | done: the filter envelope's decay 2 time, raw index steps (span 128), read at note-on as the reference reads it (`_dtg_PvCtrlrElFegDcy2Time` 0x706330, `_dtg_SetFeg` 0x707ed4); code only, not measured on the reference (acceptance l); core test `controller_boxes` |
 | controller box destination 377 (`boxN_dst=377`) | 17 | 17 | yes | open |
 | controller box source 22 (`boxN_src=22`) | 17 | 17 | yes | open |
 | controller box curve 1 (`boxN_curve=1`) | 14 | 15 | yes | partly done (0.9.11): parameters 0, 2, 3, 4, 6, 7 measured; not counted again |
