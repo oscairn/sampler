@@ -90,9 +90,9 @@ public:
         apply(c, p);
     }
     void modParam(uint32_t c, Param p, double a) override {
-        if (c >= kContexts || p < kDest0 || p > kDestLast) return;
+        if (c >= kContexts || !isDest(p)) return;
         sync();
-        mod_[c][p - kDest0] = float(a);
+        mod_[c][destIndex(p)] = float(a);
         apply(c, p);
     }
     void setPitchBend(int16_t ch, double x) override { core_->setPitchBend(ch, float(x)); }
@@ -143,7 +143,7 @@ private:
         else if (p >= kKnob1 && p <= kKnob8) core_->setControl(c, 8 + int(p - kKnob1), value_[c][p]);
         else if (p == kRibbon) core_->setControl(c, 6, value_[c][p]);
         else if (p == kSwitch1 || p == kSwitch2) core_->setControl(c, 16 + int(p - kSwitch1), value_[c][p]);
-        else if (p >= kDest0 && p <= kDestLast) core_->setOffset(c, int(p - kDest0), value_[c][p] + mod_[c][p - kDest0]);
+        else if (isDest(p)) core_->setOffset(c, int(destIndex(p)), value_[c][p] + mod_[c][destIndex(p)]);
         else if (p >= kElement1 && p <= kElementLast) core_->setElementOffset(c, p - kElement1, value_[c][p]);
     }
     struct Staged {  // triple buffer: the writer owns `back`, the reader `front`, `middle` is exchanged
@@ -168,7 +168,7 @@ private:
     const pcm::Compiled* installed_[kContexts] = {};
     struct { std::atomic<double> voice{0}, rest{0}; } cost_[kContexts];
     float value_[kContexts][kParamCount] = {};
-    float mod_[kContexts][kDestLast - kDest0 + 1] = {};  // the host's modulation, kept with the context across sounds
+    float mod_[kContexts][kDestCount] = {};  // the host's modulation, kept with the context across sounds
     uint32_t maxBlock_ = 128;
     bool dropping_[kContexts] = {};  // under write_: drop() published no sound for the context
     std::mutex write_;  // main-thread writers only
