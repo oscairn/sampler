@@ -202,3 +202,6 @@ X(PartKeyAssign, "key_assign", 0, 1, 1)
 // defaults, full-time and rate 1. Appended: every part parameter index before them keeps its meaning
 X(PartPortamentoMode, "portamento_mode", 0, 1, 1)
 X(PartPortamentoTimeMode, "portamento_time_mode", 0, 3, 0)
+// sound format v1 drum kits (docs/sound-format.md, "Drum kits"): 1 the sound's elements are drum keys, one per key
+// (the reference's drum part, 73 keys C0..C6: research/YamahaMODXRevEng docs/engines.md:16, docs/pfm-format.md:62)
+X(PartDrumKit, "drum_kit", 0, 1, 0)
