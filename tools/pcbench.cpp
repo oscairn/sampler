@@ -31,6 +31,7 @@
 #include <ctime>
 #include <memory>
 #include <string>
+#include <sstream>
 #include <vector>
 #ifdef __linux__
 #include <sched.h>
@@ -254,6 +255,92 @@ static int render(int argc, char** argv) {
     return 0;
 }
 #endif
+#ifdef PCM_PACKS
+// Dense playing (issue #25): every sound of a list (one sound text a line) rendered with one event list
+// (the same lines render takes: on@t:key:vel, off@t:key, cc@t:64:value, cc@t:1:value), reporting the peak
+// element voices, the peak element voices of one plan (the largest pool), the peak streams and the refused
+// notes and layers (Core::skippedNotes). A note with no free slot is given to the core as voice kMaxVoices,
+// the core's own no-slot path, so it is counted there.
+static int dense(int argc, char** argv) {
+    if (argc < 5) return 2;
+    const Store store(argv[2]);
+    std::vector<Ev> evs;
+    long last = 0;
+    {
+        std::string text = slurp(argv[4]);
+        std::istringstream lines(text);
+        std::string line;
+        while (std::getline(lines, line)) {
+            double t; int k, v = 0;
+            if (sscanf(line.c_str(), "on@%lf:%d:%d", &t, &k, &v) == 3) evs.push_back({long(std::lround(t * 48000)), true, k, v});
+            else if (sscanf(line.c_str(), "off@%lf:%d", &t, &k) == 2) evs.push_back({long(std::lround(t * 48000)), false, k, 0});
+            else if (sscanf(line.c_str(), "cc@%lf:64:%d", &t, &v) == 2) evs.push_back({long(std::lround(t * 48000)), false, -1, v});
+            else if (sscanf(line.c_str(), "cc@%lf:1:%d", &t, &v) == 2) evs.push_back({long(std::lround(t * 48000)), false, -2, v});
+            else if (!line.empty()) { fprintf(stderr, "bad event %s\n", line.c_str()); return 2; }
+            last = std::max(last, long(std::lround(t * 48000)));
+        }
+    }
+    std::stable_sort(evs.begin(), evs.end(), [](const Ev& a, const Ev& b) { return a.frame < b.frame; });
+    const long blocks = (last + 24000) / B;  // the events and half a second of tail
+    std::vector<std::string> sounds;
+    {
+        std::string text = slurp(argv[3]);
+        std::istringstream lines(text);
+        std::string line;
+        while (std::getline(lines, line)) if (!line.empty()) sounds.push_back(line);
+    }
+    for (const std::string& path : sounds) {
+        Host h(48000, Interp::Sinc);
+        if (!loadSound(path.c_str(), argv[2], *h.data)) return 2;
+        std::string err;
+        // not whole: a region keeps only its head in memory and streams the rest, so the peak streams are seen
+        const auto samples = pcmshell::loadSamples(*h.data, [&](const char* ref, pcmshell::Record& r, std::string& e) { return store.sample(ref, r, e); }, false, err);
+        if (!samples) { fprintf(stderr, "%s\n", err.c_str()); return 2; }
+        if (!h.load(samples->views.data(), true)) return 2;
+        std::vector<int> keyOf(kMaxVoices, -1);
+        std::vector<bool> pedalHeld(kMaxVoices, false);
+        int pedal = 0;
+        size_t ei = 0;
+        std::vector<Ev> bev;
+        uint32_t peakVoices = 0, peakPool = 0, peakStreams = 0;
+        alignas(64) float LR[2 * B]; float* L = LR; float* R = LR + B;
+        for (long b = 0; b < blocks; ++b) {
+            blockEvents(evs, ei, b, bev);
+            for (const Ev& e : bev) {
+                if (e.key == -2) { h.core->setModWheel(0, float(e.vel) / 127.f); continue; }
+                if (e.key < 0) {
+                    pedal = e.vel;
+                    h.core->setSustain(0, float(e.vel) / 127.f);
+                    if (pedal < 64)
+                        for (uint32_t v = 0; v < kMaxVoices; ++v) if (pedalHeld[v]) { h.core->noteOff(v); pedalHeld[v] = false; keyOf[v] = -1; }
+                    continue;
+                }
+                if (e.on) {
+                    bool started = false;
+                    for (uint32_t v = 0; v < kMaxVoices; ++v)
+                        if (!h.core->voice(v).sounding) { h.core->noteOn(v, 0, 0, e.key, float(e.vel) / 127.f); keyOf[v] = e.key; started = true; break; }
+                    if (!started) h.core->noteOn(kMaxVoices, 0, 0, e.key, float(e.vel) / 127.f);  // no slot: counted by the core
+                    continue;
+                }
+                for (uint32_t v = 0; v < kMaxVoices; ++v)
+                    if (keyOf[v] == e.key && !pedalHeld[v] && h.core->voice(v).sounding && !h.core->voice(v).releasing) {
+                        if (pedal >= 64) { h.core->keyUp(v); pedalHeld[v] = true; } else { h.core->noteOff(v); keyOf[v] = -1; }
+                        break;
+                    }
+            }
+            h.block(L, R, nullptr, 0);
+            peakVoices = std::max(peakVoices, h.core->elementVoices());
+            peakPool = std::max(peakPool, h.core->maxPoolVoices());
+            uint32_t streams = 0;
+            for (uint32_t k = 0; k < kStreams; ++k) streams += h.core->streams()[k].state.load(std::memory_order_acquire) != Stream::Free;
+            peakStreams = std::max(peakStreams, streams);
+        }
+        printf("%s peak element voices %u, peak one plan %u, peak streams %u, skipped notes %u, stream sheds %u\n",
+               path.c_str(), peakVoices, peakPool, peakStreams, h.core->skippedNotes(), h.core->streamSheds());
+    }
+    return 0;
+}
+#endif
 
 static int rawq(int argc, char** argv) {
     if (argc < 6) return 2;
@@ -438,11 +525,22 @@ static int check() {
     printf("check ok\n");
     return 0;
 }
+// The fixed sizes and what they cost an instance (issue #25): the pools, the stream rings and the slots.
+static int sizes() {
+    printf("kMaxVoices %u, kPoolVoices %u, kStreams %u, kMaxLayers %u, pools %d\n",
+           kMaxVoices, kPoolVoices, kStreams, kMaxLayers, 2 * kFilters);
+    printf("sizeof Core %zu, Pool %zu, VoiceScalar %zu, Stream %zu\n",
+           sizeof(Core), sizeof(Pool), sizeof(VoiceScalar), sizeof(Stream));
+    printf("pools %zu bytes, streams %zu bytes\n", sizeof(Pool) * (2 * kFilters), sizeof(Stream) * kStreams);
+    return 0;
+}
 
 int main(int argc, char** argv) {
     const std::string m = argc > 1 ? argv[1] : "";
+    if (m == "sizes") return sizes();
 #ifdef PCM_PACKS
     if (m == "render") return render(argc, argv);
+    if (m == "dense") return dense(argc, argv);
 #endif
     if (m == "rawq") return rawq(argc, argv);
     if (m == "cg") return cg(argc, argv);

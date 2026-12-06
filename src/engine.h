@@ -167,6 +167,7 @@ public:
     virtual pcm::VoiceOutput output(uint32_t voice) const = 0;  // its gain at the output and its layers (pcm::Core::output)
     virtual SoundCost cost(uint32_t context) const = 0;              // any thread
     virtual uint64_t streamSheds() const = 0;                       // element voices shed for want of streamed audio; any thread
+    virtual uint64_t skippedNotes() const = 0;                      // notes and layers refused because a limit is full; any thread
     virtual void reset() = 0;                                       // every voice off now, controllers to rest
     // Measurement only (main thread, before processing): Hermite instead of the 20-tap kernel.
     virtual void setHermite(bool on) = 0;
