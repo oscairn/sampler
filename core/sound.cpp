@@ -92,19 +92,17 @@ const char* checkSound(const SoundData& d) {
     if (!d.elements) return "a sound needs an element";
     if (d.part[PartDrumKit]) {
         if (d.elements > kMaxKitKeys) return "a drum kit has more than 73 keys";
-        if (d.regions || d.waveforms) return "a drum kit has regions or waveforms";
-        bool key[kMaxKitKeys] = {};  // a kit's keys, one element a key
+        // the reference's drum keys are C0..C6 (research/YamahaMODXRevEng docs/params/drum-key.md: kk 00-48), notes
+        // 24-96 as key_lo counts them (C-2 = 0, docs/coverage.md "Note Limit Low")
+        bool key[128] = {};  // a kit's keys, one element a key
         for (uint32_t e = 0; e < d.elements; ++e) {
             const int16_t* v = d.element[e].v;
-            if (v[Waveform]) return "a drum kit element names a waveform";
             if (v[KeyLo] != v[KeyHi]) return "a drum kit element's key limits are not one key";
-            if (v[KeyLo] > 72) return "a drum kit key is above the reference's 73 keys (C0..C6)";
+            if (v[KeyLo] < 24 || v[KeyLo] > 96) return "a drum kit key is outside the reference's C0..C6 (24-96)";
             if (key[v[KeyLo]]) return "a drum kit has two elements on one key";
             key[v[KeyLo]] = true;
         }
-        return nullptr;
-    }
-    if (d.elements > kMaxElements) return "a sound has more than 32 elements";
+    } else if (d.elements > kMaxElements) return "a sound has more than 32 elements";
     bool plays = d.regions > 0;
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;

@@ -47,31 +47,30 @@ that key with the measured fade (a straight line in dB, 25 ms per 60 dB; docs/ac
 ## Drum kits
 
 A drum kit is a version 1 sound with the part parameter `drum_kit` = 1 (0, the default, is every other
-sound). Its elements are drum keys, one per key: an element's key is `key_lo` = `key_hi`, and the key is
-0 to 72, the reference's 73 keys C0..C6 (research/YamahaMODXRevEng `docs/engines.md`, `docs/pfm-format.md`:
-the drum part is `[73] key` blocks, C0..C6). A kit has at most 73 elements, and no regions and no
-waveforms: its elements are the sound, and a key that is off (the reference's Drum Key Switch) is not
-written, as the converter drops an element that is off. A sound that is not a kit keeps at most 32
-elements.
+sound). Its elements are drum keys, one per key: an element's key is `key_lo` = `key_hi`, a note from 24 to
+96, the reference's 73 keys C0..C6 (research/YamahaMODXRevEng `docs/params/drum-key.md`: key number 00-48,
+C0-C6; `docs/pfm-format.md`: the drum part is `[73] key` blocks). A kit has at most 73 elements; a key
+that is off (the reference's Drum Key Switch) is not written, as the converter drops an element that is
+off. A key plays what any element plays: its regions or its waveform, under the same limits and checks
+(at most 32 waveforms). A sound that is not a kit keeps at most 32 elements.
 
-A drum key plays at its own pitch: the element's region (playback is not built) has its root at the key
-and no transpose, so the key's sample plays at the key it is played on; the element's `coarse` and
-`fine` tune it from there, as the reference's drum key Coarse and Fine Tune.
+How a drum key pitches its sample (and how `coarse` and `fine` move it) belongs to playback, which is not
+built; this form stores no rule for it.
 
 The drum key parameters no element parameter expressed are appended at the end of `params.inc`, with
 defaults that leave every existing sound unchanged: `receive_note_off` (0 or 1; 0), `alternate_group`
 (0 to 127; 0) and `key_output` (0 to 95, the reference's Drum Key Output Select; 0). The other drum key
 parameters are element parameters already (`amp_level`, `amp_pan`, `pan_random`, `pan_alternate`,
-`element_connection`, `amp_velsens`, `ampeg_*`, `coarse`, `fine`, `pitch_velsens`, `fil_*`, `eq_*`) or
-the part's `key_assign`; the key's reverb and variation sends have no parameter (the format has no
+`element_connection`, `amp_velsens`, `ampeg_*`, `coarse`, `fine`, `pitch_velsens`, `fil_*`, `eq_*`). The
+reference's Key Assign Mode is per key; the form has only the part's `key_assign`, so a kit whose keys
+differ is not expressed yet. The key's reverb and variation sends have no parameter (the format has no
 sends).
 
 A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, an element's key
-limits are not one key or its key is above 72, two elements are on one key, an element names a waveform,
-the sound has a region or a waveform, or the sound is version 0 (a kit has no region, which version 0
-requires). A sound that is not a kit is refused with more than 32 elements. `compile()` refuses a kit
-(playback is not built), and `notCovered()` reports `drum_kit` and the three new parameters at any value
-other than their defaults.
+limits are not one key or its key is outside 24-96, two elements are on one key, the sound is version 0
+(version 0 has no `drum_kit`), or it fails a check every sound passes. A sound that is not a kit is
+refused with more than 32 elements. `compile()` refuses a kit (playback is not built), and
+`notCovered()` reports `drum_kit` and the three new parameters at any value other than their defaults.
 
 ## Text form
 
