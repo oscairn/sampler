@@ -114,7 +114,15 @@ float boxCurveAt(int curve, float c) noexcept;
 // The filter envelope's attack and decay 1 times (destinations 81 and 82) take raw index steps (span 128), read at
 // note-on: the reference's `_dtg_PvCtrlrElFegAtkTime` (0x706238) and `_dtg_PvCtrlrElFegDcy1Time` (0x7062b4) sum the
 // box set's slots and clamp to -128..127, `_dtg_SetFeg` (0x707ed4) adds them to the element's time byte.
-enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, kBoxDests };
+// The amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) take raw
+// index steps (span 128), read at note-on: `_dtg_PvCtrlrElAegDcy1Time` (0x705fcc) and `_dtg_PvCtrlrElAegDcy2Time`
+// (0x706048) are added to the element's bytes by `_dtg_SetAeg` (0x702640, at 0x7027cc and 0x7028e8), and
+// `_dtg_PvCtrlrElFegDcy2Time` (0x706330) by `_dtg_SetFeg` (at 0x708560), each sum clamped to 0..127; the key-on
+// set-up calls both (0x709700 and 0x709710). The filter envelope's release time (84) takes raw index steps (span 128),
+// read at the note-off: `_dtg_PvCtrlrElFegRlsTime` (0x7063ac) is added to the element's byte by `_dtg_SetFegRelease`
+// (0x708714, at 0x708818), the sum clamped to 0..127, called from `_dtg_KoffFeg` (0x7086d8) at the key-off
+// (`_dtg_KeyOffNormVce` 0x709358, at 0x7093a4).
+enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, kBoxDests };
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built
