@@ -1274,6 +1274,35 @@ static void controllerBoxes() {
         for (auto* x : {a.get(), b.get()}) x->core->noteOff(0);
         CHECK(a->run(22050) == b->run(22050));
     }
+    {   // the filter envelope's attack (destination 81) and decay 1 (82) boxes, span 128, read at note-on: the takes
+        // (data/measurements/box-dest-81-82-2026-12-05) at base 32 read ratio +16 at wheel 64 as +16 steps, +32 at wheel 64
+        // and +16 at wheel 127 as +32, the wheel at 0 as nothing; a static index is the same sound
+        const char* env = "fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=0 fileg_decay2_level=0 ";
+        struct { int dst; int ratio; float wheel; int steps; } cases[] = {
+            {81, 16, 64 / 127.f, 16}, {81, 32, 64 / 127.f, 32}, {81, 16, 1.0f, 32}, {81, 16, 0.0f, 0},
+            {82, 16, 64 / 127.f, 16}, {82, 32, 64 / 127.f, 32}, {82, 16, 1.0f, 32}, {82, 16, 0.0f, 0}};
+        for (auto& c : cases) {
+            auto a = rig("box1_dst=" + std::to_string(c.dst) + " box1_ratio=" + std::to_string(c.ratio),
+                         std::string(env) + "fileg_attack=" + (c.dst == 81 ? "32" : "0") + " fileg_decay1=" + (c.dst == 82 ? "32" : "0"));
+            auto b = rig("", std::string(env) + "fileg_attack=" + (c.dst == 81 ? std::to_string(32 + c.steps) : "0") +
+                                 " fileg_decay1=" + (c.dst == 82 ? std::to_string(32 + c.steps) : "0"));
+            a->core->setModWheel(0, c.wheel);
+            for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+            CHECK(a->run(44100) == b->run(44100));
+        }
+        // two boxes on 81 sum (16 + 16 at wheel 64 from base 32: index 64; the takes' esp4/b81x2_a32_w064), and past 127
+        // the time plays as 127 (32 + 32 at wheel 127 from base 120; code only: _dtg_SetFeg clamps the byte plus the box
+        // sum; the time scaling clamps too, so this case holds without the clamp in cenv)
+        const std::string two = "box1_dst=81 box1_ratio=16 box2_src=1 box2_dst=81 box2_ratio=16";
+        struct { int base; float wheel; int steady; } sums[] = {{32, 64 / 127.f, 64}, {120, 1.0f, 127}};
+        for (auto& c : sums) {
+            auto a = rig(two, std::string(env) + "fileg_attack=" + std::to_string(c.base) + " fileg_decay1=0");
+            auto b = rig("", std::string(env) + "fileg_attack=" + std::to_string(c.steady) + " fileg_decay1=0");
+            a->core->setModWheel(0, c.wheel);
+            for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+            CHECK(a->run(44100) == b->run(44100));
+        }
+    }
 }
 
 // Box source 2 (channel pressure; measured 2026-12-05, data/measurements/box-source-2-2026-12-05): pressure enters a
@@ -2076,6 +2105,93 @@ static void streaming() {
     CHECK(worst < 0.05f);
 }
 
+// Drum kits (sound format v1, docs/sound-format.md "Drum kits"): a kit is a version 1 sound with the part parameter
+// drum_kit=1, its elements one per key (key_lo = key_hi = the key, 24-96, at most 73), each playing its regions or
+// waveform as any element; the per-key parameters no element parameter expressed (receive_note_off, alternate_group, key_output); playback is not
+// built, so compile() refuses it. The test finds the parameters by their text ids and uses the reference's 73 keys, so
+// it also runs against an engine without the form (and fails there).
+static void drumKit() {
+    std::unique_ptr<SoundData> a(new SoundData), b(new SoundData), x(new SoundData);
+    char err[256] = {};
+    const int kit = findPartParam("drum_kit", 8), rno = findParam("receive_note_off", 16), ag = findParam("alternate_group", 15), ko = findParam("key_output", 10);
+    CHECK(kit >= 0 && rno >= 0 && ag >= 0 && ko >= 0);
+    if (kit < 0 || rno < 0 || ag < 0 || ko < 0) return;
+    // 73 keys (C0..C6, 24-96), one element a key, each with its own level; the first carries the new parameters and
+    // plays a region, the others a shared waveform
+    const std::string wave = "waveform " + std::string(64, 'a') + "\n";
+    std::string text = "oscairn-sampler-sound/1\npart drum_kit=1\nsample sample:" + std::string(64, 'b') + "\n" + wave;
+    for (int k = 24; k <= 96; ++k) {
+        text += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + " amp_level=" + std::to_string(127 - k);
+        text += k == 24 ? " receive_note_off=1 alternate_group=127 key_output=95" : " waveform=1";
+        text += "\n";
+    }
+    text += "region key=24-24 vel=1-127 root=24 element=0 sample=0\n";
+    CHECK(readText(text.c_str(), *a, err, sizeof err));
+    if (!readText(text.c_str(), *a, err, sizeof err)) { std::printf("  kit text: %s\n", err); return; }
+    CHECK(a->elements == 73 && a->part[kit] == 1 && a->element[0].v[rno] == 1 && a->element[0].v[ag] == 127 && a->element[0].v[ko] == 95);
+    CHECK(a->element[72].v[KeyLo] == 96 && a->element[72].v[KeyHi] == 96 && a->element[72].v[AmpLevel] == 31 && a->regions == 1);
+    // blob and text round trips
+    std::vector<uint8_t> blob(writeBlob(*a, nullptr, 0));
+    writeBlob(*a, blob.data(), blob.size());
+    CHECK(blob[4] == 1 && readBlob(blob.data(), blob.size(), *b, err, sizeof err) && *a == *b);
+    std::vector<char> t(writeText(*a, nullptr, 0) + 1);
+    writeText(*a, t.data(), t.size());
+    CHECK(readText(t.data(), *b, err, sizeof err) && *a == *b);
+    // every single-byte corruption and every truncation of the kit blob is refused
+    int accepted = 0;
+    for (size_t i = 0; i < blob.size(); ++i) { std::vector<uint8_t> y = blob; y[i] ^= 0x41; accepted += readBlob(y.data(), y.size(), *x, err, sizeof err); }
+    for (size_t n = 0; n < blob.size(); ++n) accepted += readBlob(blob.data(), n, *x, err, sizeof err);
+    CHECK(accepted == 0);
+    // a sound that is not a kit is unchanged: 32 elements, drum_kit 0, read back equal
+    std::string plain = "oscairn-sampler-sound/1\nwaveform " + std::string(64, 'a') + "\n";
+    for (int k = 0; k < 32; ++k) plain += "element waveform=1\n";
+    CHECK(readText(plain.c_str(), *b, err, sizeof err) && b->elements == 32 && b->part[kit] == 0);
+    std::vector<uint8_t> pb(writeBlob(*b, nullptr, 0));
+    writeBlob(*b, pb.data(), pb.size());
+    CHECK(readBlob(pb.data(), pb.size(), *x, err, sizeof err) && *b == *x);
+    // the minimum kit (one key) and the new parameters at their maxima round trip
+    CHECK(readText(("oscairn-sampler-sound/1\npart drum_kit=1\n" + wave + "element key_lo=24 key_hi=24 waveform=1 receive_note_off=1 alternate_group=127 key_output=95\n").c_str(), *b, err, sizeof err));
+    CHECK(b->elements == 1 && b->part[kit] == 1 && b->element[0].v[rno] == 1 && b->element[0].v[ag] == 127 && b->element[0].v[ko] == 95);
+    std::vector<uint8_t> mb(writeBlob(*b, nullptr, 0));
+    writeBlob(*b, mb.data(), mb.size());
+    CHECK(readBlob(mb.data(), mb.size(), *x, err, sizeof err) && *b == *x);
+    std::vector<char> mt(writeText(*b, nullptr, 0) + 1);
+    writeText(*b, mt.data(), mt.size());
+    CHECK(readText(mt.data(), *x, err, sizeof err) && *b == *x);
+    // the refusals, each with the reason it names
+    auto refused = [&](const std::string& s, const char* why) {
+        CHECK(!readText(s.c_str(), *x, err, sizeof err));
+        if (!std::strstr(err, why)) { ++failures; std::printf("  error '%s' lacks '%s'\n", err, why); }
+    };
+    const std::string kitHead = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave, key = " waveform=1\n";
+    refused("oscairn-sampler-sound/1\npart drum_kit=2\n" + wave + "element key_lo=24 key_hi=24" + key, "bad value");
+    refused("oscairn-sampler-sound/0\npart drum_kit=1\nsample a.wav\nelement key_lo=24 key_hi=24\nregion key=24-24 vel=1-127 root=24 element=0 sample=0\n", "version 1");
+    refused("oscairn-sampler-sound/1\npart drum_kit=1\n", "needs an element");
+    refused(kitHead + "element key_lo=24 key_hi=25" + key, "not one key");
+    refused(kitHead + "element key_lo=23 key_hi=23" + key, "outside");
+    refused(kitHead + "element key_lo=97 key_hi=97" + key, "outside");
+    refused(kitHead + "element key_lo=24 key_hi=24" + key + "element key_lo=24 key_hi=24" + key, "two elements on one key");
+    refused(kitHead + "element key_lo=24 key_hi=24\n", "needs a region or an element with a waveform");  // a kit is checked as every sound
+    refused(kitHead + "element key_lo=24 key_hi=24 waveform=2\n", "does not list");
+    refused(kitHead + "element key_lo=24 key_hi=24 receive_note_off=2" + key, "bad value");
+    refused(kitHead + "element key_lo=24 key_hi=24 alternate_group=128" + key, "bad value");
+    refused(kitHead + "element key_lo=24 key_hi=24 key_output=96" + key, "bad value");
+    std::string many = wave;
+    for (int k = 0; k < 33; ++k) many += "element waveform=1\n";
+    refused("oscairn-sampler-sound/1\n" + many, "more than 32 elements");
+    std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
+    for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
+    refused(kit74, "too many elements");
+    // playback is not built: compile() refuses a kit, and a sound with more elements than the core plays
+    std::unique_ptr<Compiled> c(new Compiled);
+    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "drum kit"));
+    if (!std::strstr(err, "drum kit")) std::printf("  compile: %s\n", err);
+    std::unique_ptr<SoundData> over(new SoundData);
+    over->elements = 33;
+    CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "32 elements"));
+    if (!std::strstr(err, "32 elements")) std::printf("  compile: %s\n", err);
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2086,7 +2202,7 @@ int main() {
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_source_2_pressure", boxSource2Pressure}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
-        {"streaming", streaming}, {"single_retrigger", singleRetrigger},
+        {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit},
     };
     for (auto& t : tests) {
         const int before = failures;
