@@ -32,12 +32,14 @@
 namespace pcmshell {
 namespace {
 
-constexpr const char* kStateHeader = "oscairn-sampler-state 5";      // the CLAP state: the default sound (states 1 to 3,
-constexpr const char* kStateHeader4 = "oscairn-sampler-state 4";     // with the values before the element levels, before the
-constexpr const char* kStateHeader3 = "oscairn-sampler-state 3";     // knobs or before the bus, before the FEG destinations
-constexpr const char* kStateHeader2 = "oscairn-sampler-state 2";     // (issue #8)
-constexpr const char* kStateHeader1 = "oscairn-sampler-state 1";     // only, still read)
-constexpr const char* kSnapshotHeader = "oscairn-sampler-contexts/5"; // the sound-contexts snapshot (one token)
+constexpr const char* kStateHeader = "oscairn-sampler-state 6";      // the CLAP state: the default sound (states 1 to 3,
+constexpr const char* kStateHeader5 = "oscairn-sampler-state 5";     // with the values before the element levels, before the
+constexpr const char* kStateHeader4 = "oscairn-sampler-state 4";     // knobs or before the bus, before the FEG destinations,
+constexpr const char* kStateHeader3 = "oscairn-sampler-state 3";     // before the envelope times (issue #61)
+constexpr const char* kStateHeader2 = "oscairn-sampler-state 2";     // only, still read)
+constexpr const char* kStateHeader1 = "oscairn-sampler-state 1";
+constexpr const char* kSnapshotHeader = "oscairn-sampler-contexts/6"; // the sound-contexts snapshot (one token)
+constexpr const char* kSnapshotHeader5 = "oscairn-sampler-contexts/5"; // before the envelope times (issue #61)
 constexpr const char* kSnapshotHeader4 = "oscairn-sampler-contexts/4"; // before the FEG destinations (issue #8)
 constexpr clap_id kShedsParam = kShedsId;  // read-only: voices shed for late streams (the streaming extension's count)
 constexpr const char* kBlobHeader = "oscairn-sampler-blob/0";         // patch text: a blob in base64
@@ -603,10 +605,11 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         std::istringstream in(data); in.imbue(std::locale::classic());
         std::string line;
-        if (!std::getline(in, line) || (line != kStateHeader && line != kStateHeader4 && line != kStateHeader3 && line != kStateHeader2 && line != kStateHeader1)) return false;
+        if (!std::getline(in, line) || (line != kStateHeader && line != kStateHeader5 && line != kStateHeader4 && line != kStateHeader3 && line != kStateHeader2 && line != kStateHeader1)) return false;
         Patch patch;
-        // header 4 and older hold the values before the FEG destinations (issue #8); the rest default
-        const uint32_t count = line == kStateHeader ? kParamCount : line == kStateHeader4 ? kParamCount - 2 : line == kStateHeader3 ? kElement1 : line == kStateHeader2 ? kBus : kKnob1;
+        // header 5 and older hold the values before the envelope times (issue #61), header 4 and older before the FEG
+        // destinations (issue #8); the rest default
+        const uint32_t count = line == kStateHeader ? kParamCount : line == kStateHeader5 ? kParamCount - 4 : line == kStateHeader4 ? kParamCount - 2 : line == kStateHeader3 ? kElement1 : line == kStateHeader2 ? kBus : kKnob1;
         if (!s.readPatch(in, patch, count)) return false;
         in >> std::ws;
         if (!in.eof()) return false;
@@ -851,9 +854,17 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         if (id > kParamCount || !h) return false;
         *h = {};
         h->range_high = CLAP_INVALID_ID;
-        // the appended destinations (issue #8): the filter envelope's attack and decay 1, role bank 4 as the depth
+        // the appended destinations (issues #8 and #61), role bank 4 as the depth: the filter envelope's attack and decay 1
+        // and its release (the header's role that names one of the four); the AEG decays and the filter decay 2 have no
+        // role, for the header has one DECAY and one FILTER_DECAY slot and two decay destinations each
         const uint32_t k = paramIndex(id);
-        if (k >= kDestFegAttack && k <= kDestLast) { h->role = k == kDestFegAttack ? OSCAIRN_ROLE_FILTER_ATTACK : OSCAIRN_ROLE_FILTER_DECAY; h->priority = 4; return true; }
+        if (k >= kDestFegAttack && k <= kDestLast) {
+            if (k == kDestFegAttack) h->role = OSCAIRN_ROLE_FILTER_ATTACK;
+            else if (k == kDestFegDecay1) h->role = OSCAIRN_ROLE_FILTER_DECAY;
+            else if (k == kDestFegRelease) h->role = OSCAIRN_ROLE_FILTER_RELEASE;
+            h->priority = 4;
+            return true;
+        }
         switch (id) {
         case kLevel: h->role = OSCAIRN_ROLE_LEVEL; h->priority = 1; break;
         case kPan: h->role = OSCAIRN_ROLE_PAN; break;
@@ -917,10 +928,10 @@ const clap_plugin_note_ports_t kNotePorts = {
     }};
 const clap_plugin_params_t kParamsExt = {Plugin::paramCount, Plugin::paramInfo, Plugin::paramValue, Plugin::paramText, Plugin::paramFromText, Plugin::paramFlush};
 const clap_plugin_state_t kState = {Plugin::saveState, Plugin::loadState};
-// Snapshots saved before the element levels (contexts/3: 26 shell values a sound, as the converter still writes them) or
-// before the FEG destinations (contexts/4: the values before them) are read by rewriting them to the current format, the
-// missing values at their default 0; the helper itself reads only the current header. A text it cannot rewrite goes on
-// unchanged, for the helper to refuse.
+// Snapshots saved before the element levels (contexts/3: 26 shell values a sound, as the converter still writes them),
+// before the FEG destinations (contexts/4: the values before them) or before the envelope times (contexts/5: the values
+// before them) are read by rewriting them to the current format, the missing values at their default 0; the helper
+// itself reads only the current header. A text it cannot rewrite goes on unchanged, for the helper to refuse.
 bool upgradeSnapshot(const clap_istream_t* in, std::string& data) {
     char buf[1024];
     for (;;) {
@@ -929,10 +940,10 @@ bool upgradeSnapshot(const clap_istream_t* in, std::string& data) {
         if (!n) break;
         data.append(buf, size_t(n));
     }
-    const std::string old3 = "oscairn-sampler-contexts/3\n", old4 = kSnapshotHeader4;
-    const bool from3 = data.compare(0, old3.size(), old3) == 0, from4 = data.compare(0, old4.size(), old4) == 0;
-    if (!from3 && !from4) return true;  // the current header, or one the helper refuses
-    std::istringstream lines(data.substr(from3 ? old3.size() : old4.size() + 1)); lines.imbue(std::locale::classic());
+    const std::string old3 = "oscairn-sampler-contexts/3\n", old4 = kSnapshotHeader4, old5 = kSnapshotHeader5;
+    const bool from3 = data.compare(0, old3.size(), old3) == 0, from4 = data.compare(0, old4.size(), old4) == 0, from5 = data.compare(0, old5.size(), old5) == 0;
+    if (!from3 && !from4 && !from5) return true;  // the current header, or one the helper refuses
+    std::istringstream lines(data.substr(from3 ? old3.size() : from4 ? old4.size() + 1 : old5.size() + 1)); lines.imbue(std::locale::classic());
     std::string out = std::string(kSnapshotHeader) + "\n", line;
     for (uint32_t slot = 0; slot < kContexts; ++slot) {
         if (!std::getline(lines, line)) return true;
@@ -943,8 +954,8 @@ bool upgradeSnapshot(const clap_istream_t* in, std::string& data) {
         if (used == 1) {
             if (!(l >> std::quoted(name))) return true;
             std::ostringstream q; q << ' ' << std::quoted(name); out += q.str();
-            // the values the old header holds (before the element levels, or before the FEG destinations), then the rest 0
-            const uint32_t keep = from3 ? kElement1 : kParamCount - 2;
+            // the values the old header holds (before the element levels, the FEG destinations or the envelope times), then the rest 0
+            const uint32_t keep = from3 ? kElement1 : from4 ? kParamCount - 6 : kParamCount - 4;
             for (uint32_t i = 0; i < keep; ++i) { if (!(l >> v)) return true; out += ' ' + v; }
             for (uint32_t i = keep; i < kParamCount; ++i) out += " 0";
             std::string rest; std::getline(l, rest); out += rest;
