@@ -961,7 +961,8 @@ void Core::setGain(uint32_t s, float gain, float pan) {
 Pool& Core::poolOf(const PlanDesc& d) { return pool_[(d.channels == 2 ? kFilters : 0) + int(d.filter)]; }
 
 void Core::noteOn(uint32_t voice, uint32_t sound, int channel, int key, float velocity) {
-    if (voice >= kMaxVoices || sound >= kMaxSounds) return;
+    if (voice >= kMaxVoices) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); return; }  // no slot: the note is refused
+    if (sound >= kMaxSounds) return;
     kill(voice);
     const Compiled* s = sound_[sound];
     if (!s) return;
@@ -1018,9 +1019,10 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     // first note after the sound is installed or reset, flipped at every note-on (a note-off does not flip it)
     sl.altSide = altSide_[sound];
     altSide_[sound] ^= 1u;
-    for (uint32_t i = 0; i < s->regions && sl.layers < kMaxLayers; ++i) {
+    for (uint32_t i = 0; i < s->regions; ++i) {
         const Region& r = s->region[i];
         if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !(plays >> r.element & 1)) continue;
+        if (sl.layers >= kMaxLayers) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); continue; }  // the note's layer limit
         const int16_t* ev = s->element[r.element].v;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
         // a key-on delay holds the layer back (time lengths only: a note length at the tempo is reported)
@@ -1039,7 +1041,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const Region& r = s.region[ri];
     const SampleView& sv = s.sample[ri];
     Pool& p = poolOf(s.plan[ri]);
-    if (p.n >= kPoolVoices) return;  // shortcut: a full pool skips the layer (64 notes of at most two layers fit)
+    if (p.n >= kPoolVoices) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); return; }  // shortcut: a full pool skips the new layer, counted; what it should do instead is issue #58
     Stream* stream = nullptr;
     if (sv.stream && !(stream = takeStream())) { streamSheds_.fetch_add(1, std::memory_order_relaxed); return; }  // every stream taken
     const int16_t* e = s.element[r.element].v;
@@ -1939,6 +1941,13 @@ void Core::reap_() {
 
 uint32_t Core::voiceCount() const { uint32_t n = 0; for (const auto& s : slot_) n += s.on; return n; }
 uint32_t Core::elementVoices() const { uint32_t n = 0; for (const auto& p : pool_) n += p.n; return n; }
+uint32_t Core::maxPoolVoices(uint32_t* pool) const {
+    uint32_t best = 0, bi = 0;
+    for (uint32_t k = 0; k < 2 * kFilters; ++k)
+        if (pool_[k].n > best) { best = pool_[k].n; bi = k; }
+    if (pool) *pool = bi;
+    return best;
+}
 
 VoiceState Core::voice(uint32_t v) const {
     if (v >= kMaxVoices || !slot_[v].on) return {false, false, 0, 0};

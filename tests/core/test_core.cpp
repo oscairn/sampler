@@ -2105,6 +2105,42 @@ static void streaming() {
     CHECK(worst < 0.05f);
 }
 
+// The counts of refused notes and layers (Core::skippedNotes): a note with no slot, a layer whose plan's
+// pool is full, a region past a note's layer limit. The counter never moves on a sound that fits.
+static void skippedNotes() {
+    auto times = [](const char* line, int n) { std::string s; for (int i = 0; i < n; ++i) s += line; return s; };
+    const std::string head = "oscairn-sampler-sound/0\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\n";
+    const std::string region = "region key=0-127 root=60 element=0 sample=0\n";
+    // regions a note that overfill the pool: kPoolVoices / kMaxVoices layers a note fit exactly, one more
+    // overfills it (kPoolVoices is a multiple of kMaxVoices)
+    const uint32_t fit = kPoolVoices / kMaxVoices, over = fit + 1;
+    const std::string fits = head + times(region.c_str(), fit);
+    const std::string overfills = head + times(region.c_str(), over);
+    for (double sr : {44100.0, 48000.0, 96000.0}) {
+        Rig r(overfills.c_str(), constant(int(sr), 16384), 48000.f, sr);
+        CHECK(r.core->skippedNotes() == 0);
+        for (uint32_t v = 0; v < kMaxVoices; ++v) r.core->noteOn(v, 0, 0, 60, 1.0f);
+        CHECK(r.core->elementVoices() == kPoolVoices);  // the pool is full
+        CHECK(r.core->skippedNotes() == kMaxVoices * over - kPoolVoices);  // and what did not fit is counted
+        const uint32_t n = r.core->skippedNotes();
+        r.core->noteOn(kMaxVoices, 0, 0, 60, 1.0f);  // no slot: a note refused
+        CHECK(r.core->skippedNotes() == n + 1);
+        r.core->noteOff(0);  // the note-off path changes nothing
+        CHECK(r.core->skippedNotes() == n + 1);
+    }
+    // fit regions a note: 64 notes of fit layers fill the pool exactly, nothing is refused
+    Rig q(fits.c_str(), constant(48000, 16384), 48000.f, 48000);
+    for (uint32_t v = 0; v < kMaxVoices; ++v) q.core->noteOn(v, 0, 0, 60, 1.0f);
+    CHECK(q.core->elementVoices() == kPoolVoices);
+    CHECK(q.core->skippedNotes() == 0);
+    // 17 regions over every key: a note starts 16 (kMaxLayers) and the 17th is counted
+    const std::string many = head + times(region.c_str(), kMaxLayers + 1);
+    Rig m(many.c_str(), constant(48000, 16384), 48000.f, 48000);
+    m.core->noteOn(0, 0, 0, 60, 1.0f);
+    CHECK(m.core->elementVoices() == kMaxLayers);
+    CHECK(m.core->skippedNotes() == 1);
+}
+
 // Drum kits (sound format v1, docs/sound-format.md "Drum kits"): a kit is a version 1 sound with the part parameter
 // drum_kit=1, its elements one per key (key_lo = key_hi = the key, 24-96, at most 73), each playing its regions or
 // waveform as any element; the per-key parameters no element parameter expressed (receive_note_off, alternate_group, key_output); playback is not
@@ -2203,6 +2239,7 @@ int main() {
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit},
+        {"skipped_notes", skippedNotes},
     };
     for (auto& t : tests) {
         const int before = failures;
