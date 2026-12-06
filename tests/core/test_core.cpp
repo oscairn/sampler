@@ -2046,8 +2046,8 @@ static void streaming() {
 }
 
 // Drum kits (sound format v1, docs/sound-format.md "Drum kits"): a kit is a version 1 sound with the part parameter
-// drum_kit=1, its elements one per key (key_lo = key_hi = the key, 0-72, at most 73), no regions and no waveforms; the
-// per-key parameters no element parameter expressed (receive_note_off, alternate_group, key_output); playback is not
+// drum_kit=1, its elements one per key (key_lo = key_hi = the key, 24-96, at most 73), each playing its regions or
+// waveform as any element; the per-key parameters no element parameter expressed (receive_note_off, alternate_group, key_output); playback is not
 // built, so compile() refuses it. The test finds the parameters by their text ids and uses the reference's 73 keys, so
 // it also runs against an engine without the form (and fails there).
 static void drumKit() {
@@ -2056,17 +2056,20 @@ static void drumKit() {
     const int kit = findPartParam("drum_kit", 8), rno = findParam("receive_note_off", 16), ag = findParam("alternate_group", 15), ko = findParam("key_output", 10);
     CHECK(kit >= 0 && rno >= 0 && ag >= 0 && ko >= 0);
     if (kit < 0 || rno < 0 || ag < 0 || ko < 0) return;
-    // 73 keys, one element a key, each with its own level; key 0 carries the new parameters
-    std::string text = "oscairn-sampler-sound/1\npart drum_kit=1\n";
-    for (int k = 0; k < 73; ++k) {
+    // 73 keys (C0..C6, 24-96), one element a key, each with its own level; the first carries the new parameters and
+    // plays a region, the others a shared waveform
+    const std::string wave = "waveform " + std::string(64, 'a') + "\n";
+    std::string text = "oscairn-sampler-sound/1\npart drum_kit=1\nsample sample:" + std::string(64, 'b') + "\n" + wave;
+    for (int k = 24; k <= 96; ++k) {
         text += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + " amp_level=" + std::to_string(127 - k);
-        if (k == 0) text += " receive_note_off=1 alternate_group=127 key_output=95";
+        text += k == 24 ? " receive_note_off=1 alternate_group=127 key_output=95" : " waveform=1";
         text += "\n";
     }
+    text += "region key=24-24 vel=1-127 root=24 element=0 sample=0\n";
     CHECK(readText(text.c_str(), *a, err, sizeof err));
     if (!readText(text.c_str(), *a, err, sizeof err)) { std::printf("  kit text: %s\n", err); return; }
     CHECK(a->elements == 73 && a->part[kit] == 1 && a->element[0].v[rno] == 1 && a->element[0].v[ag] == 127 && a->element[0].v[ko] == 95);
-    CHECK(a->element[72].v[KeyLo] == 72 && a->element[72].v[KeyHi] == 72 && a->element[72].v[AmpLevel] == 55);
+    CHECK(a->element[72].v[KeyLo] == 96 && a->element[72].v[KeyHi] == 96 && a->element[72].v[AmpLevel] == 31 && a->regions == 1);
     // blob and text round trips
     std::vector<uint8_t> blob(writeBlob(*a, nullptr, 0));
     writeBlob(*a, blob.data(), blob.size());
@@ -2087,7 +2090,7 @@ static void drumKit() {
     writeBlob(*b, pb.data(), pb.size());
     CHECK(readBlob(pb.data(), pb.size(), *x, err, sizeof err) && *b == *x);
     // the minimum kit (one key) and the new parameters at their maxima round trip
-    CHECK(readText("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 receive_note_off=1 alternate_group=127 key_output=95\n", *b, err, sizeof err));
+    CHECK(readText(("oscairn-sampler-sound/1\npart drum_kit=1\n" + wave + "element key_lo=24 key_hi=24 waveform=1 receive_note_off=1 alternate_group=127 key_output=95\n").c_str(), *b, err, sizeof err));
     CHECK(b->elements == 1 && b->part[kit] == 1 && b->element[0].v[rno] == 1 && b->element[0].v[ag] == 127 && b->element[0].v[ko] == 95);
     std::vector<uint8_t> mb(writeBlob(*b, nullptr, 0));
     writeBlob(*b, mb.data(), mb.size());
@@ -2100,23 +2103,24 @@ static void drumKit() {
         CHECK(!readText(s.c_str(), *x, err, sizeof err));
         if (!std::strstr(err, why)) { ++failures; std::printf("  error '%s' lacks '%s'\n", err, why); }
     };
-    refused("oscairn-sampler-sound/1\npart drum_kit=2\nelement key_lo=0 key_hi=0\n", "bad value");
-    refused("oscairn-sampler-sound/0\npart drum_kit=1\nelement key_lo=0 key_hi=0\n", "version 1");
+    const std::string kitHead = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave, key = " waveform=1\n";
+    refused("oscairn-sampler-sound/1\npart drum_kit=2\n" + wave + "element key_lo=24 key_hi=24" + key, "bad value");
+    refused("oscairn-sampler-sound/0\npart drum_kit=1\nsample a.wav\nelement key_lo=24 key_hi=24\nregion key=24-24 vel=1-127 root=24 element=0 sample=0\n", "version 1");
     refused("oscairn-sampler-sound/1\npart drum_kit=1\n", "needs an element");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=1\n", "not one key");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=73 key_hi=73\n", "above");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0\nelement key_lo=0 key_hi=0\n", "two elements on one key");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nwaveform " + std::string(64, 'a') + "\nelement key_lo=0 key_hi=0\n", "regions or waveforms");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 waveform=1\n", "names a waveform");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0\nregion element=0 sample=0\n", "regions or waveforms");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 receive_note_off=2\n", "bad value");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 alternate_group=128\n", "bad value");
-    refused("oscairn-sampler-sound/1\npart drum_kit=1\nelement key_lo=0 key_hi=0 key_output=96\n", "bad value");
-    std::string many = "oscairn-sampler-sound/1\n";
-    for (int k = 0; k < 33; ++k) many += "element\n";
-    refused(many, "more than 32 elements");
-    std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n";
-    for (int k = 0; k < 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + "\n";
+    refused(kitHead + "element key_lo=24 key_hi=25" + key, "not one key");
+    refused(kitHead + "element key_lo=23 key_hi=23" + key, "outside");
+    refused(kitHead + "element key_lo=97 key_hi=97" + key, "outside");
+    refused(kitHead + "element key_lo=24 key_hi=24" + key + "element key_lo=24 key_hi=24" + key, "two elements on one key");
+    refused(kitHead + "element key_lo=24 key_hi=24\n", "needs a region or an element with a waveform");  // a kit is checked as every sound
+    refused(kitHead + "element key_lo=24 key_hi=24 waveform=2\n", "does not list");
+    refused(kitHead + "element key_lo=24 key_hi=24 receive_note_off=2" + key, "bad value");
+    refused(kitHead + "element key_lo=24 key_hi=24 alternate_group=128" + key, "bad value");
+    refused(kitHead + "element key_lo=24 key_hi=24 key_output=96" + key, "bad value");
+    std::string many = wave;
+    for (int k = 0; k < 33; ++k) many += "element waveform=1\n";
+    refused("oscairn-sampler-sound/1\n" + many, "more than 32 elements");
+    std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
+    for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
     refused(kit74, "too many elements");
     // playback is not built: compile() refuses a kit, and a sound with more elements than the core plays
     std::unique_ptr<Compiled> c(new Compiled);
