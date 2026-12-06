@@ -8,6 +8,7 @@
 // Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
 // value"), and the hidden settings' values, default and what-it-does columns (free text).
 #include <dirent.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
