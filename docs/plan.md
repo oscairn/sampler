@@ -5,6 +5,24 @@
 Version 0.9.5 (the version measured below). Implementation language today: C++ (the DSP core in `core/` and the
 plugin shell). Everything in Oscairn's plugin set is to end up in Rust: the engines port after their coverage work, and new effect types are written in Rust from the start.
 
+### Fixed sizes (issue #25)
+
+The core's sizes were chosen, not derived. They were checked against the converted stock library
+(`data/converted/stock-factory/arp-default/va-0.11.1-sampler-0.9.5-effects-0.3.5-fm2-0.3.1-2026-11-17/library`,
+4,559 sampler contexts; `tools/stock-voices.py`) and dense playing (the 20 most demanding sounds, a 32-note
+sustained pedal run plus repeated 10-note chords; `pcbench dense`).
+
+| Size | Was | Now | The numbers | Memory an instance |
+|---|---|---|---|---|
+| Note slots (`kMaxVoices`) | 64 | 64 (kept) | the dense 42 notes (32 pedal + 10 chord) fit; 64 is the shell's and the device's cap | - |
+| Element voices a plan (`kPoolVoices`) | 128 | 256 | the stock set's one-plan need: median 42, p95 168, max 672; 128 dropped layers in every dense run (peak 128, up to 2,414 refused notes and layers), 256 covers the p95 (dense peak 256, at most 1,941) | pools 4,418,304 bytes (was 2,210,560); `sizeof(Core)` 6,564,672 |
+| Streams (`kStreams`) | 128 | 128 (kept) | dense peak 128 (the pool is taken), the I/O thread recycles rings | 2,107,392 bytes |
+
+The refused notes and layers are counted (`Core::skippedNotes`, read by `pcbench dense`): a note with no slot, a
+layer whose plan's pool is full, a region past a note's 16-layer limit. The sizes are printed by `pcbench sizes`.
+The cost gates (`tools/cost/`) count instructions a block, which the pool's size does not change (the same loops
+and field strides); they are run in the aarch64 container, not on the development machine.
+
 ## 2. Supported
 
 What the engine plays of the reference's sample engine today, in short. The parameter-by-parameter record is

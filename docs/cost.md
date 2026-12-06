@@ -164,6 +164,7 @@ one-shots and half looped with an 8,000-frame body near the end, by those rules:
 | resident audio | 27,806,240 (26.5 MiB) |
 | the same decoded whole (854 x 388,224, with the guards) | 331,543,296 (316.2 MiB) |
 | the stream pool (128 rings of 4,096 stereo frames, 16,464 bytes each), per instance | 2,107,392 |
+| the element voice pools (22 pools of 256 voices, 200,832 bytes each), per instance | 4,418,304 |
 
 Packs are read at their offsets, never mapped (0.6.1): a process whose mappings are all locked holds what it read, not
 the pack. `tools/mlock/footprint.sh` (Linux, `docker run --ulimit memlock=-1`) locks everything with
