@@ -151,9 +151,11 @@ enum class Interp : uint8_t { Hermite, Sinc };  // Sinc: 20 taps (docs/design.md
 // LowLow: type 1, a low-pass section and one with damping 1; LowPole: types 2 and 3, a low-pass section
 // and a one-pole low-pass at the cutoff (type 3: the section higher, laws::filterOffsetCents); HighHigh:
 // type 6, two high-pass sections; High: type 7, one; Band: type 10, a low-pass and a high-pass section
-// with damping 1, spread about the cutoff by the width
-enum class Filter : uint8_t { Thru, LowPass2, LowHigh, PoleHigh, LowLow, LowPole, HighHigh, High, Band };
-constexpr int kFilters = 9;
+// with damping 1, spread about the cutoff by the width; Band2: type 8, two band-pass (state-variable
+// band) sections in series at the cutoff (fitted to data/measurements/filter-types-2026-12-05b);
+// Band2X2: type 16, one band section at twice the amplitude (+6 dB)
+enum class Filter : uint8_t { Thru, LowPass2, LowHigh, PoleHigh, LowLow, LowPole, HighHigh, High, Band, Band2, Band2X2 };
+constexpr int kFilters = 11;
 Filter filterOf(int type) noexcept;  // the plan of a filter type (Thru for the types not built)
 struct PlanDesc { uint8_t channels; Interp interp; Filter filter; };
 // Estimated instructions (aarch64, -O3, measured; docs/cost.md): one element voice for one 128-frame
