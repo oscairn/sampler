@@ -492,9 +492,20 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `core/curves.inc`), straight between
   them; they agree with those 17-point tables at their points within 5 of 1024 (11 for the analog engine's, whose points
   sat at its earlier source map's values). The curves' shapes do not depend on the engine: the same table serves the three.
-- Not measured or not built: the boxes on the envelope times and depths (the filter envelope's depth did not move while
-  a note held: read at note-on, not verified), the element LFO, pan, the part LFO; channel pressure's map. The knobs,
-  ribbon and switches: (m).
+- The filter envelope's attack and decay 1 times (destinations 81 and 82; `data/measurements/box-dest-81-82-2026-12-05`,
+  `esp3/`, one box ratio +16 from the mod wheel, a saw at 130.81 Hz through the probe's lowpass and filter envelope, the
+  onset from a 65.41 Hz marker, the times read as the static series `s_atk` / `s_dcy` reads them): span 128 index steps,
+  read at note-on. Wheel 0 plays the base index, wheel 64 adds 16 steps and wheel 127 adds 32 (attack 15.0 / 90.0 / 525.0
+  ms against the static 32 / 48 / 64; decay 1 15.0 / 107.5 / 710.0 against 32 / 48 / 64). The engine's render of the same
+  sound (`eng/`, `pcbench render`, the same box and wheels) moves by the same steps: its attack 17.5 / 112.5 / 782.5 ms are
+  its own static 32 / 48 / 64 (17.5 / 112.5 / 782.5), and its decay 1 7.5 / 5.0 / 12.5 ms are its static 0 / 16 / 32
+  (7.5 / 5.0 / 12.5, the engine's decay-1 series compressed against the takes'). The reference sums the box set's slots and
+  clamps to -128..127 (`_dtg_PvCtrlrElFegAtkTime` 0x706238, `_dtg_PvCtrlrElFegDcy1Time` 0x7062b4); `_dtg_SetFeg` 0x707ed4
+  adds them to the element's time byte at the key-on set-up (0x709700). Two boxes on one destination and the clamp were not
+  probed (`jobs4.txt`).
+- Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
+  read at note-on, not verified), the element LFO, pan, the part LFO; channel pressure's map. The knobs, ribbon and
+  switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
   the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings) and the
   ABI test `box_sources_drive_their_boxes`. Found on the way: a box made the reference's thru-filter sine probes of one
