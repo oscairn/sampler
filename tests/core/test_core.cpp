@@ -1307,13 +1307,15 @@ static void controllerBoxes() {
         // ratio +16 at wheel 64 and +32 at wheel 64 or +16 at 127 plays as the static index 16 or 32 steps higher, the
         // wheel at 0 as the base; two boxes on one destination sum; a static index is the same sound
         const char* env = "ampeg_attack=0 ampeg_decay1=32 ampeg_decay2=32 ampeg_decay1_level=0 ampeg_decay2_level=0 ";
+        // 77: decay 1 holds the level (127) so that decay 2's time alone shapes the fall (a decay 2 between equal levels is silent)
+        const char* env77 = "ampeg_attack=0 ampeg_decay1=0 ampeg_decay2=32 ampeg_decay1_level=127 ampeg_decay2_level=0 ";
         struct { int dst; int ratio; float wheel; int steps; } cases[] = {
             {76, 16, 64 / 127.f, 16}, {76, 32, 64 / 127.f, 32}, {76, 16, 1.0f, 32}, {76, 16, 0.0f, 0},
             {77, 16, 64 / 127.f, 16}, {77, 32, 64 / 127.f, 32}, {77, 16, 1.0f, 32}, {77, 16, 0.0f, 0}};
         for (auto& c : cases) {
-            auto a = rig("box1_dst=" + std::to_string(c.dst) + " box1_ratio=" + std::to_string(c.ratio), std::string(env));
-            auto b = rig("", std::string(env) + "ampeg_decay1=" + (c.dst == 76 ? std::to_string(32 + c.steps) : "32") +
-                                 " ampeg_decay2=" + (c.dst == 77 ? std::to_string(32 + c.steps) : "32"));
+            const std::string base = c.dst == 76 ? env : env77;
+            auto a = rig("box1_dst=" + std::to_string(c.dst) + " box1_ratio=" + std::to_string(c.ratio), base);
+            auto b = rig("", base + (c.dst == 76 ? "ampeg_decay1=" : "ampeg_decay2=") + std::to_string(32 + c.steps));
             a->core->setModWheel(0, c.wheel);
             for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
             CHECK(a->run(44100) == b->run(44100));
@@ -1329,7 +1331,7 @@ static void controllerBoxes() {
         }
     }
     {   // the filter envelope's decay 2 (destination 83) box, span 128, read at note-on: the same cases as 81 and 82
-        const char* env = "fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=0 fileg_decay2_level=0 ";
+        const char* env = "fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=255 fileg_decay2_level=0 fileg_attack=0 fileg_decay1=0 ";
         struct { int ratio; float wheel; int steps; } cases[] = {
             {16, 64 / 127.f, 16}, {32, 64 / 127.f, 32}, {16, 1.0f, 32}, {16, 0.0f, 0}};
         for (auto& c : cases) {
@@ -1354,11 +1356,13 @@ static void controllerBoxes() {
             for (auto* x : {a.get(), b.get()}) x->core->noteOff(0);
             CHECK(a->run(44100) == b->run(44100));
         }
-        // the wheel at 0 between the note-on and the note-off leaves the base
+        // the wheel at 64 at the note-on and at 0 at the note-off leaves the base: the value at the note-off counts
         auto a = rig("box1_dst=84 box1_ratio=16", std::string(env) + "fileg_release=64");
-        auto b = rig("", std::string(env) + "fileg_release=95");
-        for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+        auto b = rig("", std::string(env) + "fileg_release=64");
         a->core->setModWheel(0, 64 / 127.f);
+        for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+        a->core->setModWheel(0, 0.0f);
+        for (auto* x : {a.get(), b.get()}) x->run(4410);
         for (auto* x : {a.get(), b.get()}) x->core->noteOff(0);
         CHECK(a->run(44100) == b->run(44100));
     }

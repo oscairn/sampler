@@ -382,7 +382,7 @@ float boxCurveAt(int curve, float c) noexcept
 // at 0 nothing; read at note-on, the wheel set before each note)
 // the amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) 128 index
 // steps, read at note-on, and the filter envelope's release time (84) 128 index steps, read at the note-off
-// (data/measurements/box-dest-76-77-83-84-2026-12-07: the same law and the same span as 81 and 82)
+// (the reference's code reads them as it reads 81 and 82, see measured.h; no takes show the span yet)
 const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
