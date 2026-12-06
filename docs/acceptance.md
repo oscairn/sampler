@@ -492,6 +492,11 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `core/curves.inc`), straight between
   them; they agree with those 17-point tables at their points within 5 of 1024 (11 for the analog engine's, whose points
   sat at its earlier source map's values). The curves' shapes do not depend on the engine: the same table serves the three.
+- Channel pressure (box source 2) enters a box through the same map as the wheel and moves it while the note holds
+  (2026-12-05, `data/measurements/box-source-2-2026-12-05`: a Sine at key 69, one box to the fine tune at ratio +63, the
+  source stepped 0, 8, ..., 120, 127 every 0.3 s; the pressure take equals the wheel take at every value, largest
+  difference 0.5 cent; ratio -64 and the bipolar box follow the law within 3.0 cents, the sine's own +1.5 cent offset
+  inside every error).
 - The filter envelope's attack and decay 1 times (destinations 81 and 82; `data/measurements/box-dest-81-82-2026-12-05`,
   `esp3/`, one box ratio +16 from the mod wheel, a saw at 130.81 Hz through the probe's lowpass and filter envelope, the
   onset from a 65.41 Hz marker, the times read as the static series `s_atk` / `s_dcy` reads them): span 128 index steps,
@@ -504,10 +509,10 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   a comparison: their decay 1 base is 0 where the takes' is 32, and their unlooped saw ends before the analysis's end
   window, so no engine-against-take table is given; the core test checks each box against the static index it lands on.
 - Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
-  read at note-on, not verified), the element LFO, pan, the part LFO; channel pressure's map. The knobs, ribbon and
-  switches: (m).
+  read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
-  the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings) and the
+  the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings), core test
+  `box_source_2_pressure` (the fine tune at the takes' pressure values, and the sound not reported) and the
   ABI test `box_sources_drive_their_boxes`. Found on the way: a box made the reference's thru-filter sine probes of one
   recording batch play 6-40 dB quieter; the same jobs recorded again played at the normal level (a recorder-state
   artefact; only levels within one take are used).

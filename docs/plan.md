@@ -62,7 +62,7 @@ host controls), 57 dropped (destinations the engine does not move yet, or host t
 | Overlapping key banks | - | - | yes | done: a key two banks both reach at the same velocity belongs to the later bank (measured, acceptance (y)); core test `overlapping_key_banks` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | done: the filter envelope's decay 1 time, raw index steps (span 128), read at note-on as the reference reads it (`_dtg_PvCtrlrElFegDcy1Time` 0x7062b4, `_dtg_SetFeg` 0x707ed4); measured (acceptance l); core test `controller_boxes`, ABI test `feg_destinations_are_modulatable_offsets`; CLAP parameters 59-60 (`docs/parameters.md`) |
 | part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
-| controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | open |
+| controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | done: channel pressure enters a box through the wheel's map and moves it while the note holds (measured, acceptance (l)); core test `box_source_2_pressure`, ABI test `channel_pressure_moves_a_box` |
 | controller box destination 52 (`boxN_dst=52`) | 173 | 185 | yes | open |
 | controller box destination 63 (`boxN_dst=63`) | 170 | 200 | yes | open |
 | Scaling Pan Depth | 166 | 182 | yes | open |
