@@ -195,6 +195,10 @@ static void coverage() {
     d->part[PartMono] = 1;
     n = notCovered(*d, g, 16);
     CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);  // mono mode is covered
+    d->element[0].v[FilType] = 16;  // type 16 is built at Distance 0; another Distance moves the reference's second section
+    CHECK(notCovered(*d, g, 16) == 1 && g[0].param == ElfoMode);
+    d->element[0].v[FilDistance] = -1;
+    CHECK(notCovered(*d, g, 16) == 2 && g[0].param == FilDistance && g[1].param == ElfoMode);
 }
 
 // docs/coverage.md agrees with notCovered(): every parameter id is named in a row of the element or
@@ -616,7 +620,7 @@ static void filterTypes45() {
 // the same with the EQ thru, at 44.1 kHz.
 // Types 1, 2, 3, 6, 7 and 10 (docs/acceptance.md (t)): a sine's level through each against the sections' own response at
 // 44.1 kHz (the unit-delay state-variable section and one-pole of the fork's design), computed here independently
-static double sectionDb(double f, double h, double d, int kind) {  // kind 0 low-pass, 1 high-pass, 2 one-pole low-pass
+static double sectionDb(double f, double h, double d, int kind) {  // kind 0 low-pass, 1 high-pass, 2 one-pole low-pass, 3 band-pass
     h = std::min(h, laws::kTopHz);
     const double w = 2 * 3.14159265358979 * f / 44100, cr = std::cos(w), ci = -std::sin(w), c2r = std::cos(2 * w), c2i = -std::sin(2 * w);
     auto mag = [](double ar, double ai) { return std::sqrt(ar * ar + ai * ai); };
@@ -626,6 +630,15 @@ static double sectionDb(double f, double h, double d, int kind) {  // kind 0 low
     }
     const double F = 2 * std::sin(3.14159265358979 * h / 44100);
     d = std::min(d, double(laws::dampingLimit(h)));
+    if (kind == 3) {  // the state-variable band tap (the fork's design at unit delay): matches the engine's bandSection
+        // band = kf high + k band1 with the fork's coefficients at g = 0: k = 1, kf = F, kfg = 0, inv = 1,
+        // ci = F + d, ki = 1; high = x - (F + d) band1 - low1, low = F band1 + low1. The band transfer
+        // band / x = F (1 - z^-1) / D, D = 1 - (2 - F^2 - F d) z^-1 + (1 - F d) z^-2 (the standard SVF band)
+        const double b1 = 2 - F * F - F * d, b2 = 1 - F * d;
+        const double den = mag(1 - b1 * cr + b2 * c2r, -b1 * ci + b2 * c2i);
+        const double num = F * mag(1 - cr, -ci);
+        return 20 * std::log10(num / den);
+    }
     const double a1 = 2 - F * F - F * d, a2 = 1 - F * d;
     const double den = mag(1 - a1 * cr + a2 * c2r, -a1 * ci + a2 * c2i);
     const double num = kind == 0 ? F * F : mag(1 - 2 * cr + c2r, -2 * ci + c2i);
@@ -634,7 +647,12 @@ static double sectionDb(double f, double h, double d, int kind) {  // kind 0 low
 static void filterTypes() {
     struct Point { int type, cutoff, res, hz; };
     const Point points[] = {{1, 384, 64, 201}, {1, 384, 64, 1000}, {2, 512, 32, 446}, {2, 512, 32, 2000}, {3, 384, 48, 1976}, {3, 384, 48, 300},
-                            {6, 512, 16, 110}, {6, 512, 16, 1000}, {7, 512, 0, 110}, {10, 512, 64, 446}, {10, 512, 64, 110}, {10, 512, 64, 4000}};
+                            {6, 512, 16, 110}, {6, 512, 16, 1000}, {7, 512, 0, 110}, {10, 512, 64, 446}, {10, 512, 64, 110}, {10, 512, 64, 4000},
+                            // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b): a sine at each measured
+                            // cutoff's frequency (the band's peak), against the two band sections' own response
+                            {8, 128, 0, 37}, {8, 256, 0, 89}, {8, 384, 0, 201}, {8, 512, 0, 446}, {8, 640, 0, 1175}, {8, 768, 0, 2816},
+                            {8, 512, 32, 446}, {8, 512, 64, 446}, {8, 512, 96, 446}, {16, 128, 0, 37}, {16, 256, 0, 89}, {16, 384, 0, 201},
+                            {16, 512, 0, 446}, {16, 640, 0, 1175}, {16, 768, 0, 2816}, {16, 512, 32, 446}, {16, 512, 64, 446}, {16, 512, 96, 446}};
     for (const Point& q : points) {
         const double h = laws::filterCutoffHz(q.cutoff, 0), d = laws::filterDamping(q.res);
         double want = 0;
@@ -645,6 +663,8 @@ static void filterTypes() {
         case 6: want = 2 * sectionDb(q.hz, h, d, 1); break;
         case 7: want = sectionDb(q.hz, h, d, 1); break;
         case 10: { const double s = std::exp2(38.2 * (q.res - 7.5) / 1200); want = sectionDb(q.hz, h * s, 1, 0) + sectionDb(q.hz, h / s, 1, 1); } break;
+        case 8: want = 2 * sectionDb(q.hz, h, d, 3); break;  // two band sections in series
+        case 16: want = sectionDb(q.hz, h, d, 3) + 6.02; break;  // the same twice the amplitude (+6 dB)
         }
         const std::string el = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type=" + std::to_string(q.type) + " fil_cutoff="
                              + std::to_string(q.cutoff) + " fil_resonance=" + std::to_string(q.res);
@@ -655,8 +675,32 @@ static void filterTypes() {
         const double got = 20 * std::log10(rmsOf(x, 22050, 44100) / (16384 * kUnit * laws::filterGain(230) / std::sqrt(2.0)));
         if (std::fabs(got - want) > 0.3) { ++failures; std::printf("  type %d cutoff %d resonance %d at %d Hz: %.2f dB, want %.2f\n", q.type, q.cutoff, q.res, q.hz, got, want); }
     }
+    // types 8 and 16 against the reference's takes (data/measurements/filter-types-2026-12-05b, scripts/an.py: the take's
+    // 1/6-octave band minus its session's thru; docs/acceptance.md (t2)): the band with the take's peak and the bands an
+    // octave either side, against a sine at the band's centre through the type over the same through the thru (type 18)
+    struct Take { int type, cutoff, res, level; double hz, db; };
+    const Take takes[] = {{8, 512, 0, 127, 236, -21.23}, {8, 512, 0, 127, 472, -17.67}, {8, 512, 0, 127, 944, -21.47},
+                          {8, 640, 0, 127, 667, -20.79}, {8, 640, 0, 127, 1335, -17.63}, {8, 640, 0, 127, 2670, -21.12},
+                          {8, 768, 0, 127, 2119, -18.97}, {8, 768, 0, 127, 4238, -17.01}, {8, 768, 0, 127, 8476, -18.84},
+                          {8, 512, 32, 40, 236, -12.18}, {8, 512, 32, 40, 472, 5.94}, {8, 512, 32, 40, 944, -14.34},
+                          {16, 512, 0, 127, 236, -7.44}, {16, 512, 0, 127, 472, -5.63}, {16, 512, 0, 127, 944, -7.54},
+                          {16, 640, 0, 127, 667, -7.20}, {16, 640, 0, 127, 1335, -5.61}, {16, 640, 0, 127, 2670, -7.36},
+                          {16, 768, 0, 127, 2119, -6.29}, {16, 768, 0, 127, 4238, -5.31}, {16, 768, 0, 127, 8476, -6.22},
+                          {16, 512, 32, 40, 236, -2.94}, {16, 512, 32, 40, 472, 6.18}, {16, 512, 32, 40, 944, -4.00}};
+    auto toneLevel = [](const std::string& el, double hz) {
+        Rig tone("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 " + el, sine(44100, hz, 44100, 16384), 1, 44100.f, "0-44100", 44100);
+        tone.core->setInterp(Interp::Hermite);
+        tone.core->noteOn(0, 0, 0, 60, 1.0f);
+        return rmsOf(tone.run(44100), 22050, 44100);
+    };
+    for (const Take& q : takes) {
+        const std::string lv = " amp_level=" + std::to_string(q.level);
+        const double got = 20 * std::log10(toneLevel("fil_type=" + std::to_string(q.type) + " fil_cutoff=" + std::to_string(q.cutoff) + " fil_resonance="
+                                                     + std::to_string(q.res) + lv, q.hz) / toneLevel("fil_type=18" + lv, q.hz));
+        if (std::fabs(got - q.db) > 0.75) { ++failures; std::printf("  type %d cutoff %d resonance %d at %.0f Hz: %.2f dB, the reference %.2f\n", q.type, q.cutoff, q.res, q.hz, got, q.db); }
+    }
     // every built type at the extremes of cutoff and resonance (width) stays finite and within the sections' own peak gain
-    for (int type : {0, 1, 2, 3, 4, 5, 6, 7, 10})
+    for (int type : {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 16})
         for (int cutoff : {0, 300, 512, 900, 1023})
             for (int res : {0, 127}) {
                 const std::string el = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type=" + std::to_string(type) + " fil_cutoff="
@@ -668,6 +712,21 @@ static void filterTypes() {
                 bool finite = true;
                 for (float v : x) { finite &= std::isfinite(v); peak = std::max(peak, std::fabs(v)); }
                 if (!finite || peak > 6 * 16384 * kUnit * 2.0e4f) { ++failures; std::printf("  type %d cutoff %d resonance %d: peak %g\n", type, cutoff, res, double(peak)); }
+            }
+    // the new band types at 96 kHz (the sample-rate path of the shared section) stay finite and bounded at the
+    // extremes; the level model above is the 44.1 kHz reference rate, so this checks stability, not level
+    for (int type : {8, 16})
+        for (int cutoff : {0, 512, 1023})
+            for (int res : {0, 64, 127}) {
+                const std::string el = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type=" + std::to_string(type) + " fil_cutoff="
+                                     + std::to_string(cutoff) + " fil_resonance=" + std::to_string(res);
+                Rig r(el, sine(96000, 7000, 96000, 16384), 1, 96000.f, "0-96000", 96000);
+                r.core->noteOn(0, 0, 0, 60, 1.0f);
+                const auto x = r.run(96000);
+                float peak = 0;
+                bool finite = true;
+                for (float v : x) { finite &= std::isfinite(v); peak = std::max(peak, std::fabs(v)); }
+                if (!finite || peak > 6 * 16384 * kUnit * 2.0e4f) { ++failures; std::printf("  96k type %d cutoff %d resonance %d: peak %g\n", type, cutoff, res, double(peak)); }
             }
 }
 

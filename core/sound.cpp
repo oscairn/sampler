@@ -554,7 +554,9 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         const int16_t* v = d.element[e].v;
         const int type = v[FilType];
         if (type != 18 && type != 21 && filterOf(type) == Filter::Thru)
-            add(uint16_t(e), FilType, "filter types other than 0-7, 10, 18 (thru) and 21");
+            add(uint16_t(e), FilType, "filter types other than 0-8, 10, 16, 18 (thru) and 21");
+        if (type == 16 && v[FilDistance])  // the reference moves its second section by the Distance (docs/acceptance.md (t2))
+            add(uint16_t(e), FilDistance, "filter type 16 at a Distance other than 0 is not built");
         laws::Biquad bq;
         if (type == 21 && laws::elementEq(v[EqType], v[EqQ], v[EqFreq1], v[EqGain1], v[EqFreq2], v[EqGain2], 48000.0, bq))
             add(uint16_t(e), EqType, "the element EQ (2-band, parametric) with filter type 21 is not built");
