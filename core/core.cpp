@@ -85,8 +85,8 @@ Filter filterOf(int type) noexcept {
     case 6: return Filter::HighHigh;
     case 7: return Filter::High;
     case 10: return Filter::Band;
-    case 8: return Filter::Band2;    // fitted to data/measurements/filter-types-2026-12-05b (docs/acceptance.md (t))
-    case 16: return Filter::Band2X2;  // the same twice the amplitude (+6 dB)
+    case 8: return Filter::Band2;    // fitted to data/measurements/filter-types-2026-12-05b (docs/acceptance.md (t2))
+    case 16: return Filter::Band2X2;  // two band sections in parallel at the cutoff (Distance 0; others reported)
     default: return Filter::Thru;
     }
 }
@@ -583,10 +583,6 @@ PV_NOINLINE void designBoth(Filter f, const Lane& l, const FilterRate& fr) {
     switch (f) {
     case Filter::LowLow: design(l, fr); design<HINV, 0, true>(l, fr); break;
     case Filter::LowPole: design<CINV, 1, false, true>(l, fr); designPole<HINV>(l, fr); break;
-    // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t)): type 8 is two
-    // identical band sections at the cutoff; type 16 is one band section (its second design is unused)
-    case Filter::Band2: design<CINV, 0, false>(l, fr); design<HINV, 0, false>(l, fr); break;
-    case Filter::Band2X2: design<CINV, 0, false>(l, fr); break;
     default: design<CINV, 1, true>(l, fr); design<HINV, -1, true>(l, fr); break;  // Band
     }
 }
@@ -711,10 +707,10 @@ struct Kernel {
         else if constexpr (K == 4) return section(h, section(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
         else if constexpr (K == 5) return pole(h, section(q, x, a1, a2, a3, a4), b1, b2);
         else if constexpr (K == 6) return highSection(q, highSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
-        // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t)): type 8 is
-        // two identical band sections in series at the cutoff; type 16 is one band section at twice the amplitude
-        // (+6 dB) - the measurement's peak sits at the filter's level with one section's -6 dB, so a single section
-        else if constexpr (K == 9) return bandSection(h, bandSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
+        // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t2)): type 8 is
+        // two identical band sections in series at the cutoff (both designed alike, as type 0's); type 16 is two in
+        // parallel at the cutoff, one band section at twice the amplitude (+6 dB)
+        else if constexpr (K == 9) return bandSection(q, bandSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
         else if constexpr (K == 10) return splat(2.0f) * bandSection(q, x, a1, a2, a3, a4);
         else return highSection(q, x, a1, a2, a3, a4);
     }
@@ -1880,7 +1876,7 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
                     if (!moved) continue;
                     const Filter f = p.plan.filter;
                     if (f == Filter::PoleHigh) designPole(Lane{&p, int(o)}, rate_);
-                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band || f == Filter::Band2 || f == Filter::Band2X2) designBoth(f, Lane{&p, int(o)}, rate_);
+                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band) designBoth(f, Lane{&p, int(o)}, rate_);
                     else design(Lane{&p, int(o)}, rate_);
                 }
             const int c = p.plan.channels == 2 ? 1 : 0;

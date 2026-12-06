@@ -766,24 +766,36 @@ widths 0-127).
 Recordings `t8_*`, `t16_*` (run filter-types-2026-12-05b, README there; the same noise method as (t), each take against
 its session's first, element-1 thru take): white noise at key 60, one element, 1/6-octave bands from 31 Hz to 15 kHz,
 the bands within 50 dB of the thru level. Each type has cutoffs 128-768 at resonance 0 and cutoff 512 at resonance
-32, 64 and 96; the law was fitted on those takes and checked against the engine's own response. "rms / max" is the
-scatter of the measured band levels around the law (a per-take constant removed first, the filter's level):
+32, 64 and 96. "engine" is the engine's own render (white noise at 44.1 kHz, each take against a type 18 take at the
+same element level), band by band against the reference's take, no constant removed; the same at 48 and 96 kHz to
+0.02 dB:
 
-| type | law | fit: rms / max dB (points) |
+| type | law | engine against the reference: rms / max dB (bands) |
 |---|---|---|
-| 8 | two band-pass (state-variable band) sections in series at the cutoff, the voice's damping (`filterDamping`), at the filter's level | 0.46 / 3.00 (371, resonance 0-32); 1.71 / 11.84 (106, resonance 64-96) |
-| 16 | one band section at twice the amplitude (+6 dB), the same damping and level | 0.29 / 1.97 (371, resonance 0-32); 0.55 / 3.20 (106, resonance 64-96) |
+| 8 | two band-pass (state-variable band) sections in series at the cutoff, the voice's damping (`filterDamping`), at the filter's level | 0.51 / 3.64 (262, resonance 0-32); 1.40 / 7.03 (89, resonance 64-96) |
+| 16 | two band sections in parallel at the cutoff: one at twice the amplitude (+6 dB), the same damping and level | 0.40 / 2.39 (371, resonance 0-32); 0.64 / 3.23 (106, resonance 64-96) |
 
+- The reference's code agrees (its element filter setup, `dtg_SetDcf_Huge`, and the per-type table it reads): type 8 is two
+  band units in series at one cutoff, both with the resonance; type 16 is two band units in parallel, both with the
+  resonance and at the filter's level, the second's cutoff moved by the Distance (types 14-20). The takes are at
+  Distance 0, where the two are one section twice over; type 16 at another Distance is reported (`notCovered`).
+  Shape alone (a constant removed) picks the count: one section leaves 4.5-11.0 dB rms on the type 8 takes, two leave
+  0.13-1.80; on type 16 two leave 6.4-14.2, one 0.17-0.65.
 - Both types are band-pass: a peak at the cutoff, about 6 dB an octave on each side for type 16 and 12 dB for type 8
   (two sections); resonance raises the peak (`filterDamping`, the same law as the other section types). The measured peak
-  sits at the filter's level for type 16 (one section's -6 dB at resonance 0, then +6 dB: the bands read about the thru),
-  and 6 dB below it for type 8 (two sections' -12 dB). The fit's per-take constant is -0.2 dB for both (the filter's
-  level beyond the -5.45 gain law at its default 230).
-- The residual grows at resonance 96 (type 8: 11.8 dB max) where the reference's peak is taller and narrower than a
-  44.1 kHz section with that damping - the same resonance nonlinearity as (t)'s type 6 and 10 (register D19, D21).
+  sits at the filter's level for type 16 (one section's -6 dB at resonance 0, then +6 dB) and 6 dB below it for type 8
+  (two sections' -12 dB). The engine is 0.22-0.34 dB louder on every take (the gain law's -5.45 dB at 230 against the
+  measured -5.70, as for type 21).
+- The larger residual at resonance 96 is mostly the band method, not the filter: the peak (446 Hz) sits on the edge
+  between two bands, and `an.py` starts each take's window at its own onset, which a slow resonant take crosses up to
+  2000 frames after the thru, so take and thru are different stretches of the noise. At 1.3 Hz resolution over the same
+  stretch the peaks agree: type 8 at resonance 96 53.6 dB at 448 Hz, 8 Hz wide (the engine 54.6 dB at 447 Hz, 9 Hz);
+  type 16 30.2 dB at 448 Hz, 16 Hz wide (the engine 30.6 dB at 447 Hz, 12 Hz); resonance 64 within 0.3 dB. The engine's
+  peak is up to 1 dB taller (register D31).
 - Engine: `fil_type` 8 (`Filter::Band2`) and 16 (`Filter::Band2X2`) (`filterOf`, `Kernel::chain` K 9 and 10); core test
-  `filter_types` (each type's level at 12 tones against the sections' response computed in the test, the band kinds at
-  the measured cutoffs; types 8 and 16 at 96 kHz stay finite and bounded).
+  `filter_types` (the band sections' level at the measured cutoffs against their response computed in the test; 24
+  bands of the takes, a tone at each band's centre against the thru, within 0.75 dB, the largest miss 0.34; types 8
+  and 16 at 96 kHz stay finite and bounded); core test `coverage` (type 16 at a Distance other than 0 reported).
 
 ## (u) Mono mode: the fork's law, not measured here
 
@@ -961,7 +973,7 @@ Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
 | D28 | The part LFO's tempo sync (`plfo_tempo_sync`, `plfo_tempo_speed`) | one cycle a note length of the reference's list (its parameter table: 16th, 8th/3, 16th., 8th, 4th/3, 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4-8, 4thX16, 4thX32, 4thX64 at 5-24), at the host's tempo (120 bpm without one), the phase on a beat clock from the note or the sound's start; no take of the reference | open (the list is the reference's; the timing and the phase at a tempo change are the engine's) |
 | D29 | Alternate pan depth (`pan_alternate`) | measured and matched ((v)); the side when a note starts no element and what resets the sides besides loading the sound are the engine's (flipped at every note-on; reset at install and reset) | open (those two cases) |
 | D30 | Random pan depth's draw sequence (`pan_random`) | the reference's LFOs step the same 8-bit generator as the voices (one step about every 1.2 s in the probe, more at a fast part LFO), so its pan bytes move between the generator's odd and even states; the engine's LFOs do not, so from a reset its voices take the odd states only: at depth 127, 51 of 64 left against the reference's 63% in the takes ((u)) | open (which LFOs draw, and when, is not measured) |
-| D31 | Band types 8 and 16 at resonance 64 and above: the reference's peak is taller and narrower than a 44.1 kHz section with that damping | type 8 up to 11.8 dB beside the peak at resonance 96, type 16 3.2 dB (t2) | open (the same resonance nonlinearity as D19, D21) |
+| D31 | Band types 8 and 16 at resonance 64 and above | the engine's peak up to 1 dB taller than the reference's at resonance 96, 1.4 Hz lower; the 1/6-octave residual beside the peak (type 8 7.0 dB) is mostly the band method (t2) | open (a finer take would settle the last dB) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.

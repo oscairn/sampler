@@ -102,7 +102,7 @@ starting with "no" are reported at every value but the default (any other start:
 | Filter Resonance/ Width | 0 – 127 | yes: `fil_cutoff`, `fil_resonance`, `fil_gain`, `fil_keyfollow` | K20-K22, K29 | pads (acceptance a) (244, 6, 230, 74) |
 | Filter Resonance Velocity Sensitivity | −64 – +63 | yes: `fil_res_velsens`: the resonance less abs(s) x (127 - v) / 126 (s positive, +63 as +64) or abs(s) x (v - 1) / 126 (negative), rounded, at note-on | measured here (acceptance s) | 12 settings at 7 velocities: rms 0.58 steps over 84 notes; core test `resonance_velocity` |
 | HPF Cutoff Frequency | 0 – 1023 | yes: `fil_hpf_cutoff` in types 4 and 5 (a fixed section, damping 1, no key follow) | K23 | acceptance d (0-512) |
-| Distance | −128 – +127 | carried (`fil_distance`); acts only in the dual types, not covered | - | - |
+| Distance | −128 – +127 | carried (`fil_distance`); acts only in the dual types, not covered (type 16 at a Distance other than 0 is reported) | - | - |
 | Filter Gain | 0 – 255 | yes: `fil_cutoff`, `fil_resonance`, `fil_gain`, `fil_keyfollow` | K20-K22, K29 | pads (acceptance a) (244, 6, 230, 74) |
 | FEG Hold Time | 0 – 127 | yes: `fileg_*`, read at each control step's first frame (the fork's coefficient update) | K33 (the pitch envelope's law, 75 cents a step); the release time measured here (acceptance d) | pads (acceptance a, b); release 48-104 and hold 96-127 against the reference (acceptance d) |
 | FEG Attack Time | 0 – 127 | yes: `fileg_*`, read at each control step's first frame (the fork's coefficient update) | K33 (the pitch envelope's law, 75 cents a step); the release time measured here (acceptance d) | pads (acceptance a, b); release 48-104 and hold 96-127 against the reference (acceptance d) |
