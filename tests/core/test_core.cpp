@@ -195,6 +195,10 @@ static void coverage() {
     d->part[PartMono] = 1;
     n = notCovered(*d, g, 16);
     CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);  // mono mode is covered
+    d->element[0].v[FilType] = 16;  // type 16 is built at Distance 0; another Distance moves the reference's second section
+    CHECK(notCovered(*d, g, 16) == 1 && g[0].param == ElfoMode);
+    d->element[0].v[FilDistance] = -1;
+    CHECK(notCovered(*d, g, 16) == 2 && g[0].param == FilDistance && g[1].param == ElfoMode);
 }
 
 // docs/coverage.md agrees with notCovered(): every parameter id is named in a row of the element or
@@ -670,6 +674,30 @@ static void filterTypes() {
         const auto x = tone.run(44100);
         const double got = 20 * std::log10(rmsOf(x, 22050, 44100) / (16384 * kUnit * laws::filterGain(230) / std::sqrt(2.0)));
         if (std::fabs(got - want) > 0.3) { ++failures; std::printf("  type %d cutoff %d resonance %d at %d Hz: %.2f dB, want %.2f\n", q.type, q.cutoff, q.res, q.hz, got, want); }
+    }
+    // types 8 and 16 against the reference's takes (data/measurements/filter-types-2026-12-05b, scripts/an.py: the take's
+    // 1/6-octave band minus its session's thru; docs/acceptance.md (t2)): the band with the take's peak and the bands an
+    // octave either side, against a sine at the band's centre through the type over the same through the thru (type 18)
+    struct Take { int type, cutoff, res, level; double hz, db; };
+    const Take takes[] = {{8, 512, 0, 127, 236, -21.23}, {8, 512, 0, 127, 472, -17.67}, {8, 512, 0, 127, 944, -21.47},
+                          {8, 640, 0, 127, 667, -20.79}, {8, 640, 0, 127, 1335, -17.63}, {8, 640, 0, 127, 2670, -21.12},
+                          {8, 768, 0, 127, 2119, -18.97}, {8, 768, 0, 127, 4238, -17.01}, {8, 768, 0, 127, 8476, -18.84},
+                          {8, 512, 32, 40, 236, -12.18}, {8, 512, 32, 40, 472, 5.94}, {8, 512, 32, 40, 944, -14.34},
+                          {16, 512, 0, 127, 236, -7.44}, {16, 512, 0, 127, 472, -5.63}, {16, 512, 0, 127, 944, -7.54},
+                          {16, 640, 0, 127, 667, -7.20}, {16, 640, 0, 127, 1335, -5.61}, {16, 640, 0, 127, 2670, -7.36},
+                          {16, 768, 0, 127, 2119, -6.29}, {16, 768, 0, 127, 4238, -5.31}, {16, 768, 0, 127, 8476, -6.22},
+                          {16, 512, 32, 40, 236, -2.94}, {16, 512, 32, 40, 472, 6.18}, {16, 512, 32, 40, 944, -4.00}};
+    auto toneLevel = [](const std::string& el, double hz) {
+        Rig tone("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 " + el, sine(44100, hz, 44100, 16384), 1, 44100.f, "0-44100", 44100);
+        tone.core->setInterp(Interp::Hermite);
+        tone.core->noteOn(0, 0, 0, 60, 1.0f);
+        return rmsOf(tone.run(44100), 22050, 44100);
+    };
+    for (const Take& q : takes) {
+        const std::string lv = " amp_level=" + std::to_string(q.level);
+        const double got = 20 * std::log10(toneLevel("fil_type=" + std::to_string(q.type) + " fil_cutoff=" + std::to_string(q.cutoff) + " fil_resonance="
+                                                     + std::to_string(q.res) + lv, q.hz) / toneLevel("fil_type=18" + lv, q.hz));
+        if (std::fabs(got - q.db) > 0.75) { ++failures; std::printf("  type %d cutoff %d resonance %d at %.0f Hz: %.2f dB, the reference %.2f\n", q.type, q.cutoff, q.res, q.hz, got, q.db); }
     }
     // every built type at the extremes of cutoff and resonance (width) stays finite and within the sections' own peak gain
     for (int type : {0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 16})
