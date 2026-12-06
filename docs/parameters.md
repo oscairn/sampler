@@ -33,6 +33,9 @@ tune (`docs/acceptance.md` (m)): a stored knob value enters a box as itself, the
 the controllers' map, the switches as their controllers at 0 and 127. A knob starts at the sound's stored value
 (`prepare` text, or a state that holds no knobs); a value given in the `prepare` shell line or its parameter list wins.
 
+The box destinations 76, 77, 83 and 84 (the amplitude envelope's decay 1 and decay 2 times, the filter envelope's
+decay 2 and release times) are box destinations without a parameter yet, as 57 is.
+
 ## Box destinations (ids 14-24, 59-60)
 
 Each destination the core's boxes move is a parameter, so that a converter can map a plain source-to-destination box

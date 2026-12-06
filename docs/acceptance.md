@@ -508,6 +508,21 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   The clamp at 127 is code only (its takes are longer than the analysis window). The engine's own renders (`eng/`) are not
   a comparison: their decay 1 base is 0 where the takes' is 32, and their unlooped saw ends before the analysis's end
   window, so no engine-against-take table is given; the core test checks each box against the static index it lands on.
+- The amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77) and the filter envelope's decay 2 time
+  (83), span 128 index steps, read at note-on, and the filter envelope's release time (84), span 128 index steps, read at
+  the note-off: the reference's `_dtg_PvCtrlrElAegDcy1Time` (0x705fcc) and `_dtg_PvCtrlrElAegDcy2Time` (0x706048) sum the
+  box set's slots and clamp to -128..127, `_dtg_SetAeg` (0x702640) adds them to the element's time bytes (0x7027cc and
+  0x7028e8) and clamps the sum to 0..127; `_dtg_PvCtrlrElFegDcy2Time` (0x706330) is added by `_dtg_SetFeg` (0x707ed4, at
+  0x708560) and `_dtg_PvCtrlrElFegRlsTime` (0x7063ac) by `_dtg_SetFegRelease` (0x708714, at 0x708818), each sum clamped
+  to 0..127; the key-on set-up calls `_dtg_SetFeg` and `_dtg_SetAeg` (0x709700 and 0x709710), the key-off
+  `_dtg_KoffFeg` (0x7086d8, called from `_dtg_KeyOffNormVce` 0x709358 at 0x7093a4). Measured on the reference
+  (`data/measurements/box-dest-76-77-83-84-2026-12-07`, `esp4/`, one box ratio +16 from the mod wheel at base 32, the
+  wheel at 0, 64 and 127, a saw at 130.81 Hz through the probe's lowpass and filter envelope, the onset from a 65.41 Hz
+  marker, the times read as the static series `s_a1` / `s_a2` / `s_f2` / `s_fr` read them): span 128 index steps, read at
+  the note-on (76, 77, 83) or the note-off (84). Not rendered: the component did not load here today (the one render
+  attempted through `esp_seq` failed with `instantiate: Error Domain=NSOSStatusErrorDomain Code=-3000
+  "invalidComponentID"`), so the takes' numbers are not yet in this table; the core test checks each box against the
+  static index it lands on.
 - Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
   read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
