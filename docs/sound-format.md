@@ -1,6 +1,7 @@
 # Sound format v1
 
-A sound is one blob: element parameter sets in the reference's raw units, and what each element plays:
+A sound is one blob: element parameter sets in the reference's raw units (`docs/sound-parameters.md`
+lists every element and part parameter with its index, range and default), and what each element plays:
 either regions over sample references, or a waveform (an Oscairn Waveform file, named by its id) that
 the engine expands into regions when it prepares the sound. `core/sound.cpp` writes, reads, validates
 and expands it; the text form is for tests and hand-written sounds. Version 1 only adds to version 0:

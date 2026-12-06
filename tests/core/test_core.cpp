@@ -2228,9 +2228,91 @@ static void drumKit() {
     if (!std::strstr(err, "32 elements")) std::printf("  compile: %s\n", err);
 }
 
+// docs/sound-parameters.md agrees with the parameter tables: every kParamDefs and kPartParamDefs entry
+// has a row in the right table at the right position with the same index, id, lo, hi and default; each
+// table has exactly kParamCount / kPartParamCount rows and no other row. The meaning column is not checked.
+static void soundParametersDoc() {
+    FILE* f = std::fopen(PCM_SOURCE_DIR "/docs/sound-parameters.md", "rb");
+    CHECK(f != nullptr);
+    if (!f) return;
+    std::string doc;
+    char buf[4096];
+    for (size_t k; (k = std::fread(buf, 1, sizeof buf, f)) > 0;) doc.append(buf, k);
+    std::fclose(f);
+    struct Row { long index; std::string id; long lo, hi, def; };
+    std::vector<Row> elementRows, partRows;
+    std::vector<Row>* table = nullptr;
+    auto trim = [](std::string s) {
+        size_t a = s.find_first_not_of(" \t");
+        size_t b = s.find_last_not_of(" \t");
+        return a == std::string::npos ? std::string() : s.substr(a, b - a + 1);
+    };
+    size_t at = 0;
+    while (at < doc.size()) {
+        size_t end = doc.find('\n', at);
+        if (end == std::string::npos) end = doc.size();
+        std::string line = doc.substr(at, end - at);
+        at = end + 1;
+        if (!line.empty() && line.back() == '\r') line.pop_back();  // a CRLF checkout (Windows)
+        if (line.rfind("## ", 0) == 0) {
+            const std::string h = line.substr(3);
+            table = h == "Element parameters" ? &elementRows : h == "Part parameters" ? &partRows : nullptr;
+            continue;
+        }
+        if (!table || line.rfind("| ", 0) != 0) continue;
+        // cells: | index | id | range | default | meaning | (cells[0] is empty, the line starts with '|')
+        std::vector<std::string> cells;
+        for (size_t p = 0;;) {
+            const size_t q = line.find('|', p);
+            cells.push_back(line.substr(p, q == std::string::npos ? std::string::npos : q - p));
+            if (q == std::string::npos) break;
+            p = q + 1;
+        }
+        if (cells.size() < 6) continue;
+        const std::string idx = trim(cells[1]);
+        if (idx == "index") continue;                              // the header row
+        if (idx.find_first_not_of('-') == std::string::npos) continue;  // the separator row
+        char* e = nullptr;
+        const long index = std::strtol(idx.c_str(), &e, 10);
+        if (e == idx.c_str() || *e != 0) continue;                 // not a number: not a row
+        std::string id;
+        for (const char c : cells[2]) if (c != '`') id.push_back(c);
+        id = trim(id);
+        const std::string range = trim(cells[3]);
+        const size_t dd = range.find("..");
+        if (dd == std::string::npos) continue;
+        char* e1 = nullptr;
+        char* e2 = nullptr;
+        const long lo = std::strtol(range.c_str(), &e1, 10);
+        const long hi = std::strtol(range.c_str() + dd + 2, &e2, 10);
+        if (e1 != range.c_str() + dd || e2 == range.c_str() + dd + 2 || *e2 != 0) continue;
+        char* e3 = nullptr;
+        const long def = std::strtol(trim(cells[4]).c_str(), &e3, 10);
+        if (*e3 != 0) continue;
+        table->push_back(Row{index, id, lo, hi, def});
+    }
+    for (int part = 0; part < 2; ++part) {
+        const std::vector<Row>& rows = part ? partRows : elementRows;
+        const int count = part ? int(kPartParamCount) : int(kParamCount);
+        if (rows.size() != size_t(count)) {
+            ++failures;
+            std::printf("  docs/sound-parameters.md: the %s table has %zu rows, want %d\n", part ? "part" : "element", rows.size(), count);
+        }
+        for (int i = 0; i < count && i < int(rows.size()); ++i) {
+            const ParamDef& def = part ? kPartParamDefs[i] : kParamDefs[i];
+            const Row& r = rows[i];
+            if (r.index != i || r.id != def.id || r.lo != def.lo || r.hi != def.hi || r.def != def.def) {
+                ++failures;
+                std::printf("  docs/sound-parameters.md: %s row %d is | %ld | %s | %ld..%ld | %ld |, want | %d | %s | %d..%d | %d |\n",
+                            part ? "part" : "element", i, r.index, r.id.c_str(), r.lo, r.hi, r.def, i, def.id, def.lo, def.hi, def.def);
+            }
+        }
+    }
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
-        {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
+        {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
         {"release_shape", releaseShape}, {"quiet_end", quietEnd}, {"starts_and_splits", startsAndSplits}, {"loops", loops}, {"stereo_and_rates", stereoAndRates},
         {"pan_laws", panLaws}, {"filter_types_4_5", filterTypes45}, {"filter_types", filterTypes}, {"element_eq", elementEq},
         {"kernel_by_transposition", kernelByTransposition}, {"key_off_elements", keyOffElements}, {"half_damper", halfDamper},
