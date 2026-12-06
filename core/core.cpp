@@ -85,6 +85,8 @@ Filter filterOf(int type) noexcept {
     case 6: return Filter::HighHigh;
     case 7: return Filter::High;
     case 10: return Filter::Band;
+    case 8: return Filter::Band2;    // fitted to data/measurements/filter-types-2026-12-05b (docs/acceptance.md (t))
+    case 16: return Filter::Band2X2;  // the same twice the amplitude (+6 dB)
     default: return Filter::Thru;
     }
 }
@@ -94,9 +96,10 @@ Cost estimateCost(const PlanDesc& p) {
     // voices; the filtered plans while the filter envelope moves the cutoff (the costlier case).
     // [channels - 1][interp][filter]; the Hermite plans without the filter are derived, not measured.
     // (the kernel's figures measured with the 8-tap bank at 0.9.0; the Hermite figures as at 0.7.0, those of types 1, 2-3, 6, 7
-    // and 10 by type 0's difference)
-    static const double kVoice[2][2][kFilters] = {{{5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511}, {7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357}},
-                                                  {{6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667}, {8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309}}};
+    // and 10 by type 0's difference; type 8, two band sections in series like type 0's two low-pass sections, carries
+    // type 0's figure; type 16, one band section, is costed at type 8's, an over-estimate)
+    static const double kVoice[2][2][kFilters] = {{{5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511, 9080, 9080}, {7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357, 10985, 10985}},
+                                                  {{6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667, 12128, 12128}, {8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309, 13879, 13879}}};
     return {kVoice[p.channels == 2][p.interp == Interp::Sinc][int(p.filter)], 192};
 }
 
@@ -526,6 +529,19 @@ PV_INLINE vf highSection(const Coefs& q, vf x, vf& low1, vf& low2, vf& band1, vf
     band2 = q.c2m * band - q.c2 * band1; band1 = m1;
     return high;
 }
+// The same section's band-pass output (types 8 and 16): the state-variable filter's band tap
+// (band = kf x + (k - kf d) ... the middle output), the fork's design's band output. The same states
+// as section(): band1/band2 are the section's band delays, low1/low2 its low delays.
+PV_INLINE vf bandSection(const Coefs& q, vf x, vf& low1, vf& low2, vf& band1, vf& band2) {
+    const vf high = q.inv * x - q.ci * band1 - q.ki * low1;
+    const vf band = fma(q.kf, high, q.k * band1);
+    const vf low = fma(q.kfg, band, fma(q.kf, band1, q.k * low1));
+    const vf n1 = fma(q.c1m, low, low2 - q.c1 * low1);
+    low2 = q.c2m * low - q.c2 * low1; low1 = n1;
+    const vf m1 = fma(q.c1m, band, band2 - q.c1 * band1);
+    band2 = q.c2m * band - q.c2 * band1; band1 = m1;
+    return band;
+}
 // The one-pole low-pass (type 5): y = (f x + (1 - f) y') inv, y' the reference-rate delay of y (the
 // fork's designOnePole and run); its coefficients sit in the section's k (1 - f) inv and kf (f inv)
 PV_INLINE vf pole(const Coefs& q, vf x, vf& low1, vf& low2) {
@@ -567,6 +583,10 @@ PV_NOINLINE void designBoth(Filter f, const Lane& l, const FilterRate& fr) {
     switch (f) {
     case Filter::LowLow: design(l, fr); design<HINV, 0, true>(l, fr); break;
     case Filter::LowPole: design<CINV, 1, false, true>(l, fr); designPole<HINV>(l, fr); break;
+    // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t)): type 8 is two
+    // identical band sections at the cutoff; type 16 is one band section (its second design is unused)
+    case Filter::Band2: design<CINV, 0, false>(l, fr); design<HINV, 0, false>(l, fr); break;
+    case Filter::Band2X2: design<CINV, 0, false>(l, fr); break;
     default: design<CINV, 1, true>(l, fr); design<HINV, -1, true>(l, fr); break;  // Band
     }
 }
@@ -682,7 +702,8 @@ struct Kernel {
     }
     // the two sections in series, each channel's states in locals, then into the mix with its gain
     // ramp (a mono voice's one channel to both sides)
-    // K: the filter (int(Filter): 1 type 0, 2 types 4 and 10 (Band runs it), 3 type 5, 4 type 1, 5 types 2 and 3, 6 type 6, 7 type 7)
+    // K: the filter (int(Filter): 1 type 0, 2 types 4 and 10 (Band runs it), 3 type 5, 4 type 1, 5 types 2 and 3,
+    // 6 type 6, 7 type 7, 9 type 8 (Band2), 10 type 16 (Band2X2: the same twice the amplitude))
     template <int K> static PV_INLINE vf chain(const Coefs& q, const Coefs& h, vf x, vf& a1, vf& a2, vf& a3, vf& a4, vf& b1, vf& b2, vf& b3, vf& b4) {
         if constexpr (K == 1) return section(q, section(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
         else if constexpr (K == 2) return highSection(h, section(q, x, a1, a2, a3, a4), b1, b2, b3, b4);  // also Band (8)
@@ -690,6 +711,11 @@ struct Kernel {
         else if constexpr (K == 4) return section(h, section(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
         else if constexpr (K == 5) return pole(h, section(q, x, a1, a2, a3, a4), b1, b2);
         else if constexpr (K == 6) return highSection(q, highSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
+        // types 8 and 16 (fitted to data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t)): type 8 is
+        // two identical band sections in series at the cutoff; type 16 is one band section at twice the amplitude
+        // (+6 dB) - the measurement's peak sits at the filter's level with one section's -6 dB, so a single section
+        else if constexpr (K == 9) return bandSection(h, bandSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
+        else if constexpr (K == 10) return splat(2.0f) * bandSection(q, x, a1, a2, a3, a4);
         else return highSection(q, x, a1, a2, a3, a4);
     }
     // the element EQ's biquad (transposed direct form II): y = b0 x + s1; s1 = b1 x - a1 y + s2; s2 = b2 x - a2 y
@@ -838,7 +864,7 @@ using RunFn = void (*)(Pool&, Scratch&, int, vf*, vf*);
 template <int C, class I, int K, bool R> void runOf(Pool& p, Scratch& s, int n, vf* l, vf* r) { Kernel::run<C, I, K, R>(p, s, n, l, r); }
 // [routed][channels - 1][interp][filter]
 #define PCM_FILTERS(C, I, R) {runOf<C, I, 0, R>, runOf<C, I, 1, R>, runOf<C, I, 2, R>, runOf<C, I, 3, R>, runOf<C, I, 4, R>, runOf<C, I, 5, R>, \
-                             runOf<C, I, 6, R>, runOf<C, I, 7, R>, runOf<C, I, 2, R>}  /* Band runs type 4's chain */
+                             runOf<C, I, 6, R>, runOf<C, I, 7, R>, runOf<C, I, 2, R>, runOf<C, I, 9, R>, runOf<C, I, 10, R>}  /* Band runs type 4's chain; Band2/Band2X2 their own */
 #define PCM_KERNELS(R) {{PCM_FILTERS(1, Herm, R), PCM_FILTERS(1, Sinc, R)}, {PCM_FILTERS(2, Herm, R), PCM_FILTERS(2, Sinc, R)}}
 const RunFn kKernels[2][2][2][kFilters] = {PCM_KERNELS(false), PCM_KERNELS(true)};
 #undef PCM_KERNELS
@@ -1854,7 +1880,7 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
                     if (!moved) continue;
                     const Filter f = p.plan.filter;
                     if (f == Filter::PoleHigh) designPole(Lane{&p, int(o)}, rate_);
-                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band) designBoth(f, Lane{&p, int(o)}, rate_);
+                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band || f == Filter::Band2 || f == Filter::Band2X2) designBoth(f, Lane{&p, int(o)}, rate_);
                     else design(Lane{&p, int(o)}, rate_);
                 }
             const int c = p.plan.channels == 2 ? 1 : 0;
