@@ -1276,6 +1276,37 @@ static void controllerBoxes() {
     }
 }
 
+// Box source 2 (channel pressure; measured 2026-12-05, data/measurements/box-source-2-2026-12-05): pressure enters a
+// box through the same map as the wheel (acceptance (l)) and moves it while the note holds. The fine tune at ratio +63
+// reads the law's cents at the takes' values, and the sound is not reported by notCovered().
+static void boxSource2Pressure() {
+    const std::string tone = "region key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+    auto rig = [&](const std::string& part, double sr) {
+        return std::unique_ptr<Rig>(new Rig(("oscairn-sampler-sound/0\npart " + part + "\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\n" + tone).c_str(),
+                                            sine(44100, 441, 44100, 16384), 44100.f, sr));
+    };
+    // the takes' values and the law's cents (acceptance (l): c = 8 v up to 64, then 512 + (v - 64) x 512 / 63; output
+    // (c + o - 1024) x ratio / 8, o 1024 unipolar; the fine tune moves by trunc(output x 100 / 8192))
+    const int values[] = {0, 8, 16, 24, 32, 40, 48, 56, 64, 72, 80, 88, 96, 104, 112, 120, 127};
+    const double cents[] = {0, 6, 12, 18, 24, 30, 36, 43, 49, 55, 61, 67, 74, 80, 86, 92, 98};
+    for (double sr : {44100.0, 96000.0})  // the law is in cents: the same at another host rate
+        for (int k = 0; k < 17; ++k) {
+            auto r = rig("box1_src=2 box1_dst=68 box1_ratio=63", sr);
+            r->core->setSource(0, 2, float(values[k]) / 127.0f);
+            r->core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r->run(22050);
+            const double got = sineCents(o, 4410, 22050, 441, sr);
+            if (std::fabs(got - cents[k]) > 0.6) { ++failures; std::printf("  pressure %d at %.0f Hz: %.2f cents, the law %.0f\n", values[k], sr, got, cents[k]); }
+        }
+    {   // covered: notCovered() reports nothing for a box on source 2
+        std::unique_ptr<SoundData> d(new SoundData);
+        char err[256];
+        CHECK(readText("oscairn-sampler-sound/0\npart box1_src=2 box1_dst=68 box1_ratio=63\nsample s\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        Gap g[16];
+        CHECK(notCovered(*d, g, 16) == 0);
+    }
+}
+
 // The box curves (core/curves.inc, measured at the wheel's 128 values): through the controllers' map each lands on its values
 // at the wheel's values, straight between; against the published numbers (each curve's sum over the 128 values, and points the
 // three engines' tests read alike); the linear curve as before; a curve not measured still reported, a measured one not.
@@ -2052,7 +2083,7 @@ int main() {
         {"pan_laws", panLaws}, {"filter_types_4_5", filterTypes45}, {"filter_types", filterTypes}, {"element_eq", elementEq},
         {"kernel_by_transposition", kernelByTransposition}, {"key_off_elements", keyOffElements}, {"half_damper", halfDamper},
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
-        {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
+        {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_source_2_pressure", boxSource2Pressure}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger},
