@@ -289,6 +289,10 @@ public:
     // Element voices given up for want of streamed audio: shed because their stream was late, or not
     // started because every stream was taken. Any thread.
     uint32_t streamSheds() const { return streamSheds_.load(std::memory_order_relaxed); }
+    // Notes and layers refused because a limit is full: a note with no slot (kMaxVoices), a layer whose
+    // plan's pool is full (kPoolVoices), a region past a note's layer limit (kMaxLayers). Cumulative, like
+    // streamSheds_. Any thread.
+    uint32_t skippedNotes() const { return skippedNotes_.load(std::memory_order_relaxed); }
 
     uint32_t voiceCount() const;  // slots sounding
     // Nothing sounds or waits to start: render(frames) then does no more than advance(frames).
@@ -366,6 +370,7 @@ private:
     Stream streams_[kStreams];
     uint32_t nextStream_ = 0;
     std::atomic<uint32_t> streamSheds_{0};
+    std::atomic<uint32_t> skippedNotes_{0};
 };
 
 }  // namespace pcm
