@@ -2051,24 +2051,25 @@ static void skippedNotes() {
     auto times = [](const char* line, int n) { std::string s; for (int i = 0; i < n; ++i) s += line; return s; };
     const std::string head = "oscairn-sampler-sound/0\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\n";
     const std::string region = "region key=0-127 root=60 element=0 sample=0\n";
-    // three regions over every key on one sample: a note starts three layers, so 64 notes need 192 element
-    // voices of one plan and the pool (kPoolVoices) can hold 128
-    const std::string three = head + times(region.c_str(), 3);
+    // regions a note that overfill the pool: kPoolVoices / kMaxVoices layers a note fit exactly, one more
+    // overfills it (kPoolVoices is a multiple of kMaxVoices)
+    const uint32_t fit = kPoolVoices / kMaxVoices, over = fit + 1;
+    const std::string fits = head + times(region.c_str(), fit);
+    const std::string overfills = head + times(region.c_str(), over);
     for (double sr : {44100.0, 48000.0, 96000.0}) {
-        Rig r(three.c_str(), constant(int(sr), 16384), 48000.f, sr);
+        Rig r(overfills.c_str(), constant(int(sr), 16384), 48000.f, sr);
         CHECK(r.core->skippedNotes() == 0);
         for (uint32_t v = 0; v < kMaxVoices; ++v) r.core->noteOn(v, 0, 0, 60, 1.0f);
         CHECK(r.core->elementVoices() == kPoolVoices);  // the pool is full
-        CHECK(r.core->skippedNotes() == kMaxVoices * 3 - kPoolVoices);  // and what did not fit is counted
+        CHECK(r.core->skippedNotes() == kMaxVoices * over - kPoolVoices);  // and what did not fit is counted
         const uint32_t n = r.core->skippedNotes();
         r.core->noteOn(kMaxVoices, 0, 0, 60, 1.0f);  // no slot: a note refused
         CHECK(r.core->skippedNotes() == n + 1);
         r.core->noteOff(0);  // the note-off path changes nothing
         CHECK(r.core->skippedNotes() == n + 1);
     }
-    // two regions a note: 64 notes of two layers fill the pool exactly, nothing is refused
-    const std::string two = head + times(region.c_str(), 2);
-    Rig q(two.c_str(), constant(48000, 16384), 48000.f, 48000);
+    // fit regions a note: 64 notes of fit layers fill the pool exactly, nothing is refused
+    Rig q(fits.c_str(), constant(48000, 16384), 48000.f, 48000);
     for (uint32_t v = 0; v < kMaxVoices; ++v) q.core->noteOn(v, 0, 0, 60, 1.0f);
     CHECK(q.core->elementVoices() == kPoolVoices);
     CHECK(q.core->skippedNotes() == 0);
