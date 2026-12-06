@@ -1290,6 +1290,18 @@ static void controllerBoxes() {
             for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
             CHECK(a->run(44100) == b->run(44100));
         }
+        // two boxes on 81 sum (16 + 16 at wheel 64 from base 32: index 64; the takes' esp4/b81x2_a32_w064), and past 127
+        // the time plays as 127 (32 + 32 at wheel 127 from base 120; code only: _dtg_SetFeg clamps the byte plus the box
+        // sum; the time scaling clamps too, so this case holds without the clamp in cenv)
+        const std::string two = "box1_dst=81 box1_ratio=16 box2_src=1 box2_dst=81 box2_ratio=16";
+        struct { int base; float wheel; int steady; } sums[] = {{32, 64 / 127.f, 64}, {120, 1.0f, 127}};
+        for (auto& c : sums) {
+            auto a = rig(two, std::string(env) + "fileg_attack=" + std::to_string(c.base) + " fileg_decay1=0");
+            auto b = rig("", std::string(env) + "fileg_attack=" + std::to_string(c.steady) + " fileg_decay1=0");
+            a->core->setModWheel(0, c.wheel);
+            for (auto* x : {a.get(), b.get()}) x->core->noteOn(0, 0, 0, 60, 1.0f);
+            CHECK(a->run(44100) == b->run(44100));
+        }
     }
 }
 
