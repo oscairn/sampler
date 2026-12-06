@@ -2,7 +2,7 @@
 
 Per sound (a parameter event with a channel reaches the sounds that channel selects; without one, every selected
 sound). The ids are stable: a new parameter gets a new id, an id is never reused or renumbered. Every parameter but
-id 26 is automatable; the box destinations (ids 14-24) are also modulatable (`CLAP_PARAM_IS_MODULATABLE`). Id 26 is
+id 26 is automatable; the box destinations (ids 14-24, 59-60) are also modulatable (`CLAP_PARAM_IS_MODULATABLE`). Id 26 is
 the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 
 | id | name | patch-text key | range | default | what it does |
@@ -23,7 +23,7 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 21, 22 | Element LFO Pitch Depth, Element LFO Amp Depth | `elfo_pitch_mod`, `elfo_amp_mod` | -8192..8192 | 0 | the box destinations element LFO pitch / amplitude depth in box-output units (a full box is 8192), added to the boxes' outputs and the mod wheel's element LFO ratios before the depth law |
 | 23, 24 | AEG Attack, AEG Release | `attack`, `release` | -128..128 | 0 | the box destinations amplitude envelope attack (read at note-on) and release (read at the note-off), index steps |
 | 25 | Output Bus | `bus` | 0..8, stepped | 0 | the output port the sound plays on: 0 main, n sound bus n (see [Output ports](#output-ports)) |
-| 26 | Late Stream Sheds | (none) | 0..2^32-1, read-only | 0 | element voices the instance shed for want of streamed audio since it was made: a late stream, or no free stream (the count the plugin's `org.oscairn.sampler.streaming/draft-1` extension returns); the plugin sends a value change to the host when it moves (in `process`, or `flush`) |
+| 26 | Late Stream Sheds | (none) | 0..2^32-1, read-only, stepped | 0 | element voices the instance shed for want of streamed audio since it was made: a late stream, or no free stream (the count the plugin's `org.oscairn.sampler.streaming/draft-1` extension returns); the plugin sends a value change to the host when it moves (in `process`, or `flush`) |
 | 27-58 | Element 1-32 Level | `element1_level`..`element32_level` | -128..128 | 0 | one element's level (the sound's element n, in the order its elements are written): raw steps of the element level destination, see [Element levels](#element-levels-ids-27-58) |
 | 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [FEG times](#feg-times-ids-59-60) |
 
@@ -115,3 +115,16 @@ The CLAP state `oscairn-sampler-state 5` and the sound-contexts snapshot `oscair
 and 59-60 (not the modulation), then the sound. A state 4 (ids 0-25 and 27-58) still loads, with the FEG times at 0; so do
 a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
+
+## Hidden settings
+
+Environment variables the plugin reads, each at the line that reads it. An unset variable, or one with any other
+value, is the default.
+
+| name | values | default | what it does |
+|---|---|---|---|
+| `OSCAIRN_SAMPLER_MAX_VOICES` | a whole decimal number 1 to 64 | no cap | the instance's voice cap (`src/plugin.cpp:108`, `envCap(kEnvMaxVoices, kMaxDeviceVoices)`) |
+| `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (`src/plugin.cpp:109`, `envCap(kEnvMaxVoicesPerSound, kMaxDeviceVoicesPerSound)`) |
+| `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`src/plugin.cpp:131`, `core->setHermite`) |
+| `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`src/plugin.cpp:110`) |
+| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`src/loader.h:29`, `tracing()`) |
