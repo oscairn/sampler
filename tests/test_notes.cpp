@@ -327,6 +327,32 @@ TEST(box_sources_drive_their_boxes) {
     CHECK(whole > 0.01f && peak(a.L, a.L.size() - 1000) < 1e-4f * whole);
 }
 
+// A MIDI channel-pressure event (0xD0) moves a box while the note holds (box source 2, measured 2026-12-05,
+// data/measurements/box-source-2-2026-12-05): a box on the fine tune at ratio +63, the pressure at 0 then 127, the
+// pitch read in cents against the note's own frequency (the law's 0 and 98 cents, acceptance (l)).
+TEST(channel_pressure_moves_a_box) {
+    const std::string snd = "oscairn-sampler-sound/0\npart box1_src=2 box1_dst=68 box1_ratio=63\nsample sine.osp\n"
+                            "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\nregion key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    auto cents = [](const std::vector<float>& v) {
+        const size_t from = v.size() - 24000;
+        size_t first = 0, last = 0;
+        unsigned n = 0;
+        for (size_t i = from + 1; i < v.size(); ++i)
+            if (v[i - 1] < 0 && v[i] >= 0) { if (!n++) first = i; last = i; }
+        if (n < 2) return 0.0;
+        return 1200 * std::log2((kRate * double(n - 1) / double(last - first)) / 261.625565);
+    };
+    Inst a;
+    CHECK(a.load(stateWith(snd)));
+    a.block(128, {midi(0, 0xd0, 0, 0), on(0, 1, 0, 60, 1.0)});
+    a.run(24000);
+    const double lo = cents(a.L);
+    a.block(128, {midi(0, 0xd0, 127, 0)});
+    a.run(24000);
+    const double hi = cents(a.L);
+    if (!(std::fabs(lo) < 0.6 && std::fabs(hi - 98) < 0.6)) { ++g_failures; std::printf("  pressure: %.2f then %.2f cents, wanted 0 and 98\n", lo, hi); }
+}
+
 // Pitch bend moves the pitch by the part's bend range (default +2 / -2 semitones): the played 220 Hz sine, measured from
 // its positive-going zero crossings over the last half second, is two semitones up at full bend up and two down at full
 // bend down; the mod wheel with no box assigned changes nothing.
