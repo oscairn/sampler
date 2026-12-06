@@ -43,7 +43,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
 | Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range, voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1); portamento (measured, acceptance w) | micro tuning |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
-| Drum kits | - | not supported: the sound format has no drum-kit form, so every drum-kit part is muted |
+| Drum kits | a kit whose keys all play regions is played (a key on a waveform is refused until its pitch law is measured) | the converter writes no drum-kit form yet, so every drum-kit part is muted |
 
 ## 3. Coverage
 
@@ -58,8 +58,9 @@ Measured with Sampler 0.9.5 on 2026-11-17. Two sets of Performances of the refer
 The measurement is complete: every sampled part of the stock set was packed and checked on all of its regions
 (0 not measured).
 
-Drum kits are not supported at all today: the sound format has no drum-kit form, so all 701 drum-kit parts of the
-stock set (655 Performances) are muted.
+Drum kits have a sound-format form and the engine plays a kit whose keys all play regions (a key on a waveform is
+refused until its pitch law is measured); the converter writes no drum-kit form yet, so all 701 drum-kit parts of the
+stock set (655 Performances) are still muted.
 
 In the personal library, the sampled parts' mod-wheel controller boxes: 113 carried (56 in the engine's sound, 57 as
 host controls), 57 dropped (destinations the engine does not move yet, or host targets that do not exist yet).

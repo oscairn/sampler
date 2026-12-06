@@ -177,7 +177,7 @@ struct Compiled {
     Region region[kMaxRegions];
     SampleView sample[kMaxRegions];   // each region's sample
     PlanDesc plan[kMaxRegions];       // each region's (the interpolator is the core's choice)
-    Element element[kMaxElements];
+    Element element[kMaxKitKeys];
     float bendUp = 2, bendDown = -2;  // semitones at full bend
     int16_t velDepth = 64, velOffset = 64;  // the part's velocity sensitivity (raw)
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
@@ -206,6 +206,7 @@ struct Compiled {
         int8_t step[16] = {};         // the user wave's steps (as displayed)
     } lfo;
     bool select = false;              // an element plays by cycle, at random or by the switches (Core::noteOn)
+    bool kit = false;                 // a drum kit: its elements are keys, one per key; element selection does not apply
 };
 // Binds a parsed sound to its regions' audio (views[i] for region i). False when a region's audio is
 // missing or empty, a loop lies outside it, or frames it plays are neither in memory nor streamed
