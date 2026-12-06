@@ -51,7 +51,7 @@ inline constexpr uint32_t paramIndex(uint32_t id) { return id > kShedsId ? id - 
 // LFO's slot 1 depth (11, not a parameter), then the appended two (12, 13).
 inline constexpr bool isDest(uint32_t p) { return (p >= kDest0 && p <= kDestRelease) || (p >= kDestFegAttack && p <= kDestLast); }
 inline constexpr uint32_t destIndex(uint32_t p) { return p >= kDestFegAttack ? p - kDestFegAttack + (kDestRelease - kDest0 + 2) : p - kDest0; }
-inline constexpr uint32_t kDestCount = kDestRelease - kDest0 + 3;  // the destinations' offsets (the BoxDest count)
+inline constexpr uint32_t kDestCount = destIndex(kDestLast) + 1;  // the destinations' offsets (the BoxDest count, the last offset index + 1)
 struct ParamInfo { const char* name; const char* key; double min, max, def; bool stepped; };
 inline constexpr double kKnobDefault = 512.0 / 1023;  // the reference's default knob value
 inline constexpr ParamInfo kParams[kParamCount] = {
