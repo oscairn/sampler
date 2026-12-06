@@ -123,8 +123,8 @@ value, is the default.
 
 | name | values | default | what it does |
 |---|---|---|---|
-| `OSCAIRN_SAMPLER_MAX_VOICES` | a whole decimal number 1 to 64 | no cap | the instance's voice cap (`src/plugin.cpp:108`, `envCap(kEnvMaxVoices, kMaxDeviceVoices)`) |
-| `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (`src/plugin.cpp:109`, `envCap(kEnvMaxVoicesPerSound, kMaxDeviceVoicesPerSound)`) |
-| `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`src/plugin.cpp:131`, `core->setHermite`) |
-| `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`src/plugin.cpp:110`) |
-| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`src/loader.h:29`, `tracing()`) |
+| `OSCAIRN_SAMPLER_MAX_VOICES` | a whole decimal number 1 to 64 | no cap | the instance's voice cap (`src/plugin.cpp`, `envCap(kEnvMaxVoices, kMaxDeviceVoices)`) |
+| `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (`src/plugin.cpp`, `envCap(kEnvMaxVoicesPerSound, kMaxDeviceVoicesPerSound)`) |
+| `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`src/plugin.cpp`, `core->setHermite`) |
+| `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`src/plugin.cpp`, `decodeWhole`) |
+| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`src/loader.h`, `tracing()`) |
