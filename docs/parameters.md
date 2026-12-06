@@ -2,7 +2,7 @@
 
 Per sound (a parameter event with a channel reaches the sounds that channel selects; without one, every selected
 sound). The ids are stable: a new parameter gets a new id, an id is never reused or renumbered. Every parameter but
-id 26 is automatable; the box destinations (ids 14-24, 59-60) are also modulatable (`CLAP_PARAM_IS_MODULATABLE`). Id 26 is
+id 26 is automatable; the box destinations (ids 14-24, 59-64) are also modulatable (`CLAP_PARAM_IS_MODULATABLE`). Id 26 is
 the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 
 | id | name | patch-text key | range | default | what it does |
@@ -26,6 +26,7 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 26 | Late Stream Sheds | (none) | 0..2^32-1, read-only, stepped | 0 | element voices the instance shed for want of streamed audio since it was made: a late stream, or no free stream (the count the plugin's `org.oscairn.sampler.streaming/draft-1` extension returns); the plugin sends a value change to the host when it moves (in `process`, or `flush`) |
 | 27-58 | Element 1-32 Level | `element1_level`..`element32_level` | -128..128 | 0 | one element's level (the sound's element n, in the order its elements are written): raw steps of the element level destination, see [Element levels](#element-levels-ids-27-58) |
 | 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [FEG times](#feg-times-ids-59-60) |
+| 61, 62, 63, 64 | AEG Decay 1, AEG Decay 2, FEG Decay 2, FEG Release | `aeg_decay1`, `aeg_decay2`, `feg_decay2`, `feg_release` | -128..128 | 0 | the box destinations the amplitude envelope's decay 1 (76) and decay 2 (77) times, read at note-on, and the filter envelope's decay 2 (83, read at note-on) and release (84, read at the note-off) times, raw index steps; see [FEG times](#feg-times-ids-59-60) |
 
 A host passes no MIDI controller for the ribbon, the knobs or the switches (only CC 1, 2, 4, 11, 64-67, 120, 123 and
 pitch bend reach a plugin), so they are parameters. The maps were measured on the reference through a box on the fine
@@ -33,10 +34,7 @@ tune (`docs/acceptance.md` (m)): a stored knob value enters a box as itself, the
 the controllers' map, the switches as their controllers at 0 and 127. A knob starts at the sound's stored value
 (`prepare` text, or a state that holds no knobs); a value given in the `prepare` shell line or its parameter list wins.
 
-The box destinations 76, 77, 83 and 84 (the amplitude envelope's decay 1 and decay 2 times, the filter envelope's
-decay 2 and release times) are box destinations without a parameter yet, as 57 is.
-
-## Box destinations (ids 14-24, 59-60)
+## Box destinations (ids 14-24, 59-64)
 
 Each destination the core's boxes move is a parameter, so that a converter can map a plain source-to-destination box
 onto the host's control tree with a host-side curve instead of an in-engine box. Its value is an offset in the
@@ -46,8 +44,9 @@ amount in the same unit) adds to it. The sum, toward zero, joins the destination
 reaches every element (no element switch applies). So a modulation of a = m x span (m normalised, 1 a full box) moves
 the destination as a linear box whose output is m x 8192 does. A modulation is not saved, not shown as the value, and
 stays with the sound slot until the host changes it; a modulation for one note (a note id or a key) is not applied.
-The filter envelope's attack and decay 1 times (ids 59 and 60) are destinations too, but they are read at note-on, so
-they reach new notes only.
+The filter envelope's attack, decay 1 and decay 2 times (ids 59, 60 and 63) and the amplitude envelope's decay 1 and
+decay 2 times (ids 61 and 62) are destinations too, but they are read at note-on, so they reach new notes only; the
+filter envelope's release time (id 64) is read at the note-off.
 
 For a linear box both paths give the same result: the ABI test `modulation_sounds_as_the_equivalent_linear_box` plays
 the mod wheel at 127 through a box of ratio +8 on the cutoff against a modulation of 128.9 steps (128 toward zero) (and ratio +63 on
@@ -69,7 +68,7 @@ leaves the sound as it was, bit for bit. A value is cut toward zero to a whole s
 
 It reaches sounding voices as well as new notes: every sounding voice of the element re-reads it at its control step
 (every 16 frames) and ramps its gain linearly over the step, the same path as a box on the element level. Values are
-saved with the sound (state 5), and `sound_values` and `prepare` take them by id. Ids 27-58 follow the shed count's
+saved with the sound (state 6), and `sound_values` and `prepare` take them by id. Ids 27-58 follow the shed count's
 id 26 because that id was already in use when the element levels were added.
 
 ## FEG times (ids 59-60)
@@ -94,7 +93,7 @@ and its sound plays on Main.
 
 Parts sharing one instance (`oscairn.sound-snapshots/draft-4`): each part's sound has its own channel and Output Bus.
 `save_sound` writes one sound alone, as the Default of a whole snapshot, on every channel and on Main (Output Bus 0);
-`sound_values` gives ids 0-25, 27-58 and 59-60 of a sound no channel selects. A loaded state or snapshot selects its sound on every
+`sound_values` gives ids 0-25, 27-58 and 59-64 of a sound no channel selects. A loaded state or snapshot selects its sound on every
 channel (a CLAP state: from the next block). While a sound retires (no channel selects it) and the host gives a
 ring-out buffer, what it plays on Main goes into the buffer's channels 0 and 1, or 2 and 3 once `choke_retiring` fades
 it out over the choke time; what it plays on other ports stays there.
@@ -109,15 +108,15 @@ and other sounds of the instance on the same key, play on.
 ## Editor hints (`oscairn.ui`)
 
 Every parameter has a hint: Level (role level, priority 1), Pan (pan), Cutoff (cutoff, 2), Resonance (resonance, 3),
-Element Level (level 1), Filter EG Depth (filter envelope, 4), FEG Attack (filter attack) and FEG Decay 1 (filter
-decay); the element LFO depths are a group, AEG Attack (attack, 5), AEG Release (release, 6); the knobs are one group, the ribbon with the switches another (the switches as switches), the
+Element Level (level 1), Filter EG Depth (filter envelope, 4), FEG Attack (filter attack), FEG Decay 1 (filter
+decay) and FEG Release (filter release); the element LFO depths are a group, AEG Attack (attack, 5), AEG Release (release, 6); the knobs are one group, the ribbon with the switches another (the switches as switches), the
 tunings with the high-pass cutoff a third; Output Bus has the output bus role (`OSCAIRN_ROLE_OUTPUT_BUS`).
 
 ## State
 
-The CLAP state `oscairn-sampler-state 5` and the sound-contexts snapshot `oscairn-sampler-contexts/5` save ids 0-25, 27-58
-and 59-60 (not the modulation), then the sound. A state 4 (ids 0-25 and 27-58) still loads, with the FEG times at 0; so do
-a state 3 (ids 0-25), a state 2 (ids 0-24)
+The CLAP state `oscairn-sampler-state 6` and the sound-contexts snapshot `oscairn-sampler-contexts/6` save ids 0-25, 27-58
+and 59-64 (not the modulation), then the sound. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
+at 0; so do a state 4 (ids 0-25 and 27-58), a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
 
 ## Hidden settings
