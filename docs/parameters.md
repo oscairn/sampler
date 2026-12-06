@@ -113,5 +113,5 @@ tunings with the high-pass cutoff a third; Output Bus has the output bus role (`
 
 The CLAP state `oscairn-sampler-state 5` and the sound-contexts snapshot `oscairn-sampler-contexts/5` save ids 0-25, 27-58
 and 59-60 (not the modulation), then the sound. A state 4 (ids 0-25 and 27-58) still loads, with the FEG times at 0; so do
-a state 3 (ids 0-25) and a state 2 (ids 0-24)
+a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
