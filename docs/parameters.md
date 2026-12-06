@@ -60,6 +60,7 @@ destination beyond what was measured, as a knob can.
 
 Each element has a level parameter of its own, so that a host can move the elements of a sound separately without a
 controller box: element n of the sound (n from 1, in the order the sound lists its elements; 32 at most) is id 26 + n.
+A drum kit's keys past the 32nd have no element level parameter.
 The value is an offset in the element level destination's raw steps, the unit of id 16: it adds to id 16 and to the
 element's boxes before their sum is clamped to +-128, and the element's level index is its `amp_level` plus that sum,
 within 0..127. So the level law underneath is the element level's own, (index / 127)^2 on a 0.375 dB grid, with

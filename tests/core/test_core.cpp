@@ -2281,10 +2281,11 @@ static void drumKit() {
     std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
     for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
     refused(kit74, "too many elements");
-    // playback is not built: compile() refuses a kit, and a sound with more elements than the core plays
+    // a kit whose keys all play regions is played; a kit with a key on a waveform is refused (its pitch law is not
+    // measured), and a sound that is not a kit with more than 32 elements is still refused
     std::unique_ptr<Compiled> c(new Compiled);
-    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "drum kit"));
-    if (!std::strstr(err, "drum kit")) std::printf("  compile: %s\n", err);
+    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "waveform"));
+    if (!std::strstr(err, "waveform")) std::printf("  compile: %s\n", err);
     std::unique_ptr<SoundData> over(new SoundData);
     over->elements = 33;
     CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "32 elements"));

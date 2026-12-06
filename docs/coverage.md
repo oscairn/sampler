@@ -173,7 +173,7 @@ starting with "no" are reported at every value but the default (any other start:
 | Output ports (where the elements' insertion routing goes) | yes: `split_outputs` (set by the converter): 1 puts each element on its connection's port (0 main / thru, 1 to insertion A, 2 to insertion B); 0, or a host that gives the main port only, sums everything on the main port | structural | ABI test `output_ports` (the main port alone carries the split ports' sum, sample for sample) |
 | Part EQ, insertion effects, sends, dry level, output select | the host's effects chain, outside this plugin | - | - |
 | Arpeggio, step sequencer, controller receive/transmit switches | the host's | - | - |
-| Drum Kit | no: `drum_kit` (1: the sound's elements are drum keys, one per key, at most 73; playback is not built) | - | - |
+| Drum Kit | partial: `drum_kit` (1: the sound's elements are drum keys, one per key, at most 73; a key that plays regions is played, a key on a waveform is refused until its pitch law is measured) | - | - |
 
 ## Regions, samples, rates
 
