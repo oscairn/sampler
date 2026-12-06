@@ -380,7 +380,10 @@ float boxCurveAt(int curve, float c) noexcept
 // the filter envelope's attack and decay 1 times 128 index steps (data/measurements/box-dest-81-82-2026-12-05: at base 32
 // a ratio +16 box at wheel 64 and +32 at wheel 64 or +16 at 127 each move both times by their number of steps, the wheel
 // at 0 nothing; read at note-on, the wheel set before each note)
-const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128 };
+// the amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) 128 index
+// steps, read at note-on, and the filter envelope's release time (84) 128 index steps, read at the note-off
+// (the reference's code reads them as it reads 81 and 82, see measured.h; no takes show the span yet)
+const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
 {
@@ -398,6 +401,10 @@ int boxDest(int ref) noexcept
     case 82: return BoxFegDecay1;   // and its decay 1 time, the same
     case 75: return BoxAegAttack;
     case 78: return BoxAegRelease;
+    case 76: return BoxAegDecay1;   // the amplitude envelope's decay 1 time, index steps (the reference clamps the sum to 0..127)
+    case 77: return BoxAegDecay2;   // and its decay 2 time, the same
+    case 83: return BoxFegDecay2;   // the filter envelope's decay 2 time, the same as 81 and 82
+    case 84: return BoxFegRelease;  // and its release time, the same steps read at the note-off (as 78)
     case 57: return BoxLfoDepth1;
     default: return -1;
     }

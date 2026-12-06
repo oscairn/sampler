@@ -508,6 +508,18 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   The clamp at 127 is code only (its takes are longer than the analysis window). The engine's own renders (`eng/`) are not
   a comparison: their decay 1 base is 0 where the takes' is 32, and their unlooped saw ends before the analysis's end
   window, so no engine-against-take table is given; the core test checks each box against the static index it lands on.
+- The amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77) and the filter envelope's decay 2 time
+  (83), span 128 index steps, read at note-on, and the filter envelope's release time (84), span 128 index steps, read at
+  the note-off: the reference's `_dtg_PvCtrlrElAegDcy1Time` (0x705fcc) and `_dtg_PvCtrlrElAegDcy2Time` (0x706048) sum the
+  box set's slots and clamp to -128..127, `_dtg_SetAeg` (0x702640) adds them to the element's time bytes (0x7027cc and
+  0x7028e8) and clamps the sum to 0..127; `_dtg_PvCtrlrElFegDcy2Time` (0x706330) is added by `_dtg_SetFeg` (0x707ed4, at
+  0x708560) and `_dtg_PvCtrlrElFegRlsTime` (0x7063ac) by `_dtg_SetFegRelease` (0x708714, at 0x708818), each sum clamped
+  to 0..127; the key-on set-up calls `_dtg_SetFeg` and `_dtg_SetAeg` (0x709700 and 0x709710), the key-off
+  `_dtg_KoffFeg` (0x7086d8, called from `_dtg_KeyOffNormVce` 0x709358 at 0x7093a4). Code only, not measured: the reference
+  was rendered with the probe in `data/measurements/box-dest-76-77-83-84-2026-12-07` (84 takes, `esp4/`), but its takes show
+  no envelope time (every onset-to-peak and peak-to-half time reads 0-5 ms, noise, and the static series do not order by
+  index), so the span, the sum of two boxes and the read time are the reference's code's (above), not takes'; the core test
+  checks each box against the static index it lands on. A probe that shows the times is still to be written.
 - Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
   read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
