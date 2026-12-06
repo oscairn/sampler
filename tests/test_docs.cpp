@@ -190,7 +190,9 @@ bool parseRange(const std::string& cell, Range& r) {
     return number(a, r.min) && number(b, r.max);
 }
 
-// The keys of src/engine.h's kParams, in index order (the ELEMENT_LEVEL macro included).
+// The keys of src/engine.h's kParams, in index order: a literal entry's key, or the key the
+// ELEMENT_LEVEL(n) macro gives (the macro's replacement list is not parsed, so its key is the one
+// the macro defines).
 std::vector<std::string> paramKeys(const std::string& source) {
     std::vector<std::string> keys;
     const size_t begin = source.find("kParams[kParamCount] = {");
@@ -201,8 +203,7 @@ std::vector<std::string> paramKeys(const std::string& source) {
     const std::regex re(R"re(\{"([^"]*)", "([^"]*)",|ELEMENT_LEVEL\(([0-9]+)\))re");
     for (std::sregex_iterator it(body.begin(), body.end(), re), last; it != last; ++it) {
         const auto& m = *it;
-        if (m[1].matched) keys.push_back(m[2]);
-        else keys.push_back(std::string("element") + m[3].str() + "_level");
+        keys.push_back(m[1].matched ? m[2].str() : std::string("element") + m[3].str() + "_level");
     }
     return keys;
 }
