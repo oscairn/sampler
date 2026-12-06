@@ -61,7 +61,7 @@ TEST(saved_states_of_every_version_open) {
             // It plays as the same sound and values saved by the newest published format do, and as it does when
             // saved again by this build.
             Stream again; CHECK(a.contexts->state->save(a.p, &again.out));
-            CHECK(again.data.rfind("oscairn-sampler-contexts/4\n", 0) == 0 && open(b, again.data) && open(c, newest));
+            CHECK(again.data.rfind("oscairn-sampler-contexts/5\n", 0) == 0 && open(b, again.data) && open(c, newest));
             const auto ra = play(a), rb = play(b), rc = play(c);
             double diff = 0, loud = 0;
             for (size_t i = 0; i < ra.size(); ++i) { diff = std::max({diff, double(std::fabs(ra[i] - rb[i])), double(std::fabs(ra[i] - rc[i]))}); loud = std::max(loud, double(std::fabs(ra[i]))); }

@@ -285,7 +285,7 @@ TEST(init_library_snapshot_is_read) {
     Stream o; o.data = old;
     CHECK(b.contexts->state->load(b.p, &o.in));
     Stream sa, sb; CHECK(a.contexts->state->save(a.p, &sa.out) && b.contexts->state->save(b.p, &sb.out));
-    CHECK(sa.data == sb.data && sb.data.rfind("oscairn-sampler-contexts/4\n", 0) == 0);
+    CHECK(sa.data == sb.data && sb.data.rfind("oscairn-sampler-contexts/5\n", 0) == 0);
     const auto ra = play(a), rb = play(b);
     CHECK(ra == rb && *std::max_element(ra.begin(), ra.end()) > 0.01f);
     Stream o2; o2.data = old; uint32_t sel[16]; char msg[128];

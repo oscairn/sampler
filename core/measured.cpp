@@ -377,7 +377,10 @@ float boxCurveAt(int curve, float c) noexcept
 // the release read at the note-off (the wheel moved during the hold), the attack at note-on (inferred))
 // the part LFO's slot 1 depth 128 depth steps (the wheel through boxes of +32, +63, +127 and -32 at depths 0, 32 and 96:
 // each box truncated toward zero, 45 wheel steps within 0.1 depth step of the law; round 6, batch N)
-const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128 };
+// the filter envelope's attack and decay 1 times 128 index steps (data/measurements/box-dest-81-82-2026-12-05: at base 32
+// a ratio +16 box at wheel 64 and +32 at wheel 64 or +16 at 127 each move both times by their number of steps, the wheel
+// at 0 nothing; read at note-on, the wheel set before each note)
+const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
 {
@@ -391,6 +394,8 @@ int boxDest(int ref) noexcept
     case 79: return BoxFegDepth;
     case 64: return BoxElfoPitch;
     case 65: return BoxElfoAmp;
+    case 81: return BoxFegAttack;   // the filter envelope's attack time, index steps (the reference clamps the sum to -128..127)
+    case 82: return BoxFegDecay1;   // and its decay 1 time, the same
     case 75: return BoxAegAttack;
     case 78: return BoxAegRelease;
     case 57: return BoxLfoDepth1;

@@ -497,9 +497,19 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   source stepped 0, 8, ..., 120, 127 every 0.3 s; the pressure take equals the wheel take at every value, largest
   difference 0.5 cent; ratio -64 and the bipolar box follow the law within 3.0 cents, the sine's own +1.5 cent offset
   inside every error).
-- Not measured or not built: the boxes on the envelope times and depths (the filter envelope's depth did not move while
-  a note held: read at note-on, not verified), the element LFO, pan, the part LFO. The knobs,
-  ribbon and switches: (m).
+- The filter envelope's attack and decay 1 times (destinations 81 and 82; `data/measurements/box-dest-81-82-2026-12-05`,
+  `esp3/`, one box ratio +16 from the mod wheel, a saw at 130.81 Hz through the probe's lowpass and filter envelope, the
+  onset from a 65.41 Hz marker, the times read as the static series `s_atk` / `s_dcy` reads them): span 128 index steps,
+  read at note-on. Wheel 0 plays the base index, wheel 64 adds 16 steps and wheel 127 adds 32 (attack 15.0 / 90.0 / 525.0
+  ms against the static 32 / 48 / 64; decay 1 15.0 / 107.5 / 710.0 against 32 / 48 / 64). The reference sums the box
+  set's slots and clamps to -128..127 (`_dtg_PvCtrlrElFegAtkTime` 0x706238, `_dtg_PvCtrlrElFegDcy1Time` 0x7062b4);
+  `_dtg_SetFeg` 0x707ed4 adds them to the element's time byte at the key-on set-up (0x709700) and clamps it to 0..127.
+  Two boxes of +16 on 81 at wheel 64 from base 32 (`jobs4.txt`, `esp4/`) take 537.5 ms, the static 64 (522.5): the sum.
+  The clamp at 127 is code only (its takes are longer than the analysis window). The engine's own renders (`eng/`) are not
+  a comparison: their decay 1 base is 0 where the takes' is 32, and their unlooped saw ends before the analysis's end
+  window, so no engine-against-take table is given; the core test checks each box against the static index it lands on.
+- Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
+  read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
   the element's switch, a curve, the bend as a source; cutoff and level boxes equal to their static settings), core test
   `box_source_2_pressure` (the fine tune at the takes' pressure values, and the sound not reported) and the

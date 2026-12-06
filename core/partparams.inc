@@ -202,3 +202,6 @@ X(PartKeyAssign, "key_assign", 0, 1, 1)
 // defaults, full-time and rate 1. Appended: every part parameter index before them keeps its meaning
 X(PartPortamentoMode, "portamento_mode", 0, 1, 1)
 X(PartPortamentoTimeMode, "portamento_time_mode", 0, 3, 0)
+// sound format v1 drum kits (docs/sound-format.md, "Drum kits"): 1 the sound's elements are drum keys, one per key
+// (note removed)
+X(PartDrumKit, "drum_kit", 0, 1, 0)
