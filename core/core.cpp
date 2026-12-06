@@ -108,6 +108,10 @@ Cost estimateCost(const PlanDesc& p) {
 bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* error, size_t cap) {
     auto fail = [&](const char* fmt, unsigned a, unsigned b) { if (error && cap) std::snprintf(error, cap, fmt, a, b); out.loaded = false; return false; };
     out.loaded = false;
+    // the drum-kit form is not built: a kit's elements are drum keys (docs/sound-format.md, "Drum kits"), and a
+    // parsed sound holds up to kMaxKitKeys of them while the core plays kMaxElements
+    if (d.part[PartDrumKit]) return fail("a drum kit: playback is not built", 0, 0);
+    if (d.elements > kMaxElements) return fail("a sound with more than 32 elements: playback is not built", unsigned(d.elements), 0);
     out.regions = d.regions;
     for (uint32_t e = 0; e < d.elements; ++e) {
         out.element[e] = d.element[e];
