@@ -61,6 +61,33 @@ TEST(state_round_trip_is_byte_identical) {
     CHECK(d2.load(d1.save()) && d2.save() == d1.save());
 }
 
+// A state 5 (the format before the envelope times, ids 61-64) still opens: the four new parameters read 0 and the
+// values before them are unchanged.
+TEST(state_5_opens_with_the_envelope_times_at_zero) {
+    Inst a;
+    a.block(128, {param(0, 0, 0.3), param(0, 60, 12)});
+    const std::string s = a.save();
+    // The values are the first 64 space-separated tokens after the header, then the sound text: keep the first 60 and
+    // drop the four appended (ids 61-64).
+    auto skip = [&s](size_t& q) { while (q < s.size() && s[q] == ' ') ++q; while (q < s.size() && s[q] != ' ') ++q; };
+    const size_t head = s.find('\n') + 1;
+    size_t cut = head;
+    for (int k = 0; k < 60; ++k) skip(cut);
+    const size_t keep = cut;
+    for (int k = 0; k < 4; ++k) skip(cut);
+    CHECK(cut > keep);
+    const std::string old = "oscairn-sampler-state 5\n" + s.substr(head, keep - head) + s.substr(cut);
+    Inst b;
+    CHECK(b.load(old));
+    CHECK_EQ(b.value(61), 0.0);
+    CHECK_EQ(b.value(62), 0.0);
+    CHECK_EQ(b.value(63), 0.0);
+    CHECK_EQ(b.value(64), 0.0);
+    CHECK(std::fabs(b.value(0) - 0.3) < 1e-6);
+    CHECK_EQ(b.value(60), 12.0);
+    CHECK(b.save() == s);  // the values before the envelope times are unchanged
+}
+
 TEST(state_refuses_what_is_malformed) {
     Inst a;
     a.block(128, {param(0, 0, 0.3)});
