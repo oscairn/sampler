@@ -2414,12 +2414,13 @@ static void drumKitPlayback() {
             const auto o = r.run(int(sr / 2));
             const double got = sineCents(o, int(sr / 10), int(sr / 2), 441, sr);
             if (std::fabs(got - want[k]) > 1.0) { ++failures; std::printf("  kit key %d at %.0f Hz: %.2f cents, want %.0f\n", keys[k], sr, got, want[k]); }
-            // note-off enters the release: the output decays after it, not only note-on sounds
+            // note-off enters the release: the output decays after it, not only note-on sounds (both channels: a
+            // release that reached only one of them must fail here as well)
             r.core->noteOff(0);
             const auto tail = r.run(int(sr / 2));
             double near = 0, far = 0;
-            for (int i = 0; i < int(sr / 20); ++i) near = std::max(near, std::fabs(double(tail[size_t(2 * i)])));
-            for (int i = int(sr / 2) - int(sr / 20); i < int(sr / 2); ++i) far = std::max(far, std::fabs(double(tail[size_t(2 * i)])));
+            for (int i = 0; i < int(sr / 20); ++i) near = std::max(near, std::max(std::fabs(double(tail[size_t(2 * i)])), std::fabs(double(tail[size_t(2 * i + 1)]))));
+            for (int i = int(sr / 2) - int(sr / 20); i < int(sr / 2); ++i) far = std::max(far, std::max(std::fabs(double(tail[size_t(2 * i)])), std::fabs(double(tail[size_t(2 * i + 1)]))));
             if (!(far < 0.1 * near)) { ++failures; std::printf("  kit key %d at %.0f Hz: release %.4g then %.4g\n", keys[k], sr, near, far); }
         }
         // a key with no element (61) plays nothing
@@ -2443,6 +2444,20 @@ static void drumKitPlayback() {
             if (!(peak > 0.01)) { ++failures; std::printf("  full kit key %d at %.0f Hz: peak %.4g\n", key, sr, peak); }
             const double got = sineCents(o, int(sr / 10), int(sr / 4) - 1, 441, sr);
             if (std::fabs(got) > 1.0) { ++failures; std::printf("  full kit key %d at %.0f Hz: %.2f cents, want 0\n", key, sr, got); }
+        }
+        // the element level offset (the Element 1-32 Level parameters) does not reach a kit's keys past the 32nd:
+        // elementOffset_ is [kMaxSounds][kMaxElements] (pcore.h), so element 32 (the first past the end) and 72 (the
+        // last) on sound 0 read sound 1's element 0 and sound 2's element 8 unless control()'s guard holds; a voice
+        // reads the element offsets only with mods (offsetOn_), so both voices get the same sound offset and only b's
+        // element offset differs
+        for (int key : {56, 96}) {
+            Rig a(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            Rig b(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            for (Rig* r : {&a, &b}) { r->core->setGain(0, 1, 0); r->core->setOffset(0, laws::BoxLevel, 1.0f); }
+            b.core->setElementOffset(uint32_t(key - 24) / kMaxElements, uint32_t(key - 24) % kMaxElements, -1200.0f);
+            a.core->noteOn(0, 0, 0, key, 1.0f);
+            b.core->noteOn(0, 0, 0, key, 1.0f);
+            CHECK(a.run(int(sr / 4)) == b.run(int(sr / 4)));
         }
     }
     // compile() refuses a kit with a key on a waveform (its pitch law is not measured)
