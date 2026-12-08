@@ -285,7 +285,7 @@ TEST(parameters_md_matches_the_plugin_parameters) {
     for (const auto& r : doc) {
         for (const uint32_t id : r.ids) {
             if (!docIds.insert(id).second) fail("doc row id " + std::to_string(id) + " is listed twice");
-            bool has = id == 26;
+            bool has = false;
             for (uint32_t i = 0; i < count; ++i) has = has || info[i].id == id;
             if (!has) fail("doc row id " + std::to_string(id) + ": the plugin has no such parameter");
         }
@@ -296,8 +296,17 @@ TEST(parameters_md_matches_the_plugin_parameters) {
 
     // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none).
     const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/src/engine.h"));
-    if (keys.size() != size_t(count - 1))
-        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none)");
+    if (keys.size() != size_t(count - 1)) {
+        std::string which;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t k = info[i].id > 26 ? info[i].id - 1 : info[i].id;
+            if (k >= keys.size()) {
+                which = "parameter " + std::to_string(info[i].id) + " (" + info[i].name + ")";
+                break;
+            }
+        }
+        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none)" + (which.empty() ? "" : "; first without a key: " + which));
+    }
 
     // The modulatable ids, from the doc's sentence ("the box destinations (ids 14-24, 59-60) are
     // also modulatable").
@@ -314,7 +323,9 @@ TEST(parameters_md_matches_the_plugin_parameters) {
             }
         }
     }
-    if (modulatable.empty()) fail("the doc names no modulatable ids");
+    if (modulatable.empty())
+        fail(mod == std::string::npos ? "the doc has no \"modulatable\" sentence naming the ids"
+                                      : "the doc's \"modulatable\" sentence has no id list the test can read");
 
     for (uint32_t i = 0; i < count; ++i) {
         const clap_param_info_t& p = info[i];
