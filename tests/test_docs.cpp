@@ -7,6 +7,8 @@
 // read from src/*.cpp and src/*.h against the "## Hidden settings" table (both directions).
 // Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
 // value"), and the hidden settings' values, default and what-it-does columns (free text).
+// The two tests report drift through fail() (a CHECK prints only its file:line, which cannot name
+// the parameter or field that drifted), so a failed check names the id, the field and both values.
 #include <dirent.h>
 #include <algorithm>
 #include <cmath>
