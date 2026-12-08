@@ -25,8 +25,8 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 25 | Output Bus | `bus` | 0..8, stepped | 0 | the output port the sound plays on: 0 main, n sound bus n (see [Output ports](#output-ports)) |
 | 26 | Late Stream Sheds | (none) | 0..2^32-1, read-only, stepped | 0 | element voices the instance shed for want of streamed audio since it was made: a late stream, or no free stream (the count the plugin's `org.oscairn.sampler.streaming/draft-1` extension returns); the plugin sends a value change to the host when it moves (in `process`, or `flush`) |
 | 27-58 | Element 1-32 Level | `element1_level`..`element32_level` | -128..128 | 0 | one element's level (the sound's element n, in the order its elements are written): raw steps of the element level destination, see [Element levels](#element-levels-ids-27-58) |
-| 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [FEG times](#feg-times-ids-59-60) |
-| 61, 62, 63, 64 | AEG Decay 1, AEG Decay 2, FEG Decay 2, FEG Release | `aeg_decay1`, `aeg_decay2`, `feg_decay2`, `feg_release` | -128..128 | 0 | the box destinations the amplitude envelope's decay 1 (76) and decay 2 (77) times, read at note-on, and the filter envelope's decay 2 (83, read at note-on) and release (84, read at the note-off) times, raw index steps; see [FEG times](#feg-times-ids-59-60) |
+| 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [Envelope times](#envelope-times-ids-59-64) |
+| 61, 62, 63, 64 | AEG Decay 1, AEG Decay 2, FEG Decay 2, FEG Release | `aeg_decay1`, `aeg_decay2`, `feg_decay2`, `feg_release` | -128..128 | 0 | the box destinations the amplitude envelope's decay 1 (76) and decay 2 (77) times, read at note-on, and the filter envelope's decay 2 (83, read at note-on) and release (84, read at the note-off) times, raw index steps; see [Envelope times](#envelope-times-ids-59-64) |
 
 A host passes no MIDI controller for the ribbon, the knobs or the switches (only CC 1, 2, 4, 11, 64-67, 120, 123 and
 pitch bend reach a plugin), so they are parameters. The maps were measured on the reference through a box on the fine
@@ -71,13 +71,24 @@ It reaches sounding voices as well as new notes: every sounding voice of the ele
 saved with the sound (state 6), and `sound_values` and `prepare` take them by id. Ids 27-58 follow the shed count's
 id 26 because that id was already in use when the element levels were added.
 
-## FEG times (ids 59-60)
+## Envelope times (ids 59-64)
 
 The filter envelope's attack and decay 1 times are box destinations 81 and 82 (raw index steps, span 128, read at
 note-on as the reference reads them: `_dtg_PvCtrlrElFegAtkTime` 0x706238 and `_dtg_PvCtrlrElFegDcy1Time` 0x7062b4 sum
 the box set's slots, `_dtg_SetFeg` 0x707ed4 adds them to the element's time byte). Ids 59 and 60 are appended after the
 element levels; a value is an offset in the same raw steps, added to the element's time and clamped before the time
 scaling, and a modulation adds to it as any destination's does. A note already sounding does not follow a change.
+
+The amplitude envelope's decay 1 and decay 2 times (box destinations 76 and 77, ids 61 and 62) are read at note-on
+the same way (core/measured.cpp cases 76 and 77: raw index steps, the reference clamps the sum to 0..127); a value
+is an offset in those steps, and a modulation adds to it as any destination's does. A note already sounding does not
+follow a change.
+
+The filter envelope's decay 2 time (box destination 83) is read at note-on the same way (`_dtg_PvCtrlrElFegDcy2Time`
+0x706330, `_dtg_SetFeg` at 0x708560), and its release time (box destination 84) at the note-off
+(`_dtg_PvCtrlrElFegRlsTime` 0x7063ac, `_dtg_SetFegRelease` 0x708714, called from `_dtg_KoffFeg` 0x7086d8). Ids 63
+and 64 are offsets in those same raw steps (id 63 at note-on, id 64 at note-off), added to the element's time and
+clamped before the time scaling; a modulation adds to them as any destination's does.
 
 ## Output ports
 
@@ -109,8 +120,9 @@ and other sounds of the instance on the same key, play on.
 
 Every parameter has a hint: Level (role level, priority 1), Pan (pan), Cutoff (cutoff, 2), Resonance (resonance, 3),
 Element Level (level 1), Filter EG Depth (filter envelope, 4), FEG Attack (filter attack), FEG Decay 1 (filter
-decay) and FEG Release (filter release); the element LFO depths are a group, AEG Attack (attack, 5), AEG Release (release, 6); the knobs are one group, the ribbon with the switches another (the switches as switches), the
-tunings with the high-pass cutoff a third; Output Bus has the output bus role (`OSCAIRN_ROLE_OUTPUT_BUS`).
+decay) and FEG Release (filter release); the element LFO depths are a group, AEG Attack (attack, 5), AEG Release
+(release, 6); the knobs are one group, the ribbon with the switches another (the switches as switches), the tunings
+with the high-pass cutoff a third; Output Bus has the output bus role (`OSCAIRN_ROLE_OUTPUT_BUS`).
 
 ## State
 
