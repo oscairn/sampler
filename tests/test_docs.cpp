@@ -7,6 +7,8 @@
 // read from src/*.cpp and src/*.h against the "## Hidden settings" table (both directions).
 // Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
 // value"), and the hidden settings' values, default and what-it-does columns (free text).
+// The two tests report drift through fail() (a CHECK prints only its file:line, which cannot name
+// the parameter or field that drifted), so a failed check names the id, the field and both values.
 #include <dirent.h>
 #include <algorithm>
 #include <cmath>
@@ -246,36 +248,67 @@ std::set<std::string> hiddenNames(const std::string& path) {
     return out;
 }
 
+// CHECK (check.h) takes no message, so a failed check here prints its own line and counts itself
+// the way CHECK does. A passing run prints nothing.
+void fail(const std::string& what) {
+    ++g_failures;
+    std::printf("  %s\n", what.c_str());
+}
+
+std::string num(double v) {
+    char b[64];
+    std::snprintf(b, sizeof b, "%g", v);
+    return b;
+}
+
+std::string boolStr(bool v) { return v ? "true" : "false"; }
+
 }  // namespace
 
 TEST(parameters_md_matches_the_plugin_parameters) {
     const std::string source = PCM_SOURCE_DIR "/docs/parameters.md";
     const auto doc = rows(source);
-    CHECK(!doc.empty());
+    if (doc.empty()) fail("docs/parameters.md has no parameter rows");
     Inst a(false);
-    CHECK(a.params != nullptr);
-    if (!a.params) return;
+    if (!a.params) {
+        fail("the plugin reports no parameters");
+        return;
+    }
     const uint32_t count = a.params->count(a.p);
-    CHECK(count > 0);
+    if (count == 0) fail("the plugin reports no parameters");
 
     std::vector<clap_param_info_t> info(count);
-    for (uint32_t i = 0; i < count; ++i) CHECK(a.params->get_info(a.p, i, &info[i]));
+    for (uint32_t i = 0; i < count; ++i)
+        if (!a.params->get_info(a.p, i, &info[i]))
+            fail("parameter index " + std::to_string(i) + ": get_info failed");
 
     // Every id in exactly one row, and every row names an id the plugin has.
     std::set<uint32_t> docIds;
     for (const auto& r : doc) {
         for (const uint32_t id : r.ids) {
-            CHECK(docIds.insert(id).second);
-            bool has = id == 26;
+            if (!docIds.insert(id).second) fail("doc row id " + std::to_string(id) + " is listed twice");
+            bool has = false;
             for (uint32_t i = 0; i < count; ++i) has = has || info[i].id == id;
-            CHECK(has);
+            if (!has) fail("doc row id " + std::to_string(id) + ": the plugin has no such parameter");
         }
     }
-    for (uint32_t i = 0; i < count; ++i) CHECK(docIds.count(info[i].id) == 1);
+    for (uint32_t i = 0; i < count; ++i)
+        if (docIds.count(info[i].id) != 1)
+            fail("parameter " + std::to_string(info[i].id) + " (" + info[i].name + "): no row in docs/parameters.md");
 
     // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none).
     const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/src/engine.h"));
-    CHECK_EQ(long(keys.size()), long(count - 1));
+    if (keys.size() != size_t(count - 1)) {
+        std::string which;
+        for (uint32_t i = 0; i < count; ++i) {
+            const uint32_t k = info[i].id > 26 ? info[i].id - 1 : info[i].id;
+            if (k >= keys.size()) {
+                which = "parameter " + std::to_string(info[i].id) + " (" + info[i].name + ")";
+                break;
+            }
+        }
+        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none)" + (which.empty() ? "" : "; first without a key: " + which));
+    }
 
     // The modulatable ids, from the doc's sentence ("the box destinations (ids 14-24, 59-60) are
     // also modulatable").
@@ -292,40 +325,58 @@ TEST(parameters_md_matches_the_plugin_parameters) {
             }
         }
     }
-    CHECK(!modulatable.empty());
+    if (modulatable.empty())
+        fail(mod == std::string::npos ? "the doc has no \"modulatable\" sentence naming the ids"
+                                      : "the doc's \"modulatable\" sentence has no id list the test can read");
 
     for (uint32_t i = 0; i < count; ++i) {
         const clap_param_info_t& p = info[i];
         const Row* row = nullptr;
         for (const auto& r : doc) for (const uint32_t id : r.ids) if (id == p.id) row = &r;
-        CHECK(row != nullptr);
-        if (!row) continue;
-        CHECK(std::strcmp(p.name, rowName(*row, p.id).c_str()) == 0);
+        if (!row) {
+            fail("parameter " + std::to_string(p.id) + " (" + p.name + "): no row in docs/parameters.md");
+            continue;
+        }
+        const std::string name = "parameter " + std::to_string(p.id) + " (" + p.name + ")";
+        if (std::strcmp(p.name, rowName(*row, p.id).c_str()) != 0)
+            fail(name + ": name: plugin '" + p.name + "' vs doc '" + rowName(*row, p.id) + "'");
         if (p.id == 26) {
-            CHECK(row->cells[2] == "(none)");
+            if (row->cells[2] != "(none)")
+                fail(name + ": key: plugin '(none)' vs doc '" + row->cells[2] + "'");
         } else {
             const uint32_t k = p.id > 26 ? p.id - 1 : p.id;
-            CHECK(k < keys.size());
-            if (k < keys.size()) CHECK(rowKey(*row, p.id) == keys[k]);
+            if (k >= keys.size())
+                fail(name + ": key: no patch-text key in the source");
+            else if (rowKey(*row, p.id) != keys[k])
+                fail(name + ": key: plugin '" + keys[k] + "' vs doc '" + rowKey(*row, p.id) + "'");
         }
         Range range;
-        CHECK(parseRange(row->cells[3], range));
-        if (parseRange(row->cells[3], range)) {
-            CHECK(p.min_value == range.min);
-            CHECK(p.max_value == range.max);
-            CHECK(bool(p.flags & CLAP_PARAM_IS_STEPPED) == range.stepped);
-            CHECK(bool(p.flags & CLAP_PARAM_IS_READONLY) == range.readOnly);
+        if (!parseRange(row->cells[3], range)) {
+            fail(name + ": range: doc cell '" + row->cells[3] + "' is not a range");
+        } else {
+            if (p.min_value != range.min)
+                fail(name + ": min: plugin '" + num(p.min_value) + "' vs doc '" + num(range.min) + "'");
+            if (p.max_value != range.max)
+                fail(name + ": max: plugin '" + num(p.max_value) + "' vs doc '" + num(range.max) + "'");
+            if (bool(p.flags & CLAP_PARAM_IS_STEPPED) != range.stepped)
+                fail(name + ": stepped: plugin '" + boolStr(p.flags & CLAP_PARAM_IS_STEPPED) + "' vs doc '" + boolStr(range.stepped) + "'");
+            if (bool(p.flags & CLAP_PARAM_IS_READONLY) != range.readOnly)
+                fail(name + ": read-only: plugin '" + boolStr(p.flags & CLAP_PARAM_IS_READONLY) + "' vs doc '" + boolStr(range.readOnly) + "'");
         }
         double def = 0;
-        if (number(row->cells[4], def)) CHECK(p.default_value == def);
-        CHECK(bool(p.flags & CLAP_PARAM_IS_MODULATABLE) == (modulatable.count(p.id) == 1));
+        if (number(row->cells[4], def) && p.default_value != def)
+            fail(name + ": default: plugin '" + num(p.default_value) + "' vs doc '" + num(def) + "'");
+        if (bool(p.flags & CLAP_PARAM_IS_MODULATABLE) != (modulatable.count(p.id) == 1))
+            fail(name + ": modulatable: plugin '" + boolStr(p.flags & CLAP_PARAM_IS_MODULATABLE) + "' vs doc '" + boolStr(modulatable.count(p.id) == 1) + "'");
     }
 }
 
 TEST(hidden_settings_md_matches_the_environment) {
     const std::set<std::string> env = envNames(PCM_SOURCE_DIR "/src");
     const std::set<std::string> doc = hiddenNames(PCM_SOURCE_DIR "/docs/parameters.md");
-    CHECK(!env.empty());
-    for (const auto& n : env) CHECK(doc.count(n) == 1);
-    for (const auto& n : doc) CHECK(env.count(n) == 1);
+    if (env.empty()) fail("no OSCAIRN_SAMPLER_* name found in src");
+    for (const auto& n : env)
+        if (doc.count(n) != 1) fail("hidden setting " + n + ": in the source, not in docs/parameters.md");
+    for (const auto& n : doc)
+        if (env.count(n) != 1) fail("hidden setting " + n + ": in docs/parameters.md, not in the source");
 }

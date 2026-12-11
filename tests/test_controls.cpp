@@ -163,6 +163,46 @@ TEST(feg_destinations_are_modulatable_offsets) {
     CHECK(back.L == std::vector<float>(plain.L.begin(), plain.L.begin() + back.L.size()));  // the state keeps no modulation
 }
 
+// The envelope times (ids 61-64, issue #61): each is a modulatable offset in raw index steps, read at the note-on (the
+// filter envelope's release at the note-off); +32 sounds as the element's own time 32 steps higher, and a modulation adds
+// to the value.
+TEST(envelope_time_destinations_are_modulatable_offsets) {
+    struct { clap_id id; std::string element, higher; bool release; } cases[] = {
+        {61, "ampeg_decay1=64 ampeg_decay1_level=64 ampeg_decay2=127 ampeg_decay2_level=64 ampeg_release=50",
+             "ampeg_decay1=96 ampeg_decay1_level=64 ampeg_decay2=127 ampeg_decay2_level=64 ampeg_release=50", false},
+        {62, "ampeg_attack=0 ampeg_decay1=0 ampeg_decay2=64 ampeg_decay1_level=127 ampeg_decay2_level=0 ampeg_release=50",
+             "ampeg_attack=0 ampeg_decay1=0 ampeg_decay2=96 ampeg_decay1_level=127 ampeg_decay2_level=0 ampeg_release=50", false},
+        {63, "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50 fil_type=0 fil_cutoff=200 fil_keyfollow=64"
+             " fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=255 fileg_decay2_level=0 fileg_attack=0 fileg_decay1=0 fileg_decay2=64",
+             "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50 fil_type=0 fil_cutoff=200 fil_keyfollow=64"
+             " fileg_depth=32 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=255 fileg_decay2_level=0 fileg_attack=0 fileg_decay1=0 fileg_decay2=96", false},
+        {64, "ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50 fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32"
+             " fileg_attack=0 fileg_decay1=64 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=128 fileg_decay2_level=128 fileg_release_level=0 fileg_release=64",
+             "ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50 fil_type=0 fil_cutoff=200 fil_keyfollow=64 fileg_depth=32"
+             " fileg_attack=0 fileg_decay1=64 fileg_hold_level=0 fileg_attack_level=255 fileg_decay1_level=128 fileg_decay2_level=128 fileg_release_level=0 fileg_release=96", true},
+    };
+    for (auto& c : cases) {
+        auto sound = [](const std::string& element) {
+            return "oscairn-sampler-sound/0\nsample sine.osp\nelement " + element + "\nregion key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+        };
+        Inst byParam, byMod, plain, higher;
+        CHECK(byParam.load(stateWith(sound(c.element))));
+        CHECK(byMod.load(stateWith(sound(c.element))));
+        CHECK(plain.load(stateWith(sound(c.element))));
+        CHECK(higher.load(stateWith(sound(c.higher))));
+        byParam.block(128, {param(0, c.id, 32), on(0, 1, 0, 57, 1.0)});
+        byMod.block(128, {mod(0, c.id, 32), on(0, 1, 0, 57, 1.0)});
+        plain.block(128, {on(0, 1, 0, 57, 1.0)});
+        higher.block(128, {on(0, 1, 0, 57, 1.0)});
+        if (c.release) for (Inst* x : {&byParam, &byMod, &plain, &higher}) x->block(128, {off(0, 1, 0, 57)});
+        byParam.run(44100); byMod.run(44100); plain.run(44100); higher.run(44100);
+        CHECK(byParam.L == higher.L && byParam.R == higher.R);  // +32 as the element's own time 32 steps higher
+        CHECK(byMod.L == byParam.L && byMod.R == byParam.R);    // a modulation adds to the value
+        CHECK(byParam.L != plain.L);                            // and the time moved
+        CHECK_EQ(byMod.value(c.id), 0.0);                       // a modulation is not the value
+    }
+}
+
 // Element levels (ids 27-58, Element 1-32 Level): an offset in the element level destination's raw steps, added to its
 // value and boxes; a held note follows one smoothly, a note after it starts at it, a state keeps it, and at zero nothing moves.
 namespace {
@@ -224,7 +264,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
     CHECK(a.load(stateWith(kTwoElements)));
     a.block(128, {param(0, kElement1 + 1, -128), param(0, kElement1 + 31, 12.5)});
     const std::string s = a.save();
-    CHECK(s.rfind("oscairn-sampler-state 5\n", 0) == 0);
+    CHECK(s.rfind("oscairn-sampler-state 6\n", 0) == 0);
     Inst b;
     CHECK(b.load(s) && b.save() == s);
     CHECK_EQ(b.value(kElement1 + 1), -128.0);
@@ -241,7 +281,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
     size_t cut = head;
     for (int k = 0; k < 26; ++k) cut = s.find(' ', cut + 1);  // the 26th value's end
     size_t rest = cut;
-    for (int k = 0; k < 34; ++k) rest = s.find(' ', rest + 1);  // the 32 element levels and the two FEG destinations
+    for (int k = 0; k < 38; ++k) rest = s.find(' ', rest + 1);  // the 32 element levels and the six appended destinations
     CHECK(rest < line);
     const std::string old = "oscairn-sampler-state 3\n" + s.substr(head, cut - head) + s.substr(rest, line - rest) + "\n";
     Inst c;

@@ -39,16 +39,18 @@ constexpr uint32_t kPorts = kContexts + 1;     // stereo output ports: main and 
 enum Param : uint32_t { kLevel, kPan, kPolyphony, kKnob1, kKnob8 = kKnob1 + 7, kRibbon, kSwitch1, kSwitch2,
                         kDest0, kDestCutoff = kDest0, kDestResonance, kDestLevel, kDestCoarse, kDestFine, kDestHpf, kDestFegDepth, kDestElfoPitch, kDestElfoAmp, kDestAttack, kDestRelease,
                         kBus, kElement1, kElementLast = kElement1 + pcm::kMaxElements - 1,
-                        // appended (issue #8): the filter envelope's attack and decay 1 times, ids past the element
-                        // levels; kDestLast covers them, so the destination range is not one span
-                        kDestFegAttack, kDestFegDecay1, kDestLast = kDestFegDecay1,
+                        // appended (issue #8, then #61): the filter envelope's attack and decay 1 times, the amplitude
+                        // envelope's decay 1 and decay 2 times and the filter envelope's decay 2 and release times, ids
+                        // past the element levels; kDestLast covers them, so the destination range is not one span
+                        kDestFegAttack, kDestFegDecay1, kDestAegDecay1, kDestAegDecay2, kDestFegDecay2, kDestFegRelease,
+                        kDestLast = kDestFegRelease,
                         kParamCount };
 inline constexpr uint32_t kShedsId = kBus + 1;  // the instance's read-only parameter: late stream sheds (not a sound's value)
 inline constexpr uint32_t paramId(uint32_t index) { return index > kBus ? index + 1 : index; }
 inline constexpr uint32_t paramIndex(uint32_t id) { return id > kShedsId ? id - 1 : id; }  // id != kShedsId
-// The box destinations among the parameters: one span (kDest0..kDestRelease) and the two appended past the element
-// levels (issue #8). The offset index is the BoxDest order (core/measured.h): the first span's 0..10, then the part
-// LFO's slot 1 depth (11, not a parameter), then the appended two (12, 13).
+// The box destinations among the parameters: one span (kDest0..kDestRelease) and the six appended past the element
+// levels (issues #8 and #61). The offset index is the BoxDest order (core/measured.h): the first span's 0..10, then the
+// part LFO's slot 1 depth (11, not a parameter), then the appended six (12..17).
 inline constexpr bool isDest(uint32_t p) { return (p >= kDest0 && p <= kDestRelease) || (p >= kDestFegAttack && p <= kDestLast); }
 inline constexpr uint32_t destIndex(uint32_t p) { return p >= kDestFegAttack ? p - kDestFegAttack + (kDestRelease - kDest0 + 2) : p - kDest0; }
 inline constexpr uint32_t kDestCount = destIndex(kDestLast) + 1;  // the destinations' offsets (the BoxDest count, the last offset index + 1)
@@ -73,7 +75,10 @@ inline constexpr ParamInfo kParams[kParamCount] = {
     ELEMENT_LEVEL(9), ELEMENT_LEVEL(10), ELEMENT_LEVEL(11), ELEMENT_LEVEL(12), ELEMENT_LEVEL(13), ELEMENT_LEVEL(14), ELEMENT_LEVEL(15), ELEMENT_LEVEL(16),
     ELEMENT_LEVEL(17), ELEMENT_LEVEL(18), ELEMENT_LEVEL(19), ELEMENT_LEVEL(20), ELEMENT_LEVEL(21), ELEMENT_LEVEL(22), ELEMENT_LEVEL(23), ELEMENT_LEVEL(24),
     ELEMENT_LEVEL(25), ELEMENT_LEVEL(26), ELEMENT_LEVEL(27), ELEMENT_LEVEL(28), ELEMENT_LEVEL(29), ELEMENT_LEVEL(30), ELEMENT_LEVEL(31), ELEMENT_LEVEL(32),
-    {"FEG Attack", "feg_attack", -128, 128, 0, false}, {"FEG Decay 1", "feg_decay1", -128, 128, 0, false}};
+    {"FEG Attack", "feg_attack", -128, 128, 0, false}, {"FEG Decay 1", "feg_decay1", -128, 128, 0, false},
+    // the envelope times (issue #61): raw index steps (core/measured.cpp cases 76, 77, 83 and 84), +-128 the parameter range
+    {"AEG Decay 1", "aeg_decay1", -128, 128, 0, false}, {"AEG Decay 2", "aeg_decay2", -128, 128, 0, false},
+    {"FEG Decay 2", "feg_decay2", -128, 128, 0, false}, {"FEG Release", "feg_release", -128, 128, 0, false}};
 #undef ELEMENT_LEVEL
 
 // A float that can be copied (a Patch is copied) and read by one thread while another writes it.

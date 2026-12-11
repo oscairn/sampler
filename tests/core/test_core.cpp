@@ -2281,10 +2281,11 @@ static void drumKit() {
     std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
     for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
     refused(kit74, "too many elements");
-    // playback is not built: compile() refuses a kit, and a sound with more elements than the core plays
+    // a kit whose keys all play regions is played; a kit with a key on a waveform is refused (its pitch law is not
+    // measured), and a sound that is not a kit with more than 32 elements is still refused
     std::unique_ptr<Compiled> c(new Compiled);
-    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "drum kit"));
-    if (!std::strstr(err, "drum kit")) std::printf("  compile: %s\n", err);
+    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "waveform"));
+    if (!std::strstr(err, "waveform")) std::printf("  compile: %s\n", err);
     std::unique_ptr<SoundData> over(new SoundData);
     over->elements = 33;
     CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "32 elements"));
@@ -2374,6 +2375,111 @@ static void soundParametersDoc() {
     }
 }
 
+// Drum kit playback (issue #15, docs/sound-format.md "Drum kits"): a kit's keys are its elements, one per key, and a
+// key plays its element's regions as any element's do (element selection does not apply). The regions here share the
+// one sample the Rig hands them, so each region's own tune names its pitch and tells which region a key played. A key
+// with no element plays nothing, a key past the 32nd (element index 72) plays, and a note-off enters the release.
+static void drumKitPlayback() {
+    char err[256] = {};
+    const std::string head = "oscairn-sampler-sound/1\npart drum_kit=1\nsample sample:" + std::string(64, 'b') + "\n";
+    const std::string steady = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=64 ";
+    auto element = [&](int key) {
+        return "element key_lo=" + std::to_string(key) + " key_hi=" + std::to_string(key) + " " + steady + "\n";
+    };
+    auto region = [&](int key, int index, int tune, int frames) {
+        return "region key=" + std::to_string(key) + "-" + std::to_string(key) + " vel=1-127 root=" + std::to_string(key) +
+               " element=" + std::to_string(index) + " sample=0 tune=" + std::to_string(tune) + " loop=0-" + std::to_string(frames) + "\n";
+    };
+    const int keys[3] = {24, 60, 96};
+    auto threeKeys = [&](int frames) {
+        std::string text = head;
+        for (int k = 0; k < 3; ++k) text += element(keys[k]);
+        for (int k = 0; k < 3; ++k) text += region(keys[k], k, 1200 * k, frames);
+        return text;
+    };
+    auto fullKit = [&](int frames) {
+        std::string text = head;
+        for (int k = 24; k <= 96; ++k) text += element(k);
+        for (int k = 24; k <= 96; ++k) text += region(k, k - 24, 0, frames);
+        return text;
+    };
+    for (double sr : {44100.0, 96000.0}) {
+        const int frames = int(sr);
+        const std::string three = threeKeys(frames), full = fullKit(frames);
+        const double want[3] = {0.0, 1200.0, 2400.0};
+        for (int k = 0; k < 3; ++k) {
+            Rig r(three.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, keys[k], 1.0f);
+            const auto o = r.run(int(sr / 2));
+            const double got = sineCents(o, int(sr / 10), int(sr / 2), 441, sr);
+            if (std::fabs(got - want[k]) > 1.0) { ++failures; std::printf("  kit key %d at %.0f Hz: %.2f cents, want %.0f\n", keys[k], sr, got, want[k]); }
+            // note-off enters the release: the output decays after it, not only note-on sounds (both channels: a
+            // release that reached only one of them must fail here as well)
+            r.core->noteOff(0);
+            const auto tail = r.run(int(sr / 2));
+            double near = 0, far = 0;
+            for (int i = 0; i < int(sr / 20); ++i) near = std::max(near, std::max(std::fabs(double(tail[size_t(2 * i)])), std::fabs(double(tail[size_t(2 * i + 1)]))));
+            for (int i = int(sr / 2) - int(sr / 20); i < int(sr / 2); ++i) far = std::max(far, std::max(std::fabs(double(tail[size_t(2 * i)])), std::fabs(double(tail[size_t(2 * i + 1)]))));
+            if (!(far < 0.1 * near)) { ++failures; std::printf("  kit key %d at %.0f Hz: release %.4g then %.4g\n", keys[k], sr, near, far); }
+        }
+        // a key with no element (61) plays nothing
+        {
+            Rig r(three.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, 61, 1.0f);
+            const auto o = r.run(int(sr / 4));
+            double peak = 0;
+            for (float x : o) peak = std::max(peak, std::fabs(double(x)));
+            CHECK(peak == 0.0);
+        }
+        // a full 73-key kit (keys 24-96, one region each): key 96 is element index 72, key 24 element 0
+        for (int key : {24, 96}) {
+            Rig r(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, key, 1.0f);
+            const auto o = r.run(int(sr / 4));
+            double peak = 0;
+            for (float x : o) peak = std::max(peak, std::fabs(double(x)));
+            if (!(peak > 0.01)) { ++failures; std::printf("  full kit key %d at %.0f Hz: peak %.4g\n", key, sr, peak); }
+            const double got = sineCents(o, int(sr / 10), int(sr / 4) - 1, 441, sr);
+            if (std::fabs(got) > 1.0) { ++failures; std::printf("  full kit key %d at %.0f Hz: %.2f cents, want 0\n", key, sr, got); }
+        }
+        // the element level offset (the Element 1-32 Level parameters) does not reach a kit's keys past the 32nd:
+        // elementOffset_ is [kMaxSounds][kMaxElements] (pcore.h), so element 32 (the first past the end) and 72 (the
+        // last) on sound 0 read sound 1's element 0 and sound 2's element 8 unless control()'s guard holds; a voice
+        // reads the element offsets only with mods (offsetOn_), so both voices get the same sound offset and only b's
+        // element offset differs
+        for (int key : {56, 96}) {
+            Rig a(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            Rig b(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            for (Rig* r : {&a, &b}) { r->core->setGain(0, 1, 0); r->core->setOffset(0, laws::BoxLevel, 1.0f); }
+            b.core->setElementOffset(uint32_t(key - 24) / kMaxElements, uint32_t(key - 24) % kMaxElements, -1200.0f);
+            a.core->noteOn(0, 0, 0, key, 1.0f);
+            b.core->noteOn(0, 0, 0, key, 1.0f);
+            CHECK(a.run(int(sr / 4)) == b.run(int(sr / 4)));
+        }
+    }
+    // compile() refuses a kit with a key on a waveform (its pitch law is not measured)
+    std::unique_ptr<SoundData> d(new SoundData);
+    std::unique_ptr<Compiled> c(new Compiled);
+    const std::string wave = "oscairn-sampler-sound/1\npart drum_kit=1\nwaveform " + std::string(64, 'a') + "\nelement key_lo=24 key_hi=24 waveform=1\n";
+    CHECK(readText(wave.c_str(), *d, err, sizeof err));
+    CHECK(!compile(*d, nullptr, *c, err, sizeof err) && std::strstr(err, "waveform"));
+    if (!std::strstr(err, "waveform")) std::printf("  compile: %s\n", err);
+    // notCovered() reports drum_kit for a kit with a key on a waveform, and not for a kit of regions
+    Gap gaps[64];
+    uint32_t n = notCovered(*d, gaps, 64);
+    bool kit = false;
+    for (uint32_t i = 0; i < n && i < 64; ++i) kit |= gaps[i].part && gaps[i].param == PartDrumKit;
+    CHECK(kit);
+    CHECK(readText(threeKeys(44100).c_str(), *d, err, sizeof err));
+    n = notCovered(*d, gaps, 64);
+    kit = false;
+    for (uint32_t i = 0; i < n && i < 64; ++i) kit |= gaps[i].part && gaps[i].param == PartDrumKit;
+    CHECK(!kit);
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2384,7 +2490,7 @@ int main() {
         {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_source_2_pressure", boxSource2Pressure}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
-        {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit},
+        {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
         {"skipped_notes", skippedNotes},
     };
     for (auto& t : tests) {

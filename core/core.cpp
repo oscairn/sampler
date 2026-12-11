@@ -108,10 +108,13 @@ Cost estimateCost(const PlanDesc& p) {
 bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* error, size_t cap) {
     auto fail = [&](const char* fmt, unsigned a, unsigned b) { if (error && cap) std::snprintf(error, cap, fmt, a, b); out.loaded = false; return false; };
     out.loaded = false;
-    // the drum-kit form is not built: a kit's elements are drum keys (docs/sound-format.md, "Drum kits"), and a
-    // parsed sound holds up to kMaxKitKeys of them while the core plays kMaxElements
-    if (d.part[PartDrumKit]) return fail("a drum kit: playback is not built", 0, 0);
-    if (d.elements > kMaxElements) return fail("a sound with more than 32 elements: playback is not built", unsigned(d.elements), 0);
+    // a drum kit's elements are drum keys, one per key (docs/sound-format.md, "Drum kits"): a key plays its
+    // regions as any element does, but a key on a waveform is refused until its pitch law is measured
+    for (uint32_t e = 0; e < d.elements; ++e)
+        if (d.part[PartDrumKit] && d.element[e].v[Waveform])
+            return fail("a drum kit key on a waveform: its pitch is not measured yet", 0, 0);
+    if (d.elements > kMaxElements && !d.part[PartDrumKit]) return fail("a sound with more than 32 elements: playback is not built", unsigned(d.elements), 0);
+    out.kit = d.part[PartDrumKit] != 0;
     out.regions = d.regions;
     for (uint32_t e = 0; e < d.elements; ++e) {
         out.element[e] = d.element[e];
@@ -1014,14 +1017,16 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     }
     glideFrom_[sound] = 100.0f * float(key);
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
-    const uint32_t plays = s->select ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
+    // a kit's keys are one per key and element selection does not apply: every region its key and velocity reach plays;
+    // the element mask is 32 bits, so a kit (elements past 31) must not shift it by its element index
+    const uint32_t plays = (s->select && !s->kit) ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
     // alternate pan depth (measured, docs/acceptance.md (v)): the sound's side for this note, the parameter's sign the
     // first note after the sound is installed or reset, flipped at every note-on (a note-off does not flip it)
     sl.altSide = altSide_[sound];
     altSide_[sound] ^= 1u;
     for (uint32_t i = 0; i < s->regions; ++i) {
         const Region& r = s->region[i];
-        if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !(plays >> r.element & 1)) continue;
+        if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || (!s->kit && !(plays >> r.element & 1))) continue;
         if (sl.layers >= kMaxLayers) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); continue; }  // the note's layer limit
         const int16_t* ev = s->element[r.element].v;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
@@ -1776,7 +1781,9 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         if (snd) {
             int32_t step[laws::kLiveDests];
             for (int k = 0; k < laws::kLiveDests; ++k) step[k] = offset_[v.sound][k];
-            step[laws::BoxLevel] += elementOffset_[v.sound][reinterpret_cast<const Element*>(v.element) - snd->element];  // v.element is its Element's v
+            // the element level offset (the Element 1-32 Level parameters): a kit's keys past the 32nd have none
+            const size_t el = size_t(reinterpret_cast<const Element*>(v.element) - snd->element);  // v.element is its Element's v
+            if (el < kMaxElements) step[laws::BoxLevel] += elementOffset_[v.sound][el];
             const int16_t* e = v.element;
             for (uint32_t b = 0; b < snd->boxes; ++b) {
                 const Compiled::Box& x = snd->box[b];

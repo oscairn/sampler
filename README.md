@@ -43,6 +43,8 @@ interposing the C allocator in the test process.
 
 Device voice caps, read when an instance is created: `OSCAIRN_SAMPLER_MAX_VOICES` (1 to 64, the
 instance) and `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` (1 to 64, each sound). Anything else is no cap.
+The other environment variables are listed in `docs/parameters.md`'s Hidden settings table, and the
+sound parameters in `docs/sound-parameters.md`.
 
 Third-party code and its licences: `third_party/NOTICES.md` (the reference's measured laws are
 carried over from the sample-engine fork under its BSD-2-Clause licence).
