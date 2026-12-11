@@ -74,19 +74,16 @@ id 26 because that id was already in use when the element levels were added.
 ## Envelope times (ids 59-64)
 
 The filter envelope's attack and decay 1 times are box destinations 81 and 82 (raw index steps, span 128, read at
-note-on as the reference reads them: `_dtg_PvCtrlrElFegAtkTime` 0x706238 and `_dtg_PvCtrlrElFegDcy1Time` 0x7062b4 sum
-the box set's slots, `_dtg_SetFeg` 0x707ed4 adds them to the element's time byte). Ids 59 and 60 are appended after the
+note-on: the box set's slots sum, and the sum is added to the element's time byte). Ids 59 and 60 are appended after the
 element levels; a value is an offset in the same raw steps, added to the element's time and clamped before the time
 scaling, and a modulation adds to it as any destination's does. A note already sounding does not follow a change.
 
 The amplitude envelope's decay 1 and decay 2 times (box destinations 76 and 77, ids 61 and 62) are read at note-on
-the same way (core/measured.cpp cases 76 and 77: raw index steps, the reference clamps the sum to 0..127); a value
+the same way (core/measured.cpp cases 76 and 77: raw index steps, the sum clamps to 0..127); a value
 is an offset in those steps, and a modulation adds to it as any destination's does. A note already sounding does not
 follow a change.
 
-The filter envelope's decay 2 time (box destination 83) is read at note-on the same way (`_dtg_PvCtrlrElFegDcy2Time`
-0x706330, `_dtg_SetFeg` at 0x708560), and its release time (box destination 84) at the note-off
-(`_dtg_PvCtrlrElFegRlsTime` 0x7063ac, `_dtg_SetFegRelease` 0x708714, called from `_dtg_KoffFeg` 0x7086d8). Ids 63
+The filter envelope's decay 2 time (box destination 83) is read at note-on the same way, and its release time (box destination 84) at the note-off. Ids 63
 and 64 are offsets in those same raw steps (id 63 at note-on, id 64 at note-off), added to the element's time and
 clamped before the time scaling; a modulation adds to them as any destination's does.
 
