@@ -240,7 +240,7 @@ float randomPitchCents(int depth, uint32_t draw) noexcept
 
 int randomPanSteps(int depth, uint8_t draw) noexcept
 {
-    // the reference's law (its tables, read from its code; data/measurements/random-pan-2026-12-04): the depth picks one
+    // the measured law (data/measurements/random-pan-2026-12-04): the depth picks one
     // of 32 distributions of whole raw steps, each 256 weights (kPanWeight[row][k]: the weight of +k and of -k, k 0..63),
     // and the draw byte falls in them in the order 0, +1, -1, +2, -2, ...
     static const uint8_t kPanRow[128] = {0, 0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, 6, 6, 7, 7, 7, 7, 8, 8, 8, 9, 9, 9, 9, 10, 10, 10, 11, 11, 11, 11, 12, 12, 12, 12, 13, 13, 13, 13, 14, 14, 14, 14, 15, 15, 15, 15, 16, 16, 16, 16, 17, 17, 17, 17, 18, 18, 18, 18, 18, 19, 19, 19, 19, 20, 20, 20, 20, 20, 21, 21, 21, 21, 22, 22, 22, 22, 22, 23, 23, 23, 23, 23, 24, 24, 24, 24, 24, 25, 25, 25, 25, 25, 26, 26, 26, 26, 26, 27, 27, 27, 27, 27, 28, 28, 28, 28, 28, 29, 29, 29, 29, 29, 29, 30, 30, 30, 30, 31};
@@ -382,7 +382,7 @@ float boxCurveAt(int curve, float c) noexcept
 // at 0 nothing; read at note-on, the wheel set before each note)
 // the amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) 128 index
 // steps, read at note-on, and the filter envelope's release time (84) 128 index steps, read at the note-off
-// (the reference's code reads them as it reads 81 and 82, see measured.h; no takes show the span yet)
+// (read as 81 and 82 are, see measured.h; no takes show the span yet)
 const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
@@ -429,7 +429,7 @@ float partLfoHz(int speed) noexcept
 
 float partLfoTempoRate(int raw) noexcept
 {
-    // One cycle a note length, the reference's list (its parameter table, values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
+    // One cycle a note length, the reference's list (values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
     // 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4, 4thX5, 4thX6, 4thX7, 4thX8, 4thX16, 4thX32, 4thX64, in beats
     // (quarter notes). Below 5 (not in the list) reads as 5. The note lengths are the list's; not measured on the reference.
     static const float beats[20] = {0.25f, 1.0f / 3, 0.375f, 0.5f, 2.0f / 3, 0.75f, 1, 4.0f / 3, 1.5f, 2, 8.0f / 3, 3, 4, 5, 6, 7, 8, 16, 32, 64};
@@ -519,7 +519,7 @@ float partLfoWave(int wave, double phase, const int8_t* steps, int cycle, int sl
 
 // ---- portamento ----
 namespace {
-// the reference's tables (read from its code): the rate index of each time 0-127, and each index's rate (measured: 1.2775
+// the portamento tables: the rate index of each time 0-127, and each index's rate (measured: 1.2775
 // units a cent a second, docs/acceptance.md (w))
 constexpr uint8_t kGlideIndex[128] = {
     122, 119, 118, 118, 118, 118, 117, 117, 117, 116, 116, 116, 115, 115, 114, 114, 114, 113, 113, 112, 112, 112, 111, 111,

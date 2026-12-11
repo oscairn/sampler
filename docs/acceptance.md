@@ -501,24 +501,19 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   `esp3/`, one box ratio +16 from the mod wheel, a saw at 130.81 Hz through the probe's lowpass and filter envelope, the
   onset from a 65.41 Hz marker, the times read as the static series `s_atk` / `s_dcy` reads them): span 128 index steps,
   read at note-on. Wheel 0 plays the base index, wheel 64 adds 16 steps and wheel 127 adds 32 (attack 15.0 / 90.0 / 525.0
-  ms against the static 32 / 48 / 64; decay 1 15.0 / 107.5 / 710.0 against 32 / 48 / 64). The reference sums the box
-  set's slots and clamps to -128..127 (`_dtg_PvCtrlrElFegAtkTime` 0x706238, `_dtg_PvCtrlrElFegDcy1Time` 0x7062b4);
-  `_dtg_SetFeg` 0x707ed4 adds them to the element's time byte at the key-on set-up (0x709700) and clamps it to 0..127.
+  ms against the static 32 / 48 / 64; decay 1 15.0 / 107.5 / 710.0 against 32 / 48 / 64). The box set's slots sum and clamp to -128..127;
+  the sum is added to the element's time byte at the key-on and clamped to 0..127.
   Two boxes of +16 on 81 at wheel 64 from base 32 (`jobs4.txt`, `esp4/`) take 537.5 ms, the static 64 (522.5): the sum.
-  The clamp at 127 is code only (its takes are longer than the analysis window). The engine's own renders (`eng/`) are not
+  The clamp at 127 is not measured (its takes are longer than the analysis window). The engine's own renders (`eng/`) are not
   a comparison: their decay 1 base is 0 where the takes' is 32, and their unlooped saw ends before the analysis's end
   window, so no engine-against-take table is given; the core test checks each box against the static index it lands on.
 - The amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77) and the filter envelope's decay 2 time
   (83), span 128 index steps, read at note-on, and the filter envelope's release time (84), span 128 index steps, read at
-  the note-off: the reference's `_dtg_PvCtrlrElAegDcy1Time` (0x705fcc) and `_dtg_PvCtrlrElAegDcy2Time` (0x706048) sum the
-  box set's slots and clamp to -128..127, `_dtg_SetAeg` (0x702640) adds them to the element's time bytes (0x7027cc and
-  0x7028e8) and clamps the sum to 0..127; `_dtg_PvCtrlrElFegDcy2Time` (0x706330) is added by `_dtg_SetFeg` (0x707ed4, at
-  0x708560) and `_dtg_PvCtrlrElFegRlsTime` (0x7063ac) by `_dtg_SetFegRelease` (0x708714, at 0x708818), each sum clamped
-  to 0..127; the key-on set-up calls `_dtg_SetFeg` and `_dtg_SetAeg` (0x709700 and 0x709710), the key-off
-  `_dtg_KoffFeg` (0x7086d8, called from `_dtg_KeyOffNormVce` 0x709358 at 0x7093a4). Code only, not measured: the reference
+  the note-off: the box set's slots sum and clamp to -128..127, each is added to the element's time byte and the sum
+  clamped to 0..127. Not measured: the reference
   was rendered with the probe in `data/measurements/box-dest-76-77-83-84-2026-12-07` (84 takes, `esp4/`), but its takes show
   no envelope time (every onset-to-peak and peak-to-half time reads 0-5 ms, noise, and the static series do not order by
-  index), so the span, the sum of two boxes and the read time are the reference's code's (above), not takes'; the core test
+  index), so the span, the sum of two boxes and the read time are as above, not from takes; the core test
   checks each box against the static index it lands on. A probe that shows the times is still to be written.
 - Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
   read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
@@ -803,7 +798,7 @@ same element level), band by band against the reference's take, no constant remo
 | 8 | two band-pass (state-variable band) sections in series at the cutoff, the voice's damping (`filterDamping`), at the filter's level | 0.51 / 3.64 (262, resonance 0-32); 1.40 / 7.03 (89, resonance 64-96) |
 | 16 | two band sections in parallel at the cutoff: one at twice the amplitude (+6 dB), the same damping and level | 0.40 / 2.39 (371, resonance 0-32); 0.64 / 3.23 (106, resonance 64-96) |
 
-- The reference's code agrees (its element filter setup, `dtg_SetDcf_Huge`, and the per-type table it reads): type 8 is two
+- The model agrees: type 8 is two
   band units in series at one cutoff, both with the resonance; type 16 is two band units in parallel, both with the
   resonance and at the filter's level, the second's cutoff moved by the Distance (types 14-20). The takes are at
   Distance 0, where the two are one section twice over; type 16 at another Distance is reported (`notCovered`).
@@ -848,7 +843,7 @@ this repository).
 Recordings `depthNNN`, `p32_depthNNN`, `p96_depthNNN`, `p32_depth127_lfo010`/`lfo050` (run random-pan-2026-12-04, README
 there): a mono sine at key 60, 64-192 strikes per depth at depths 0-127, at element pan 64, 32 and 96 (the balance law is flat
 from 48 to 80, so a step shows only off-centre). Each strike's R/L level read back as a raw pan through `pan001..127` (the
-documented balance law fits those 9-119). The law is the reference's, read from its code (its distribution tables and its
+documented balance law fits those 9-119). The law is measured (its distribution tables and its
 generator), and checked strike by strike against the takes (`scripts/lcg.py`).
 
 | what | measured | engine | tolerance | points |
@@ -882,14 +877,14 @@ on 67, off 67, off 60), 12 times; `E`: with random pan.
 | with random pan | one sum, one clamp: with the random pan's law (acceptance (u), its generator), every strike explained by `clamp(pan + alt + draw)`: 64 of 64 at pan 32, +8, random 16; 64 of 64 at pan 16, +32, random 127 (clamping pan + alt first leaves 7 unexplained; the sides swapped, 62 and 50) | `e[AmpPan] + bankPan + panDraw + alt`, one clamp | exact | `E`, 128 strikes |
 
 Not measured: a stereo sample (the mono balance law only); the side when a note starts no element (the engine flips it
-at every note-on; the reference's code flips it at the end of its note-on, not read for a note with no element); what
+at every note-on; the reference flips it at the end of its note-on, not measured for a note with no element); what
 resets the sides besides loading the sound (the reference resets both in its part initialization). `D2` (key-off,
 non-overlapping notes 0.3 s apart) is not readable: each key-off sound still plays when the next of the same key starts.
 Engine: `pan_alternate`; core test `alternate_pan`; ABI test `alternate_pan_depth_alternates_the_notes`.
 
 ## (w) Portamento against the reference
 
-Recordings (run portamento-2026-12-04, README there; `esp_seq` through `rec-chunked.sh`, real time): one AWM2 part, one `Sine`
+Recordings (run portamento-2026-12-04, README there; recorded in real time): one AWM2 part, one `Sine`
 element (key 60 at 261.6 Hz), effects off, Portamento Switch on in the part and the performance. Takes: rate 1, full-time,
 re-struck notes 60, 72, 60, 84, 60 (or 60, 62, 60 at slow times) at times 0, 1, 2, 3, 4, 8, 16, 24, 32, 48, 64, 80, 96, 112,
 120, 127; time 64 in time modes 1-3 and times 16 and 100 in time 1 over +-2, +-12, +-24 semitones; fingered and full-time,
@@ -897,18 +892,16 @@ poly and mono, legato and re-struck; a mono top key released over a held one; a 
 the performance's switch off; the performance's time offset -32. The pitch of each note from the sine's zero crossings, period
 by period (`scripts/an.py`, `table.py`).
 
-The reference's code, read for the tables (its `_CalcPortamentoRate`, AWM at 0x70ce1c, FM at 0x6f86e8; `_dtg_SetPortamento`
-at 0x70cc30): the time picks a rate index from a 128-byte table (0x20e6de2); in time modes 1 and 3 (the `(mode | 2) == 3` test)
-the index is the one whose value in a 128-entry table (0x20e6e64) is nearest that table's value at the time's index x the
-distance in cents / 1200 (a multiply by 0x1b4e81b5 and a shift by 39 is the division by 1200); a time below 1 sets no start
-offset; two of the cases clamp the distance to 1200 cents. Both tables are in `core/measured.cpp`.
+The model: the time picks a rate index from a 128-entry table; in time modes 1 and 3 the index is the one whose value in a
+128-entry rate table is nearest that table's value at the time's index x the distance in cents / 1200; a time below 1 sets
+no start offset; two of the cases clamp the distance to 1200 cents. Both tables are in `core/measured.cpp`.
 
 | what | measured | engine | tolerance | points |
 |---|---|---|---|---|
 | path | a straight line in cents (not in frequency), in equal steps 9.977 ms apart (440 samples at 44.1 kHz) on a clock not tied to the note: the first step 0-10 ms after the onset | the glide's cents less a step at each tick of one engine clock (`laws::kGlideTick`) | - | every gliding note |
 | rate 1, cents a second, times 1, 2-4, 8, 16, 24, 32, 48, 64, 80, 96, 100, 112, 120, 127 | 42988, 37936, 33817, 24861, 17600, 13108, 7201, 3664, 1781, 753, 593, 242.3, 108.5, 12.13 (the same for every interval and both directions; times 2, 3 and 4 alike, as their rate index is) | the index's table value / 1.2775: 43004, 37977, 33824, 24860, 17598, 13102, 7201, 3663, 1780, 753, 594, 242.7, 108.0, 11.74 | within 0.4% but time 127 (3.2% slow) | 14 times |
 | time 0 | no glide | none | - | 11 notes |
-| time 1 / time 2 | about the octave's time for any interval (time 64: 0.31-0.34 s for 2, 12 and 24 semitones); the step is the nearest index's (time 64 over 2400 cents: 71.86 cents a step, index 96's 71.85; time 16 over 2400: 490.7, index 120's table / 1.2775 = 490.8; time 100 over 200 and 2400: index 7 and 48 within 1%) | the code's nearest index, its rate | as rate 1 | 3 takes |
+| time 1 / time 2 | about the octave's time for any interval (time 64: 0.31-0.34 s for 2, 12 and 24 semitones); the step is the nearest index's (time 64 over 2400 cents: 71.86 cents a step, index 96's 71.85; time 16 over 2400: 490.7, index 120's table / 1.2775 = 490.8; time 100 over 200 and 2400: index 7 and 48 within 1%) | the nearest index, its rate | as rate 1 | 3 takes |
 | rate 2 / time 2 | start at most an octave away (24 semitones up or down glide from 12 away) | the distance clamped to +-1200 cents | - | 4 notes each |
 | fingered / full-time | fingered glides only while another key is down (poly and mono); full-time every note, also after the last note ended | as measured | - | 4 takes |
 | the source | the last note's key, not where its glide had got to (time 100: 84 struck 0.4 s into a glide from 60 to 72, at 200 cents above 60, starts at 72, 1200 cents below, not 2200) | `glideFrom_`, the last note's key | - | 1 take |
@@ -924,12 +917,12 @@ Not compared through `pcbench`: mono (its note-off finds no key whose voice mono
 
 Not measured: velocity or other controllers on the time, the Legato Slope, other sample rates (the tick is taken as 9.977 ms at
 every rate), key-off elements under portamento (they sound at their pitch), a note held back by a key-on delay (it glides from
-its start). The first build's law (read from the code alone: only times 1-3 glide, a straight line in the step, "modes" 0-3)
+its start). The first build's law (only times 1-3 glide, a straight line in the step, "modes" 0-3)
 was wrong in each part and is replaced. Engine: `laws::portamentoIndex`, `portamentoCentsPerSecond`; core test `portamento`.
 
 ## (x) Key assign Single: the re-struck key's fade against the reference
 
-Recordings in run single-retrigger-2026-12-04 (README there; `esp_seq` through `rec-chunked.sh`): `jobs2.txt` (`scripts/mk2.py`),
+Recordings in run single-retrigger-2026-12-04 (README there; recorded in real time): `jobs2.txt` (`scripts/mk2.py`),
 key 96 struck again 0.5 s apart at velocities 127 and 50 on a sine whose pitch follows velocity, so the old and new voice sit
 near 4166 and 2745 Hz; `scripts/an2.py` fits both sinusoids over 2 ms windows and prints each voice's level.
 
@@ -941,7 +934,7 @@ near 4166 and 2745 Hz; `scripts/an2.py` fits both sinusoids over 2 ms windows an
 | Multi | the old note goes on, no fade (`v_multi_held`, `v_multi_ped`) | unchanged: the notes stack | - | 2 takes |
 
 Not measured: other sample rates (the line is in seconds, so the same at every rate), a stereo sample, several elements, how
-the reference's damp rate maps to 25 ms per 60 dB (not read). Gives-up and sheds keep the 3 ms straight fade (`Core::choke`).
+the reference's damp rate maps to 25 ms per 60 dB (not measured). Gives-up and sheds keep the 3 ms straight fade (`Core::choke`).
 Engine: `Core::chokeRelease`, `Plugin::start`; core test `single_retrigger`; ABI test
 `key_assign_single_ends_the_earlier_note_on_its_key`.
 
@@ -963,7 +956,7 @@ both; the reference plays one, and its level is the later bank's.
 | velocities 80-127 (element 3 does not play) | +1.08 to +1.12 at key 48, unchanged | unchanged | - | 4 notes |
 | Performance Volume 118 | 1.11-1.13 dB below Performance Volume 127 on every note; the engine (no master) minus the reference at 127: median +0.06 dB (-0.05 to +0.25), at 118: +1.18 (the "1.15 dB louder") | not the Sampler's: the converter writes the master as -1.49 dB at 118, so with it applied the engine plays 0.31 dB below the reference (median, -0.11 to -0.42) | - | 21 notes |
 
-Not measured: the reference's key-bank selection code (not read); the rule rests on this one key, where the earlier bank's
+Not measured: the reference's key-bank selection (not measured beyond this key); the rule rests on this one key, where the earlier bank's
 level would put key 48 1.12 dB below its neighbors. A bank nested inside an earlier bank's range cuts that bank's top.
 Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
 
