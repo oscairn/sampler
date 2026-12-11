@@ -1136,10 +1136,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const laws::TimeShifts sh = laws::timeShifts(ts, key, vel);
     auto clampIndex = [](int x) { return std::max(0, std::min(127, x)); };
     a.attackTime = clampIndex(e[AmpEgAttack] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegAttack) - sh.attack);
-    // the amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77): the reference's
-    // `_dtg_PvCtrlrElAegDcy1Time` (0x705fcc) and `_dtg_PvCtrlrElAegDcy2Time` (0x706048) sum the box set's slots and
-    // clamp to -128..127, `_dtg_SetAeg` (0x702640) adds them to the element's time bytes (0x7027cc and 0x7028e8) and
-    // clamps the sum to 0..127 before the time scaling
+    // the amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77): the box set's slots
+    // sum and clamp to -128..127, are added to the element's time bytes, and the sum clamps to 0..127 before the time
+    // scaling
     a.decay1Time = clampIndex(clampIndex(e[AmpEgDecay1] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay1)) - sh.decay);
     a.decay2Time = clampIndex(clampIndex(e[AmpEgDecay2] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay2)) - sh.decay);
     a.releaseTime = clampIndex(e[AmpEgRelease] - sh.release);
@@ -1311,8 +1310,7 @@ void Core::releaseLayer(Pool& p, uint32_t i, int32_t index) {
     ampFields(v.amp, f, int(i));
     if (!v.releasing) {
         // the filter envelope's release time (destination 84), read now as the amplitude envelope's release is: the
-        // reference's `_dtg_PvCtrlrElFegRlsTime` (0x7063ac) sums the box set's slots, `_dtg_SetFegRelease` (0x708714,
-        // at 0x708818) adds them to the element's byte and clamps to 0..127, called at the key-off (`_dtg_KoffFeg` 0x7086d8)
+        // box set's slots sum, are added to the element's byte and clamp to 0..127, at the key-off
         if (const Compiled* s = sound_[v.sound])
             if (s->boxes || offsetOn_[v.sound])
                 v.feg.time[4] = std::max(0, std::min(127, v.feg.time[4] + noteOnSteps(*s, v.element, v.sound, v.channel, laws::BoxFegRelease)));
