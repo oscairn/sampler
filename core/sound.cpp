@@ -525,7 +525,12 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
 uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     uint32_t n = 0;
     auto add = [&](uint16_t el, int16_t param, const char* why, bool part = false) { if (n < cap && out) out[n] = {el, param, why, part}; ++n; };
-    if (d.part[PartDrumKit]) add(0, PartDrumKit, "a drum kit (playback is not built)", true);
+    // a kit whose keys all play regions is played; a key on a waveform is refused until its pitch law is measured
+    if (d.part[PartDrumKit]) {
+        bool wave = false;
+        for (uint32_t e = 0; e < d.elements; ++e) wave |= d.element[e].v[Waveform] != 0;
+        if (wave) add(0, PartDrumKit, "a drum kit key on a waveform (its pitch is not measured yet)", true);
+    }
     // a note starts at most kMaxLayers regions (overlapping key banks of a waveform each start one)
     uint32_t most = 0;
     for (int key = 0; key < 128 && most <= kMaxLayers; ++key)

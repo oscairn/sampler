@@ -70,8 +70,10 @@ sends).
 A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, an element's key
 limits are not one key or its key is outside 24-96, two elements are on one key, the sound is version 0
 (version 0 has no `drum_kit`), or it fails a check every sound passes. A sound that is not a kit is
-refused with more than 32 elements. `compile()` refuses a kit (playback is not built), and
-`notCovered()` reports `drum_kit` and the three new parameters at any value other than their defaults.
+refused with more than 32 elements. `compile()` plays a kit whose keys all play regions; a key on a waveform
+is refused ("a drum kit key on a waveform: its pitch is not measured yet") until its pitch law is measured.
+`notCovered()` reports `drum_kit` for a kit with a key on a waveform, and the three new parameters at any
+value other than their defaults.
 
 ## Text form
 
