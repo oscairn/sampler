@@ -65,6 +65,58 @@ stock set (655 Performances) are still muted.
 In the personal library, the sampled parts' mod-wheel controller boxes: 113 carried (56 in the engine's sound, 57 as
 host controls), 57 dropped (destinations the engine does not move yet, or host targets that do not exist yet).
 
+### Count at the current version (2026-12-14, issue #14)
+
+The factory set of 3631 Performances was converted again with the engine's own coverage report (`pcbench coverage`, built
+from main at 41da539, Version 0.10.0) read through the converter. The converter still writes
+sound format 4 and the 0.9.17 pin, and it still leaves out the element values the format has no place for (random,
+alternate and scaling pan depth, velocity cross fade, detune, fine tune key follow scaling), so a feature the engine plays
+but the converter does not yet carry still counts as a reason below. "Fully covered" is as defined above.
+
+| Stock set: sampled parts | Total | Fully covered | Share |
+|---|---|---|---|
+| 0.9.10 (last count) | 5371 | 1933 | 36.0 % |
+| main at 41da539 (this count) | 5371 | 2606 | 48.5 % |
+
+Of the 5371 parts, 5228 were converted. The other 143 parts (72 Performances) were refused: the engine does not take an
+element EQ with filter type 21, and they are counted as not covered. Of the 5228, 201 are switched off and 2 muted. The drum-kit
+parts (673 of the converted ones) are muted and are not in the table.
+
+The 20 commonest remaining reasons (parts that carry the reason; "Alone" is the parts for which
+it is the only reason). 88 reasons remain in all. The sub-issue is in the last column.
+
+| # | Reason | Parts | Alone | Issue |
+|---|---|---|---|---|
+| 1 | drum kit: no drum-kit form in the converter | 673 | 673 | #15 |
+| 2 | Random Pan Depth | 468 | 47 | #5, #44 |
+| 3 | Alternate Pan Depth (played by the engine since #7; the converter does not carry it) | 360 | 12 | #7 (closed), converter |
+| 4 | Velocity Cross Fade | 301 | 132 | #9 |
+| 5 | part LFO slot 1 destination (`plfo_dst1`) | 258 | 46 | #11 |
+| 6 | controller box destination 63 | 200 | 37 | none |
+| 7 | controller box destination 52 | 184 | 102 | none |
+| 8 | Scaling Pan Depth | 178 | 63 | none |
+| 9 | controller box destination 54 | 170 | 53 | none |
+| 10 | controller box source 18 | 156 | 48 | none |
+| 11 | controller box destination 58 | 140 | 42 | none |
+| 12 | controller box destination 56 | 139 | 18 | none |
+| 13 | part LFO slot 2 depth ratio (`plfo_ratio2`) | 136 | 18 | none |
+| 14 | part LFO slot 1 depth ratio (`plfo_ratio1`) | 135 | 12 | none |
+| 15 | Detune | 134 | 39 | none |
+| 16 | controller box destination 53 | 132 | 64 | none |
+| 17 | part LFO random speed (`plfo_random_speed`) | 123 | 37 | none |
+| 18 | part LFO slot 2 destination (`plfo_dst2`) | 123 | 7 | none (as #11, slot 2) |
+| 19 | controller box destination 66 | 108 | 29 | none |
+| 20 | controller box destination 61 | 89 | 26 | none |
+
+The filter types still reported are 12 (49 parts), 19 (46), 11 (43), 14 (33), 15 (23), 17 (9) and 13 (4), and the filter
+distance of type 16 (80): #13. Other open reasons with parts: element EQ with filter type 21 (the 143 refused parts, no
+issue), key-on delay note length (39, no issue), part cutoff offset (1, #16).
+
+Reasons of the 0.9.5 count that no part carries any more: mono mode (#4), part LFO tempo sync (#6), controller box
+destinations 75, 78, 81 and 82 (#8) and 76, 77, 83 and 84 (#61), controller box source 2 (#12), portamento (#10), and the
+filter types 8, 16 and 21 as types. Alternate pan depth (#7) is played by the engine but still counted until the converter
+carries it.
+
 ### Gaps
 
 107 gaps of the stock set belong to this engine. "Changes the sound" is a classification of the gap, not a listening test: a stored value away from its default that is not carried counts as sound-affecting whether or not it is heard in a given Performance. Counts are Performances and parts of the stock set that carry the gap; parts switched off or muted are not counted against their other gaps.
