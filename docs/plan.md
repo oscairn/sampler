@@ -82,7 +82,7 @@ Of the 5371 parts, 5228 were converted. The other 143 parts (72 Performances) we
 element EQ with filter type 21, and they are counted as not covered. Of the 5228, 201 are switched off and 2 muted. The drum-kit
 parts (673 of the converted ones) are muted and are not in the table.
 
-The 20 commonest remaining reasons (parts that carry the reason; the third figure is the parts for which
+The 20 commonest remaining reasons (parts that carry the reason; "Alone" is the parts for which
 it is the only reason). 88 reasons remain in all. The sub-issue is in the last column.
 
 | # | Reason | Parts | Alone | Issue |
