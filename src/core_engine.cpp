@@ -119,6 +119,7 @@ public:
     void reset() override { sync(); core_->reset(); if (core_->takeStreamWake()) wakeStreams(); }
     uint64_t streamSheds() const override { return core_->streamSheds(); }
     uint64_t skippedNotes() const override { return core_->skippedNotes(); }
+    void setOffline(bool on) override { core_->setOffline(on); }
     void setHermite(bool on) override { core_->setInterp(on ? pcm::Interp::Hermite : pcm::Interp::Sinc); }
 
 private:

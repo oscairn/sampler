@@ -829,10 +829,14 @@ struct Kernel {
             if (!st) return 0;
             const int64_t f = x + v.shift - head;
             const int64_t streamEnd = body ? ls : s.looped ? INT64_MAX : int64_t(s.frames) + kGuardPost;
-            const int64_t end = std::min(st->written.load(std::memory_order_acquire) + head - v.shift, streamEnd);
+            int64_t end = std::min(st->written.load(std::memory_order_acquire) + head - v.shift, streamEnd);
             st->consumed.store(std::max<int64_t>(0, lo + v.shift - head), std::memory_order_release);
             sc.streamWake.store(true, std::memory_order_relaxed);
             st->speed.store(float(step) * (1.0f / 4294967296.0f), std::memory_order_relaxed);
+            if (end < streamEnd && end - lo < 2 * kStreamMargin && st->await && st->offline.load(std::memory_order_relaxed)) {
+                st->await(*st, lo + v.shift - head + 2 * kStreamMargin);  // offline: wait for the I/O thread (bounded) instead of shedding
+                end = std::min(st->written.load(std::memory_order_acquire) + head - v.shift, streamEnd);
+            }
             if (end < streamEnd && end - lo < kStreamMargin && !v.starve) { v.starve = 1; v.dirty = true; }  // late: shed at the next control step
             const int64_t o = f % kStreamFrames;
             at = st->ring + o * C;

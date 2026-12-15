@@ -176,6 +176,8 @@ public:
     virtual void reset() = 0;                                       // every voice off now, controllers to rest
     // Measurement only (main thread, before processing): Hermite instead of the 20-tap kernel.
     virtual void setHermite(bool on) = 0;
+    // CLAP's render mode (main thread): offline, voices wait for their streams instead of being shed.
+    virtual void setOffline(bool on) = 0;
 };
 
 std::unique_ptr<Engine> makeEngine();  // the core's factory
