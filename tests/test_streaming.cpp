@@ -344,3 +344,83 @@ TEST(two_instances_share_the_io_thread) {
     CHECK(same(n.out, first));
     CHECK_EQ(n.sheds, 0u);
 }
+
+namespace {
+struct Starved {
+    std::vector<float> out;
+    uint64_t sheds = 0;
+    double slowest = 0;  // ms, the slowest block
+    std::string saved;
+};
+// A streamed note an octave up rendered as fast as the blocks can go, the I/O thread throttled so that it cannot keep up
+// (about 2 ms a 1,024-frame unit, where real time wants one every 10 ms of output at this step: faster than the reader), and held back
+// completely by a gate until it opens.
+Starved starvedNote(const std::string& state, bool offline) {
+    Starved r;
+    Inst a;
+    CHECK(a.load(state));
+    const auto render = static_cast<const clap_plugin_render_t*>(a.p->get_extension(a.p, CLAP_EXT_RENDER));
+    CHECK(render != nullptr);
+    if (!render) return r;
+    CHECK(!render->has_hard_realtime_requirement(a.p));
+    CHECK(render->set(a.p, offline ? CLAP_RENDER_OFFLINE : CLAP_RENDER_REALTIME));
+    a.settle = false;
+    a.streaming->throttle(a.p, 2000);
+    // The gate: the I/O thread decodes nothing (stall) until it opens. Offline, another thread opens it 100 ms in, while the first
+    // block waits; in real time it opens after the render, so the voice cannot be fed in time whatever the machine's speed.
+    a.streaming->stall(a.p, true);
+    std::thread opener;
+    if (offline) opener = std::thread([&] { std::this_thread::sleep_for(std::chrono::milliseconds(100)); a.streaming->stall(a.p, false); });
+    for (long done = 0; done < 30000; done += 128) {
+        const auto t0 = std::chrono::steady_clock::now();
+        a.block(128, done == 0 ? std::vector<Bytes>{on(0, 1, 0, 72)} : done == 20096 ? std::vector<Bytes>{off(0, 1, 0, 72)} : std::vector<Bytes>{});
+        r.slowest = std::max(r.slowest, std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count());
+    }
+    if (opener.joinable()) opener.join();
+    a.streaming->stall(a.p, false);
+    a.streaming->throttle(a.p, 0);
+    r.out = a.L;
+    r.out.insert(r.out.end(), a.R.begin(), a.R.end());
+    r.sheds = a.streaming->sheds(a.p);
+    r.saved = a.save();
+    return r;
+}
+}  // namespace
+
+// Offline render mode: a voice waits for the stream it needs, so a reader far slower than the render sheds nothing, and the
+// render is the same twice, with a save and a reopen between.
+TEST(offline_render_sheds_nothing_and_repeats) {
+    const Starved a = starvedNote(stateWith(oneShot()), true);
+    const Starved b = starvedNote(a.saved, true);
+    std::printf("  offline: %llu and %llu sheds, slowest block %.1f ms\n", (unsigned long long)a.sheds, (unsigned long long)b.sheds, a.slowest);
+    CHECK_EQ(a.sheds, 0u);
+    CHECK_EQ(b.sheds, 0u);
+    CHECK(peak(a.out, 20000, 21000) > 0.01f);  // the note was still sounding after the head ran out (about 2,000 frames)
+    CHECK(same(a.out, b.out));
+}
+
+// The same starvation in real time (the default): the voice is shed, and no block waits for the reader.
+TEST(realtime_render_still_sheds_and_never_waits) {
+    const Starved a = starvedNote(stateWith(oneShot()), false);
+    std::printf("  realtime: %llu sheds, slowest block %.1f ms\n", (unsigned long long)a.sheds, a.slowest);
+    CHECK(a.sheds >= 1);
+    CHECK(a.slowest < 500);  // a block never waits for the reader (one unit takes 2 ms; the wait's bound is 2 s)
+}
+
+// An unreadable pack ends the wait: offline, a read error still ends the voice (shed, counted) within the bound.
+TEST(offline_render_ends_the_voice_on_a_read_error) {
+    Inst a;
+    CHECK(a.load(stateWith(oneShot())));
+    const auto render = static_cast<const clap_plugin_render_t*>(a.p->get_extension(a.p, CLAP_EXT_RENDER));
+    CHECK(render && render->set(a.p, CLAP_RENDER_OFFLINE));
+    a.settle = false;
+    a.streaming->failReads(a.p, true);
+    const auto t0 = std::chrono::steady_clock::now();
+    a.block(128, {on(0, 1, 0, 72)});
+    a.run(48000);
+    a.streaming->failReads(a.p, false);
+    CHECK(std::chrono::steady_clock::now() - t0 < std::chrono::seconds(1));
+    CHECK_EQ(a.streaming->sheds(a.p), 1u);
+    CHECK_EQ(a.ends(1), 1);
+    CHECK_EQ(a.voices(), 0u);
+}
