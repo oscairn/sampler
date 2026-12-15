@@ -821,7 +821,9 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     static bool paramText(const clap_plugin_t*, clap_id id, double v, char* out, uint32_t n) {
         if (id > kParamCount) return false;
         std::ostringstream o; o.imbue(std::locale::classic());
-        o << std::fixed << std::setprecision(id == kShedsParam || kParams[paramIndex(id)].stepped ? 0 : 3) << v;
+        // whole steps (stepped, or a range of raw steps such as the offsets' -128..128) print as integers; the 0..1 and -1..1 ones keep 3 decimals
+        const bool whole = id == kShedsParam || kParams[paramIndex(id)].stepped || kParams[paramIndex(id)].max - kParams[paramIndex(id)].min > 2;
+        o << std::fixed << std::setprecision(whole ? 0 : 3) << v;
         std::snprintf(out, n, "%s", o.str().c_str());
         return true;
     }
