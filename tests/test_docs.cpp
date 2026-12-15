@@ -5,6 +5,7 @@
 // min, max, default, stepped, read-only, modulatable) against docs/parameters.md's table, and
 // every patch-text key against src/engine.h's kParams; every OSCAIRN_SAMPLER_* string literal
 // read from src/*.cpp and src/*.h against the "## Hidden settings" table (both directions).
+// Layouts/sampler.json: its format, version and the parameter ids its pages name.
 // Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
 // value"), and the hidden settings' values, default and what-it-does columns (free text).
 // The two tests report drift through fail() (a CHECK prints only its file:line, which cannot name
@@ -379,4 +380,35 @@ TEST(hidden_settings_md_matches_the_environment) {
         if (doc.count(n) != 1) fail("hidden setting " + n + ": in the source, not in docs/parameters.md");
     for (const auto& n : doc)
         if (env.count(n) != 1) fail("hidden setting " + n + ": in docs/parameters.md, not in the source");
+}
+
+// Layouts/sampler.json is a version 1 oscairn.layout and names only parameters the plugin reports (not the
+// read-only shed count).
+TEST(layout_names_real_parameters) {
+    Inst a(false);
+    std::set<uint32_t> ids;
+    std::set<uint32_t> readOnly;
+    const uint32_t count = a.params ? a.params->count(a.p) : 0;
+    for (uint32_t i = 0; i < count; ++i) {
+        clap_param_info_t p{};
+        a.params->get_info(a.p, i, &p);
+        ids.insert(p.id);
+        if (p.flags & CLAP_PARAM_IS_READONLY) readOnly.insert(p.id);
+    }
+    if (ids.empty()) fail("the plugin reports no parameters");
+    std::istringstream in(readAll(PCM_SOURCE_DIR "/Layouts/sampler.json"));
+    std::string line;
+    int header = 0, pages = 0;
+    while (std::getline(in, line)) {
+        line = trim(line);
+        if (line == "\"format\": \"oscairn.layout\"," || line == "\"version\": 1,") ++header;
+        if (line.rfind("\"id\": \"", 0) == 0) ++pages;
+        else if (line.rfind("\"id\": ", 0) == 0) {
+            const uint32_t id = uint32_t(std::strtoul(line.c_str() + 6, nullptr, 10));
+            if (!ids.count(id)) fail("Layouts/sampler.json names parameter " + std::to_string(id) + ", which the plugin lacks");
+            if (readOnly.count(id)) fail("Layouts/sampler.json names the read-only parameter " + std::to_string(id));
+        }
+    }
+    if (header != 2) fail("Layouts/sampler.json: format oscairn.layout, version 1");
+    if (pages != 6) fail("Layouts/sampler.json has " + std::to_string(pages) + " pages, expected 6");
 }
