@@ -130,6 +130,10 @@ struct SampleView {
 //   speed: source frames per output frame now, for the I/O thread's order of urgency.
 // The audio thread records each change of state or consumed and the caller posts the I/O thread's wake at most once a
 // block (Core::takeStreamWake), so the I/O thread may sleep while it has nothing to do.
+//   offline, await: an offline render (CLAP's render mode) sets `offline` on every stream; then the audio thread, finding fewer
+//          than two margins of frames handed over, calls `await(stream, n)` (set by the caller; null: none) to block until
+//          stream frame n is handed over or the I/O thread has nothing more to hand over (done, or a failed read), and does not
+//          shed the voice. Real-time renders never set it.
 // io*: the I/O thread's own fields.
 constexpr uint32_t kStreams = 128;        // streaming element voices at once: two a voice slot
 constexpr uint32_t kStreamFrames = 4096;  // a ring: four 1,024-frame blocks
@@ -139,8 +143,11 @@ struct Stream {
     std::atomic<int64_t> written{0}, consumed{0};
     std::atomic<float> speed{1};
     const void* source = nullptr;
+    std::atomic<bool> offline{false};
+    void (*await)(Stream&, int64_t) = nullptr;
     uint8_t channels = 0;
-    bool ioFresh = true, ioDone = false;
+    std::atomic<bool> ioDone{false};  // nothing more comes (the frames ran out, or a block could not be read)
+    bool ioFresh = true;
     int64_t ioAt = 0, ioZeros = 0;
     alignas(16) int16_t ring[kStreamFrames * 2 + kOverread] = {};
 };
@@ -293,6 +300,8 @@ public:
     }
     // Element voices given up for want of streamed audio: shed because their stream was late, or not
     // started because every stream was taken. Any thread.
+    // Offline render mode (main thread): voices wait for their streams instead of being shed (Stream::offline)
+    void setOffline(bool on) { for (auto& s : streams_) s.offline.store(on, std::memory_order_relaxed); }
     uint32_t streamSheds() const { return streamSheds_.load(std::memory_order_relaxed); }
     // Notes and layers refused because a limit is full: a note with no slot (kMaxVoices), a layer whose
     // plan's pool is full (kPoolVoices), a region past a note's layer limit (kMaxLayers). Cumulative, like

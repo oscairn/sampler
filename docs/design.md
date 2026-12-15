@@ -177,6 +177,15 @@ same record), with the heads and loop bodies, in the asset bytes. The audio thre
 the instrument it runs below the audio threads, in the time they leave): when it falls behind, voices are shed as late
 streams.
 
+An offline render is the exception. The plugin offers CLAP's `clap.render` extension (it has no hard real-time
+requirement); a host that sets `CLAP_RENDER_OFFLINE` renders faster than any disk reads, and a shed there would make
+the same render differ from one run to the next. In that mode, a streaming voice with fewer than two shed margins
+(2,304 frames) of its ring handed over wakes the I/O thread and waits on a condition variable until the frames it needs
+are in the ring, the thread has nothing more to hand over (the frames ran out, or a block could not be read: then the
+voice is shed as late, counted, as before), or two seconds have passed. The wait allocates nothing and takes no lock the
+I/O thread holds while it decodes. The mode is per instance, set from the main thread; `CLAP_RENDER_REALTIME`, the
+default, is exactly as above.
+
 What stays in memory, per region (frames from the region's start):
 
 - a head: the record's preload window, or 4,096 frames decoded at load when the window is shorter

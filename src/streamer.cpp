@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <thread>
 #include <vector>
 
@@ -36,6 +37,11 @@ struct Service {
     // With nothing to do the thread sleeps on a semaphore, posted by whoever turns `sleeping` off: a post is counted, so
     // one made before the thread waits is not lost, and posting never blocks (wakeStreams).
     std::atomic<bool> sleeping{false};
+    // An offline render's audio thread waits for frames (awaitStream) on `done`, notified after each unit the thread hands over.
+    std::mutex doneLock;
+    std::condition_variable done;
+    std::atomic<int> waiters{0};
+    std::atomic<uint32_t> throttle{0};  // tests: microseconds the thread pauses after each unit
 #if defined(_WIN32)
     HANDLE sem = CreateSemaphoreW(nullptr, 0, LONG_MAX, nullptr);
     void post() { ReleaseSemaphore(sem, 1, nullptr); }
@@ -68,6 +74,7 @@ int64_t unitFrames(const pcm::Stream& st, const StreamSource& s) {
 void produce(pcm::Stream& st, const StreamSource& s, int64_t n, Decoder& d) {
     const uint32_t c = s.record.info.channels;
     const int64_t w = st.written.load(std::memory_order_relaxed);
+    bool fin = false;
     if (st.ioAt < segEnd(s)) {
         const uint32_t b = s.record.info.block_size, g = s.start + uint32_t(st.ioAt), at = g % b;
         const int32_t got = decodeBlock(s.record, g / b, d);  // a block that does not decode plays silence
@@ -76,13 +83,23 @@ void produce(pcm::Stream& st, const StreamSource& s, int64_t n, Decoder& d) {
             for (uint32_t ch = 0; ch < c; ++ch) st.ring[((w + k) % pcm::kStreamFrames) * c + ch] = int64_t(at) + k < got ? d.ch[ch][at + k] : 0;
         st.ioAt += n;
         if (s.loop && st.ioAt == s.loopEnd) st.ioAt = s.loopStart;
-        else if (!s.loop && st.ioAt == s.stop && !s.tail) st.ioDone = true;
+        else if (!s.loop && st.ioAt == s.stop && !s.tail) fin = true;
     } else {
         for (int64_t k = 0; k < n; ++k)
             for (uint32_t ch = 0; ch < c; ++ch) st.ring[((w + k) % pcm::kStreamFrames) * c + ch] = 0;
-        st.ioDone = (st.ioZeros -= n) <= 0;
+        fin = (st.ioZeros -= n) <= 0;
     }
     st.written.store(w + n, std::memory_order_release);
+    if (fin) st.ioDone.store(true, std::memory_order_release);  // after the frames: a waiter that sees it has all of them
+}
+
+// Tells the offline waiters (if any) that a ring changed or finished: the change is published before the waiters count is read,
+// a waiter counts itself before it reads the change (both fenced), so one of them sees the other.
+void notifyWaiters(Service& sv) {
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    if (sv.waiters.load(std::memory_order_relaxed) <= 0) return;
+    { std::lock_guard<std::mutex> g(sv.doneLock); }
+    sv.done.notify_all();
 }
 
 void run() {
@@ -113,6 +130,7 @@ void run() {
                         st.written.store(0, std::memory_order_relaxed);
                         st.consumed.store(0, std::memory_order_relaxed);
                         st.ioFresh = true;
+                        st.ioDone.store(false, std::memory_order_relaxed);  // not a finished voice's, for a waiter of the next
                         st.state.store(pcm::Stream::Free, std::memory_order_release);
                         continue;
                     }
@@ -129,6 +147,10 @@ void run() {
             if (best) {
                 if (armed) { sv.sleeping.store(false, std::memory_order_relaxed); armed = false; }  // a post already made is one extra pass
                 produce(*best, *static_cast<const StreamSource*>(best->source), bestN, *d);
+                notifyWaiters(sv);
+                const uint32_t pause = sv.throttle.load(std::memory_order_relaxed);
+                g.unlock();
+                if (pause) std::this_thread::sleep_for(std::chrono::microseconds(pause));
                 continue;
             }
             sv.idle.fetch_add(1, std::memory_order_release);
@@ -152,6 +174,7 @@ void run() {
 void attachStreams(pcm::Stream* streams, uint32_t count) {
     Service& sv = service();
     std::lock_guard<std::mutex> g(sv.lock);
+    for (uint32_t k = 0; k < count; ++k) streams[k].await = awaitStream;
     sv.sets.emplace_back(streams, count);
     if (!sv.running) { sv.running = true; sv.thread = std::thread(run); }
 }
@@ -176,9 +199,25 @@ void wakeStreams() {
 }
 
 uint64_t streamWakes() { return service().wakes.load(std::memory_order_relaxed); }
+void awaitStream(pcm::Stream& st, int64_t frames) {
+    Service& sv = service();
+    const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(2);  // a stalled thread must not hang a render
+    const auto ready = [&] { return st.written.load(std::memory_order_acquire) >= frames || st.ioDone.load(std::memory_order_acquire); };
+    sv.waiters.fetch_add(1, std::memory_order_seq_cst);
+    std::atomic_thread_fence(std::memory_order_seq_cst);
+    wakeStreams();
+    {
+        std::unique_lock<std::mutex> g(sv.doneLock);
+        while (!ready() && sv.done.wait_until(g, until) != std::cv_status::timeout) {}
+    }
+    sv.waiters.fetch_sub(1, std::memory_order_relaxed);
+}
+
 std::unique_lock<std::mutex> holdStreams() { return std::unique_lock<std::mutex>(service().lock); }
 
 void stallStreams(bool on) { service().stall.store(on); wakeStreams(); }
+
+void throttleStreams(uint32_t microseconds) { service().throttle.store(microseconds); }
 
 void settleStreams() {
     Service& sv = service();
