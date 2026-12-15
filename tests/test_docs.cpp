@@ -410,5 +410,5 @@ TEST(layout_names_real_parameters) {
         }
     }
     if (header != 2) fail("Layouts/sampler.json: format oscairn.layout, version 1");
-    if (pages != 6) fail("Layouts/sampler.json has " + std::to_string(pages) + " pages, expected 6");
+    if (pages != 4) fail("Layouts/sampler.json has " + std::to_string(pages) + " pages, expected 4");
 }
