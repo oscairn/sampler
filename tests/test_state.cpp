@@ -6,6 +6,18 @@
 #include <iomanip>
 #include <sstream>
 
+TEST(whole_step_parameters_print_as_integers) {
+    Inst a;
+    char t[64] = {};
+    double back = -9;
+    CHECK(a.params->value_to_text(a.p, 27, 0, t, sizeof t) && std::string(t) == "0");
+    CHECK(a.params->value_to_text(a.p, 27, -128, t, sizeof t) && std::string(t) == "-128");
+    CHECK(a.params->text_to_value(a.p, 27, "-128", &back) && back == -128);
+    CHECK(a.params->text_to_value(a.p, 27, "-128.000", &back) && back == -128);
+    CHECK(a.params->value_to_text(a.p, 0, 0.5, t, sizeof t) && std::string(t) == "0.500");  // 0..1 keeps its decimals
+    CHECK(a.params->value_to_text(a.p, 1, -0.5, t, sizeof t) && std::string(t) == "-0.500");
+}
+
 TEST(parameter_metadata) {
     Inst a(false);
     const uint32_t n = a.params->count(a.p);
