@@ -5,7 +5,7 @@
   "mode": "full",
   "min": {
    "width": 640,
-   "height": 360
+   "height": 340
   },
   "grid": {
    "columns": 16,
@@ -18,14 +18,16 @@
    "title": "Part",
    "elements": [
     {
-     "element": "label",
-     "text": "Sound"
-    },
-    {
      "element": "knob",
      "label": "Level",
      "parameter": {
       "id": 0
+     },
+     "place": {
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -33,31 +35,25 @@
      "label": "Pan",
      "parameter": {
       "id": 1
+     },
+     "place": {
+      "x": 4,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
-    },
-    {
-     "element": "stepper",
-     "label": "Polyphony Limit",
-     "parameter": {
-      "id": 2
-     }
-    },
-    {
-     "element": "stepper",
-     "label": "Output Bus",
-     "parameter": {
-      "id": 25
-     }
-    },
-    {
-     "element": "label",
-     "text": "Tuning"
     },
     {
      "element": "knob",
-     "label": "Coarse Tune",
+     "label": "Coarse",
      "parameter": {
       "id": 17
+     },
+     "place": {
+      "x": 8,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -65,56 +61,64 @@
      "label": "Fine Tune",
      "parameter": {
       "id": 18
+     },
+     "place": {
+      "x": 12,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
-     "element": "label",
-     "text": "Element LFO"
+     "element": "stepper",
+     "label": "Polyphony Limit",
+     "parameter": {
+      "id": 2
+     },
+     "place": {
+      "x": 0,
+      "y": 1,
+      "w": 8,
+      "h": 1
+     }
     },
     {
-     "element": "knob",
-     "label": "Pitch Depth",
+     "element": "stepper",
+     "label": "Output Bus",
+     "parameter": {
+      "id": 25
+     },
+     "place": {
+      "x": 8,
+      "y": 1,
+      "w": 8,
+      "h": 1
+     }
+    },
+    {
+     "element": "slider",
+     "label": "LFO Pitch Depth",
      "parameter": {
       "id": 21
+     },
+     "place": {
+      "x": 0,
+      "y": 2,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
-     "label": "Amp Depth",
+     "element": "slider",
+     "label": "LFO Amp Depth",
      "parameter": {
       "id": 22
-     }
-    },
-    {
-     "element": "label",
-     "text": "Amplitude envelope"
-    },
-    {
-     "element": "knob",
-     "label": "Attack",
-     "parameter": {
-      "id": 23
-     }
-    },
-    {
-     "element": "knob",
-     "label": "Decay 1",
-     "parameter": {
-      "id": 61
-     }
-    },
-    {
-     "element": "knob",
-     "label": "Decay 2",
-     "parameter": {
-      "id": 62
-     }
-    },
-    {
-     "element": "knob",
-     "label": "Release",
-     "parameter": {
-      "id": 24
+     },
+     "place": {
+      "x": 8,
+      "y": 2,
+      "w": 8,
+      "h": 1
      }
     }
    ]
@@ -546,14 +550,16 @@
    "title": "Filter",
    "elements": [
     {
-     "element": "label",
-     "text": "Filter"
-    },
-    {
      "element": "knob",
      "label": "Cutoff",
      "parameter": {
       "id": 14
+     },
+     "place": {
+      "x": 0,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -561,13 +567,25 @@
      "label": "Resonance",
      "parameter": {
       "id": 15
+     },
+     "place": {
+      "x": 4,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
      "element": "knob",
-     "label": "High-Pass Cutoff",
+     "label": "HP Cutoff",
      "parameter": {
       "id": 19
+     },
+     "place": {
+      "x": 8,
+      "y": 0,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -575,24 +593,116 @@
      "label": "EG Depth",
      "parameter": {
       "id": 20
+     },
+     "place": {
+      "x": 12,
+      "y": 0,
+      "w": 4,
+      "h": 1
+     }
+    },
+    {
+     "element": "slider",
+     "label": "Element Level",
+     "parameter": {
+      "id": 16
+     },
+     "place": {
+      "x": 0,
+      "y": 1,
+      "w": 8,
+      "h": 1
+     }
+    }
+   ]
+  },
+  {
+   "id": "envelopes",
+   "title": "Envelopes",
+   "elements": [
+    {
+     "element": "label",
+     "text": "Amplitude envelope",
+     "place": {
+      "x": 0,
+      "y": 0,
+      "w": 16,
+      "h": 1
      }
     },
     {
      "element": "knob",
-     "label": "Element Level",
+     "label": "Attack",
      "parameter": {
-      "id": 16
+      "id": 23
+     },
+     "place": {
+      "x": 0,
+      "y": 1,
+      "w": 4,
+      "h": 1
+     }
+    },
+    {
+     "element": "knob",
+     "label": "Decay 1",
+     "parameter": {
+      "id": 61
+     },
+     "place": {
+      "x": 4,
+      "y": 1,
+      "w": 4,
+      "h": 1
+     }
+    },
+    {
+     "element": "knob",
+     "label": "Decay 2",
+     "parameter": {
+      "id": 62
+     },
+     "place": {
+      "x": 8,
+      "y": 1,
+      "w": 4,
+      "h": 1
+     }
+    },
+    {
+     "element": "knob",
+     "label": "Release",
+     "parameter": {
+      "id": 24
+     },
+     "place": {
+      "x": 12,
+      "y": 1,
+      "w": 4,
+      "h": 1
      }
     },
     {
      "element": "label",
-     "text": "Filter envelope"
+     "text": "Filter envelope",
+     "place": {
+      "x": 0,
+      "y": 2,
+      "w": 16,
+      "h": 1
+     }
     },
     {
      "element": "knob",
      "label": "Attack",
      "parameter": {
       "id": 59
+     },
+     "place": {
+      "x": 0,
+      "y": 3,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -600,6 +710,12 @@
      "label": "Decay 1",
      "parameter": {
       "id": 60
+     },
+     "place": {
+      "x": 4,
+      "y": 3,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -607,6 +723,12 @@
      "label": "Decay 2",
      "parameter": {
       "id": 63
+     },
+     "place": {
+      "x": 8,
+      "y": 3,
+      "w": 4,
+      "h": 1
      }
     },
     {
@@ -614,6 +736,12 @@
      "label": "Release",
      "parameter": {
       "id": 64
+     },
+     "place": {
+      "x": 12,
+      "y": 3,
+      "w": 4,
+      "h": 1
      }
     }
    ]
@@ -623,74 +751,120 @@
    "title": "Controllers",
    "elements": [
     {
-     "element": "label",
-     "text": "Knobs"
-    },
-    {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 1",
      "parameter": {
       "id": 3
+     },
+     "place": {
+      "x": 0,
+      "y": 0,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 2",
      "parameter": {
       "id": 4
+     },
+     "place": {
+      "x": 8,
+      "y": 0,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 3",
      "parameter": {
       "id": 5
+     },
+     "place": {
+      "x": 0,
+      "y": 1,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 4",
      "parameter": {
       "id": 6
+     },
+     "place": {
+      "x": 8,
+      "y": 1,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 5",
      "parameter": {
       "id": 7
+     },
+     "place": {
+      "x": 0,
+      "y": 2,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 6",
      "parameter": {
       "id": 8
+     },
+     "place": {
+      "x": 8,
+      "y": 2,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 7",
      "parameter": {
       "id": 9
+     },
+     "place": {
+      "x": 0,
+      "y": 3,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "knob",
+     "element": "slider",
      "label": "Knob 8",
      "parameter": {
       "id": 10
+     },
+     "place": {
+      "x": 8,
+      "y": 3,
+      "w": 8,
+      "h": 1
      }
     },
     {
-     "element": "label",
-     "text": "Panel"
-    },
-    {
-     "element": "knob",
+     "element": "slider",
      "label": "Ribbon",
      "parameter": {
       "id": 11
+     },
+     "place": {
+      "x": 0,
+      "y": 4,
+      "w": 8,
+      "h": 1
      }
     },
     {
@@ -698,6 +872,12 @@
      "label": "Switch 1",
      "parameter": {
       "id": 12
+     },
+     "place": {
+      "x": 8,
+      "y": 4,
+      "w": 8,
+      "h": 1
      }
     },
     {
@@ -705,6 +885,12 @@
      "label": "Switch 2",
      "parameter": {
       "id": 13
+     },
+     "place": {
+      "x": 0,
+      "y": 5,
+      "w": 8,
+      "h": 1
      }
     }
    ]
