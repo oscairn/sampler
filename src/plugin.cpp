@@ -991,6 +991,14 @@ const oscairn_plugin_voice_budget_t kVoiceBudget = {Plugin::honorsVolume, Plugin
 const oscairn_plugin_memory_t kMemory = {Plugin::memoryEstimate, Plugin::memoryCurrent};
 const oscairn_plugin_asset_dependencies_t kDependencies = {Plugin::dependencyCount, Plugin::dependencyGet, nullptr};
 const oscairn_plugin_ui_t kUi = {Plugin::paramHint, nullptr, nullptr};
+// CLAP render: offline, a voice waits for its stream rather than being shed; real time (the default) never waits.
+const clap_plugin_render_t kRender = {
+    [](const clap_plugin_t*) { return false; },
+    [](const clap_plugin_t* p, clap_plugin_render_mode mode) {
+        if (mode != CLAP_RENDER_REALTIME && mode != CLAP_RENDER_OFFLINE) return false;
+        Plugin::self(p).core->setOffline(mode == CLAP_RENDER_OFFLINE);
+        return true;
+    }};
 // This plugin's own extension: streaming's counter and the tests' hooks (stall the I/O thread, wait for it, fail every
 // read of a pack, count its passes that found nothing to do, count the bytes read from packs, count the calls that wake
 // the I/O thread).
@@ -1002,14 +1010,17 @@ const struct {
     uint64_t (*idlePasses)(const clap_plugin_t*);
     uint64_t (*bytesRead)(const clap_plugin_t*);
     uint64_t (*wakes)(const clap_plugin_t*);
+    void (*throttle)(const clap_plugin_t*, uint32_t);
 } kStreaming = {[](const clap_plugin_t* p) -> uint64_t { return Plugin::self(p).core->streamSheds(); },
                 [](const clap_plugin_t*, bool on) { stallStreams(on); }, [](const clap_plugin_t*) { settleStreams(); },
                 [](const clap_plugin_t*, bool on) { failReads(on); }, [](const clap_plugin_t*) { return idleStreamPasses(); },
-                [](const clap_plugin_t*) { return packBytesRead(); }, [](const clap_plugin_t*) { return streamWakes(); }};
+                [](const clap_plugin_t*) { return packBytesRead(); }, [](const clap_plugin_t*) { return streamWakes(); },
+                [](const clap_plugin_t*, uint32_t us) { throttleStreams(us); }};
 
 const void* Plugin::getExtension(const clap_plugin_t*, const char* id) {
     if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS)) return &kAudioPorts;
     if (!std::strcmp(id, CLAP_EXT_AUDIO_PORTS_ACTIVATION) || !std::strcmp(id, CLAP_EXT_AUDIO_PORTS_ACTIVATION_COMPAT)) return &kPortsActivation;
+    if (!std::strcmp(id, CLAP_EXT_RENDER)) return &kRender;
     if (!std::strcmp(id, CLAP_EXT_NOTE_PORTS)) return &kNotePorts;
     if (!std::strcmp(id, CLAP_EXT_PARAMS)) return &kParamsExt;
     if (!std::strcmp(id, CLAP_EXT_STATE)) return &kState;

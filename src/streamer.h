@@ -27,11 +27,16 @@ void detachStreams(pcm::Stream* streams);
 // The audio thread's wake: posts the thread if it sleeps (the core records that a ring changed and the shell calls this
 // once a block; pcore.h's Stream rules). Never waits, locks or allocates.
 void wakeStreams();
+// An offline render's wait (the audio thread, through Stream::await, set at attach): blocks until stream frame `frames` of the ring
+// is handed over, the thread has nothing more to hand over, or a bound of a few seconds passes. Allocates nothing.
+void awaitStream(pcm::Stream& st, int64_t frames);
 // Held while freeing what streams read (their sources, records and packs): the thread is between units.
 std::unique_lock<std::mutex> holdStreams();
 // Tests: stall the thread (it decodes nothing; released rings still come back), wait until it has
 // filled every active ring (main thread), its passes that found nothing to do, and the wakeStreams calls.
 void stallStreams(bool on);
+// Tests: the thread pauses this many microseconds after each unit it decodes (0: no pause), a reader too slow for real time.
+void throttleStreams(uint32_t microseconds);
 void settleStreams();
 uint64_t idleStreamPasses();
 uint64_t streamWakes();
