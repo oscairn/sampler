@@ -168,6 +168,7 @@ std::string rowKey(const Row& r, uint32_t id) {
 
 struct Range {
     double min = 0, max = 0;
+    bool dynamicMax = false;
     bool stepped = false, readOnly = false;
 };
 
@@ -190,6 +191,10 @@ bool parseRange(const std::string& cell, Range& r) {
         if (q == std::string::npos) return false;
         a = t.substr(0, q);
         b = t.substr(q + 4);
+    }
+    if (trim(b) == "N-1") {
+        r.dynamicMax = true;
+        return number(a, r.min);
     }
     return number(a, r.min) && number(b, r.max);
 }
@@ -297,18 +302,19 @@ TEST(parameters_md_matches_the_plugin_parameters) {
         if (docIds.count(info[i].id) != 1)
             fail("parameter " + std::to_string(info[i].id) + " (" + info[i].name + "): no row in docs/parameters.md");
 
-    // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none).
+    // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none; id 65, Model, is dynamic).
     const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/src/engine.h"));
-    if (keys.size() != size_t(count - 1)) {
+    if (keys.size() != size_t(count - 2)) {
         std::string which;
         for (uint32_t i = 0; i < count; ++i) {
+            if (info[i].id == 26 || info[i].id == 65) continue;
             const uint32_t k = info[i].id > 26 ? info[i].id - 1 : info[i].id;
             if (k >= keys.size()) {
                 which = "parameter " + std::to_string(info[i].id) + " (" + info[i].name + ")";
                 break;
             }
         }
-        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none)" + (which.empty() ? "" : "; first without a key: " + which));
+        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none, id 65 is Model)" + (which.empty() ? "" : "; first without a key: " + which));
     }
 
     // The modulatable ids, from the doc's sentence ("the box destinations (ids 14-24, 59-60) are
@@ -344,6 +350,9 @@ TEST(parameters_md_matches_the_plugin_parameters) {
         if (p.id == 26) {
             if (row->cells[2] != "(none)")
                 fail(name + ": key: plugin '(none)' vs doc '" + row->cells[2] + "'");
+        } else if (p.id == 65) {
+            if (row->cells[2] != "model")
+                fail(name + ": key: plugin 'model' vs doc '" + row->cells[2] + "'");
         } else {
             const uint32_t k = p.id > 26 ? p.id - 1 : p.id;
             if (k >= keys.size())
@@ -357,8 +366,10 @@ TEST(parameters_md_matches_the_plugin_parameters) {
         } else {
             if (p.min_value != range.min)
                 fail(name + ": min: plugin '" + num(p.min_value) + "' vs doc '" + num(range.min) + "'");
-            if (p.max_value != range.max)
+            if (!range.dynamicMax && p.max_value != range.max)
                 fail(name + ": max: plugin '" + num(p.max_value) + "' vs doc '" + num(range.max) + "'");
+            if (range.dynamicMax && p.max_value < range.min)
+                fail(name + ": max: plugin '" + num(p.max_value) + "' is below min '" + num(range.min) + "'");
             if (bool(p.flags & CLAP_PARAM_IS_STEPPED) != range.stepped)
                 fail(name + ": stepped: plugin '" + boolStr(p.flags & CLAP_PARAM_IS_STEPPED) + "' vs doc '" + boolStr(range.stepped) + "'");
             if (bool(p.flags & CLAP_PARAM_IS_READONLY) != range.readOnly)

@@ -163,7 +163,7 @@ jobs:
             --verify-tag \
             --title "$TAG" \
             --notes "Install from the Catalog in Oscairn (official repository), or download the signed package: https://github.com/oscairn/packages/raw/main/packages/$PACKAGE_ID/${TAG#v}.olib (available once this version is imported)." \
-            dist/*.clap dist/licenses.tar.gz dist/oscairn-release.json $(ls dist/*.olib 2>/dev/null || true)
+            dist/*.clap dist/*.zip dist/licenses.tar.gz dist/oscairn-release.json $(ls dist/*.olib 2>/dev/null || true)
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.tag.outputs.tag }}
@@ -173,6 +173,7 @@ jobs:
           name: release-files
           path: |
             dist/*.clap
+            dist/*.zip
             dist/*.olib
             dist/licenses.tar.gz
             dist/oscairn-release.json

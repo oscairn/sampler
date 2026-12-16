@@ -21,7 +21,7 @@ TEST(whole_step_parameters_print_as_integers) {
 TEST(parameter_metadata) {
     Inst a(false);
     const uint32_t n = a.params->count(a.p);
-    CHECK_EQ(n, 65u);  // the shell's 64 (the element levels, the FEG destinations, then the envelope times) and the read-only shed count
+    CHECK_EQ(n, 66u);  // the shell's 64 (the element levels, the FEG destinations, then the envelope times), the read-only shed count, and Model
     std::vector<clap_id> seen;
     for (uint32_t i = 0; i < n; ++i) {
         clap_param_info_t info{};
