@@ -89,6 +89,11 @@ public:
         value_[c][p] = float(x);
         apply(c, p);
     }
+    void setModel(uint32_t c, const pcm::ModelConfig& m) override {
+        if (c >= kContexts) return;
+        sync();
+        core_->setModel(c, m);
+    }
     void modParam(uint32_t c, Param p, double a) override {
         if (c >= kContexts || !isDest(p)) return;
         sync();
@@ -129,6 +134,7 @@ private:
         Staged& s = staged_[c];
         Entry& e = s.buf[s.back];
         e.sound = p.sound;
+        e.model = p.model;
         for (uint32_t i = 0; i < kParamCount; ++i) e.value[i] = p.p[i].get();
         const double voice = p.sound && p.sound->compiled ? p.sound->compiled->noteCost : 0;
         const double rest = pcm::estimateCost({1, pcm::Interp::Sinc, pcm::Filter::Thru}).rest;
@@ -137,7 +143,7 @@ private:
         s.back = s.middle.exchange(s.back | kDirty, std::memory_order_acq_rel) & 3;
     }
 
-    struct Entry { std::shared_ptr<const Sound> sound; float value[kParamCount] = {}; };
+    struct Entry { std::shared_ptr<const Sound> sound; pcm::ModelConfig model{}; float value[kParamCount] = {}; };
     // a value (and a destination's modulation) to the core: the level and pan, a box source, a destination's steps
     void apply(uint32_t c, Param p) {
         if (p == kLevel || p == kPan) core_->setGain(c, value_[c][kLevel], value_[c][kPan]);
@@ -161,6 +167,7 @@ private:
             const Entry& e = s.buf[s.front];
             installed_[c] = e.sound && e.sound->compiled && e.sound->compiled->loaded ? e.sound->compiled.get() : nullptr;
             core_->install(c, installed_[c]);
+            core_->setModel(c, e.model);
             for (uint32_t i = 0; i < kParamCount; ++i) { value_[c][i] = e.value[i]; apply(c, Param(i)); }
         }
     }

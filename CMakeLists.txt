@@ -27,7 +27,7 @@ target_include_directories(clap_headers INTERFACE third_party/clap/include third
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/third_party/samplepack/cmake")
 include(SamplePack)
 
-add_library(oscairn_sampler MODULE src/plugin.cpp src/core_engine.cpp src/loader.cpp src/packs.cpp src/streamer.cpp)
+add_library(oscairn_sampler MODULE src/plugin.cpp src/core_engine.cpp src/loader.cpp src/model.cpp src/packs.cpp src/streamer.cpp)
 find_package(Threads REQUIRED)  # the I/O thread
 target_link_libraries(oscairn_sampler PRIVATE pcmcore samplepack::samplepack Threads::Threads)
 target_link_libraries(oscairn_sampler PRIVATE clap_headers)
@@ -68,7 +68,7 @@ target_compile_definitions(pcbench PRIVATE PCM_PACKS)
 # The tests see only the built .clap, through the CLAP ABI (dlopen); they link no plugin code.
 add_executable(pcm_tests tests/test_main.cpp tests/alloc_guard.cpp tests/test_notes.cpp tests/test_budget.cpp
     tests/test_state.cpp tests/test_contexts.cpp tests/test_alloc.cpp tests/test_threads.cpp tests/test_fuzz.cpp tests/test_controls.cpp
-    tests/test_packs.cpp tests/test_streaming.cpp tests/test_waveforms.cpp tests/test_sharing.cpp tests/test_shared_samples.cpp tests/test_sleep.cpp tests/test_saved_states.cpp tests/test_docs.cpp)
+    tests/test_packs.cpp tests/test_streaming.cpp tests/test_waveforms.cpp tests/test_sharing.cpp tests/test_shared_samples.cpp tests/test_sleep.cpp tests/test_saved_states.cpp tests/test_docs.cpp tests/test_models.cpp)
 target_link_libraries(pcm_tests PRIVATE clap_headers samplepack::samplepack ${CMAKE_DL_LIBS})
 if(APPLE)
     # Counts allocations in every image of the process, the plugin's included (alloc_guard.cpp).

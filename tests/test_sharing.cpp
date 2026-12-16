@@ -8,7 +8,7 @@
 
 namespace {
 constexpr clap_id kBus = 25, kSheds = 26;
-constexpr uint32_t kParamsWritable = 64;
+constexpr uint32_t kParamsWritable = 65;
 
 // Part k's sound: its own root, envelope and element level; its own level and pan
 std::string soundOf(int k) {
@@ -95,12 +95,12 @@ TEST(a_sound_saved_alone_prepares_beside_the_same) {
     CHECK(a.snapshots->save_sound(a.p, id, &one.out));
     Stream none;
     CHECK(!a.snapshots->save_sound(a.p, id + 50, &none.out));
-    oscairn_sound_parameter_t v[64] = {};
-    CHECK_EQ(a.snapshots->sound_values(a.p, id, v, 64), kParamsWritable);
+    oscairn_sound_parameter_t v[kParamsWritable] = {};
+    CHECK_EQ(a.snapshots->sound_values(a.p, id, v, kParamsWritable), kParamsWritable);
     CHECK(v[kBus].id == kBus && v[kBus].value == 4 && std::fabs(v[0].value - 0.7) < 1e-6 && std::fabs(v[3].value - 0.25) < 1e-6);
     for (uint32_t i = 0; i < kParamsWritable; ++i) CHECK(v[i].id != kSheds);
-    CHECK_EQ(a.snapshots->sound_values(a.p, 0, v, 64), 0u);  // the Default: selected
-    CHECK_EQ(a.snapshots->sound_values(a.p, id + 50, v, 64), 0u);
+    CHECK_EQ(a.snapshots->sound_values(a.p, 0, v, kParamsWritable), 0u);  // the Default: selected
+    CHECK_EQ(a.snapshots->sound_values(a.p, id + 50, v, kParamsWritable), 0u);
 
     Inst b;
     uint32_t sel[16] = {};
@@ -111,7 +111,7 @@ TEST(a_sound_saved_alone_prepares_beside_the_same) {
     Stream again;
     CHECK(b.snapshots->save_sound(b.p, sel[0], &again.out));
     CHECK(again.data == one.data);
-    CHECK(b.snapshots->sound_values(b.p, sel[0], v, 64) == kParamsWritable && v[kBus].value == 0);  // alone: on the main port
+    CHECK(b.snapshots->sound_values(b.p, sel[0], v, kParamsWritable) == kParamsWritable && v[kBus].value == 0);  // alone: on the main port
 
     // the same notes: a's on channel 2 out of bus 4, b's on every channel out of the main port
     a.contexts->select(a.p, id, 2);
