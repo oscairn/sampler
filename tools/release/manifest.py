@@ -18,12 +18,65 @@ import os
 import re
 import subprocess
 import sys
+import zipfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from release_conf import REPO, conf, sha256
+from release_conf import REPO, asset_parts, conf, sha256, validate_model_json
 from version import descriptor
 
+EPOCH = (1980, 1, 1, 0, 0, 0)
 PLATFORMS = {'linux-arm64', 'linux-x86_64', 'macos-arm64', 'macos-x86_64', 'windows-x86_64'}
+
+
+def pack_asset_part(part, dist):
+    """Zip <folder> deterministically as <dist>/<id>-<version>.zip, validating Models/*.json."""
+    folder = part['folder']
+    root = os.path.join(REPO, folder)
+    if not os.path.isdir(root):
+        sys.exit(f'manifest.py: ASSET_PARTS folder {folder!r} not found in {REPO}')
+    entries = []
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = sorted(d for d in dirnames if not d.startswith('.'))
+        for name in sorted(filenames):
+            if name.startswith('.'):
+                continue
+            full = os.path.join(dirpath, name)
+            rel = os.path.relpath(full, REPO).replace(os.sep, '/')
+            entries.append((rel, full))
+    entries.sort(key=lambda item: item[0])
+    if not entries:
+        sys.exit(f'manifest.py: ASSET_PARTS folder {folder!r} has no files')
+    if folder == 'Models':
+        jsons = [(rel, full) for rel, full in entries if rel.endswith('.json')]
+        if not jsons or len(jsons) != len(entries):
+            sys.exit(f'manifest.py: {folder!r} must hold only .json model files')
+        seen_ids = set()
+        for rel, full in jsons:
+            raw = open(full, 'rb').read()
+            err = validate_model_json(raw, rel)
+            if err:
+                sys.exit(f'manifest.py: {err}')
+            mid = json.loads(raw.decode('utf-8'))['id']
+            if mid in seen_ids:
+                sys.exit(f'manifest.py: duplicate model id {mid!r} in {rel}')
+            seen_ids.add(mid)
+    out = os.path.join(dist, part['file'])
+    with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
+        for arcname, full in entries:
+            info = zipfile.ZipInfo(arcname, EPOCH)
+            info.compress_type = zipfile.ZIP_DEFLATED
+            info.create_system = 3
+            info.external_attr = 0o100644 << 16
+            with open(full, 'rb') as f:
+                z.writestr(info, f.read())
+    return {
+        'id': part['id'],
+        'version': part['version'],
+        'name': part['name'],
+        'file': part['file'],
+        'sha256': sha256(out),
+        'size': os.path.getsize(out),
+    }
 
 
 def git(*args):
@@ -98,6 +151,10 @@ def main():
     elif c.get('SOUND_CHANGES'):
         sys.exit('manifest.py: SOUND_CHANGES without OPENS_STATE_FROM')
 
+    parts = asset_parts(c)
+    if parts:
+        plugin_row['assets'] = [{'id': p['id'], 'version': p['version']} for p in parts]
+
     manifest = {
         'format': 'oscairn.plugin-release',
         'version': 1,
@@ -111,6 +168,8 @@ def main():
         'clap': clap_version(),
         'oscairnClap': oscairn_clap,
     }
+    if parts:
+        manifest['assets'] = [pack_asset_part(p, dist) for p in parts]
     if c.get('INIT_FILE'):
         # The init library (init_library.py): a package of its own, at this release's version, and a file of the release.
         path = os.path.join(dist, c['INIT_FILE'])

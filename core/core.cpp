@@ -226,18 +226,18 @@ bool keySounds(const Compiled& s, int key, int velocity) {
 
 namespace {
 
-double toDb(double gain) { return gain > 0.0 ? std::max(20.0 * std::log10(gain), laws::kFloorDb) : laws::kFloorDb; }
-double levelDb(int32_t level) { return toDb(laws::levelGain(level)); }
+double toDb(double gain, double floorDb = laws::kFloorDb) { return gain > 0.0 ? std::max(20.0 * std::log10(gain), floorDb) : floorDb; }
+double levelDb(int32_t level, double floorDb = laws::kFloorDb) { return toDb(laws::levelGain(level), floorDb); }
 
 // The fork's ElementEnvelope::enter
-void ampEnter(AmpEnv& e, AmpEnv::Stage stage, double sr) {
+void ampEnter(AmpEnv& e, AmpEnv::Stage stage, double sr, const ModelConfig& m) {
     e.stage = stage;
     e.ramp = false;
     switch (stage) {
     case AmpEnv::Attack: {
         e.ramp = true;
         e.target = laws::levelGain(e.attackLevel);
-        const double seconds = double(laws::attackSeconds(e.attackTime)) * laws::attackDurationFactor(e.initialLevel, e.attackLevel);
+        const double seconds = double(laws::attackSeconds(e.attackTime)) * laws::attackDurationFactor(e.initialLevel, e.attackLevel) * double(m.attackScale);
         const double distance = e.target - e.gain;
         e.step = seconds > 0.0 ? distance / (seconds * sr) : distance;
         if (e.step == 0.0) e.step = 1e-12;  // equal levels: the attack ends at once
@@ -247,7 +247,7 @@ void ampEnter(AmpEnv& e, AmpEnv::Stage stage, double sr) {
         if (e.releaseOverride <= 0.0 && e.releaseTime < 32) {
             e.ramp = true;
             e.target = 0.0;
-            const double samples = laws::releaseRampSeconds(e.releaseTime) * sr;
+            const double samples = laws::releaseRampSeconds(e.releaseTime) * double(m.releaseScale) * sr;
             e.step = samples >= 1.0 ? -1.0 / samples : -e.gain;
             if (e.step == 0.0) e.step = -1e-12;
             break;
@@ -257,13 +257,13 @@ void ampEnter(AmpEnv& e, AmpEnv::Stage stage, double sr) {
     case AmpEnv::Decay2: {
         const bool release = stage == AmpEnv::Release;
         const int32_t index = release ? e.releaseTime : stage == AmpEnv::Decay1 ? e.decay1Time : e.decay2Time;
-        const double per60 = release ? (e.releaseOverride > 0.0 ? e.releaseOverride : laws::releaseSecondsPer60dB(index))
-                                     : laws::decaySecondsPer60dB(index);
-        const double floor = release ? laws::kReleaseEndDb : laws::kFloorDb;  // the full-scale segment's span
-        e.target = release ? floor : levelDb(stage == AmpEnv::Decay1 ? e.decay1Level : e.decay2Level);
-        // (a release reads its level down to its own end, below the decays' -90 dB floor: a release entered again from
-        // under -90 dB must not climb back to it, or re-entries every few blocks would hold the voice for ever)
-        e.db = release ? (e.gain > 0.0 ? std::max(20.0 * std::log10(e.gain), laws::kReleaseEndDb) : laws::kReleaseEndDb) : toDb(e.gain);
+        const double per60 = release ? (e.releaseOverride > 0.0 ? e.releaseOverride : laws::releaseSecondsPer60dB(index) * double(m.releaseScale))
+                                     : laws::decaySecondsPer60dB(index) * double(m.decayScale);
+        const double floor = release ? double(m.releaseEndDb) : double(m.ampFloorDb);  // the full-scale segment's span
+        e.target = release ? floor : levelDb(stage == AmpEnv::Decay1 ? e.decay1Level : e.decay2Level, double(m.ampFloorDb));
+        // (a release reads its level down to its own end, below the decays' floor: a release entered again from
+        // under the floor must not climb back to it, or re-entries every few blocks would hold the voice for ever)
+        e.db = release ? (e.gain > 0.0 ? std::max(20.0 * std::log10(e.gain), double(m.releaseEndDb)) : double(m.releaseEndDb)) : toDb(e.gain, double(m.ampFloorDb));
         // a segment takes the full-scale segment's time; a release entered again keeps the index's rate from
         // where it stands (measured: a half damper element's release when the pedal moves, docs/acceptance.md (g))
         const double span = release && e.again ? std::max(1e-9, e.db - floor) : -floor;
@@ -287,7 +287,7 @@ void ampEnter(AmpEnv& e, AmpEnv::Stage stage, double sr) {
 }
 
 // Brings the envelope to include sample `to` (the engine clock), segment ends included.
-void ampAdvance(AmpEnv& e, int64_t to, double sr) {
+void ampAdvance(AmpEnv& e, int64_t to, double sr, const ModelConfig& m) {
     int64_t steps = to - e.last;
     if (steps <= 0) return;
     e.last = to;
@@ -303,7 +303,7 @@ void ampAdvance(AmpEnv& e, int64_t to, double sr) {
                 const int64_t used = std::max<int64_t>(1, int64_t(std::ceil(left)));
                 steps -= std::min(steps, used);
                 e.gain = e.target;
-                ampEnter(e, e.stage == AmpEnv::Attack ? AmpEnv::Decay1 : AmpEnv::Done, sr);
+                ampEnter(e, e.stage == AmpEnv::Attack ? AmpEnv::Decay1 : AmpEnv::Done, sr, m);
                 if (e.stage == AmpEnv::Done) return;
                 continue;
             }
@@ -320,8 +320,8 @@ void ampAdvance(AmpEnv& e, int64_t to, double sr) {
             const int64_t used = std::max<int64_t>(1, int64_t(std::ceil(left)));
             steps -= std::min(steps, used);
             e.db = e.target;
-            e.gain = e.db <= laws::kFloorDb ? 0.0 : std::pow(10.0, e.db / 20.0);
-            ampEnter(e, e.stage == AmpEnv::Release ? AmpEnv::Done : e.stage == AmpEnv::Decay1 ? AmpEnv::Decay2 : AmpEnv::Sustain, sr);
+            e.gain = e.db <= double(m.ampFloorDb) ? 0.0 : std::pow(10.0, e.db / 20.0);
+            ampEnter(e, e.stage == AmpEnv::Release ? AmpEnv::Done : e.stage == AmpEnv::Decay1 ? AmpEnv::Decay2 : AmpEnv::Sustain, sr, m);
             if (e.stage == AmpEnv::Done || e.stage == AmpEnv::Sustain) return;
             continue;
         }
@@ -467,11 +467,10 @@ struct Lane {
 template <int B = CINV, int O = 0, bool U = false, bool T = false>
 PV_INLINE void design(const Lane& l, const FilterRate& fr) {
     const vf one = splat(1.f);
-    static const float topCents = float(1200.0 * std::log2(laws::kTopHz / 440.0));
     vf raw = l(C0) + l(CENTS);
     if constexpr (O > 0) raw = raw + l(OFS);
     if constexpr (O < 0) raw = raw - l(OFS);
-    const vf cents = vmin(raw, T ? l(TOPC) : splat(topCents));
+    const vf cents = vmin(raw, l(TOPC));
     const vf h = exp2v(cents * splat(1.f / 1200.f)) * splat(440.f);
     vf th = h * splat(float(2 * kPi / laws::kReferenceRate));
     vf a0 = sinv(th * splat(0.5f));
@@ -561,8 +560,7 @@ PV_INLINE vf pole(const Coefs& q, vf x, vf& low1, vf& low2) {
 // The one-pole's coefficients for the lane's cutoffs into the fields from B (the fork's designOnePole)
 template <int B = CINV> PV_INLINE void designPole(const Lane& l, const FilterRate& fr) {
     const vf one = splat(1.f);
-    static const float topCents = float(1200.0 * std::log2(laws::kTopHz / 440.0));
-    const vf cents = vmin(l(C0) + l(CENTS), splat(topCents));
+    const vf cents = vmin(l(C0) + l(CENTS), l(TOPC));
     const vf h = exp2v(cents * splat(1.f / 1200.f)) * splat(440.f);
     vf th = h * splat(float(2 * kPi / laws::kReferenceRate));
     vf a0 = sinv(th * splat(0.5f));
@@ -596,8 +594,8 @@ PV_NOINLINE void designBoth(Filter f, const Lane& l, const FilterRate& fr) {
 
 // The fixed high-pass section of types 4 and 5 for one voice (the fork's design at damping 1, in the
 // same float arithmetic as design()), into the H fields
-void designHigh(Pool& p, uint32_t i, float hz, const FilterRate& fr) {
-    const double h = std::min<double>(hz, laws::kTopHz);
+void designHigh(Pool& p, uint32_t i, float hz, const FilterRate& fr, double topHz = laws::kTopHz) {
+    const double h = std::min<double>(hz, topHz);
     const float th = float(h * 2 * kPi / laws::kReferenceRate);
     const float a0 = std::sin(th * 0.5f), f = a0 + a0, d = std::min(1.0f, laws::dampingLimit(h));
     float g = 0, c1 = 0, c2 = 0;
@@ -988,6 +986,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     sl.startBeat = beat_;
     sl.sound = uint8_t(sound);
     sl.key = uint8_t(key); sl.vel = uint8_t(vel); sl.vel2048 = int16_t(vel2048); sl.channel = uint8_t(channel & 15);
+    sl.model = model_[sound];  // latch the sound's model for this note's lifetime
     sl.serial = ++noteSerial_;
     // the part LFO (measured): reset off, one oscillator from the sound's first note on; first on, one oscillator started
     // again at a note while no other key of the sound is down; each on, every note its own from its start (the voice's)
@@ -1017,7 +1016,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
         float d = glideFrom_[sound] - 100.0f * float(key);
         if (s->portaTimeMode >= 2) d = std::max(-1200.0f, std::min(1200.0f, d));
         sl.glide = d;
-        sl.glideStep = float(laws::portamentoCentsPerSecond(laws::portamentoIndex(s->portaTime, s->portaTimeMode, d)) * laws::kGlideTick);
+        sl.glideStep = float(laws::portamentoCentsPerSecond(laws::portamentoIndex(s->portaTime, s->portaTimeMode, d)) * double(sl.model.glideTickSeconds));
     }
     glideFrom_[sound] = 100.0f * float(key);
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
@@ -1106,8 +1105,10 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     level *= velXfadeGain(vel, e[VelLo], e[VelHi], e[VelXfade]);
     // filter type 21: no section, a flat response at a filter's level: the filter gain and the EQ boosts apply, the
     // element's number does not (measured: data/measurements/filter-types-2026-12-05b, docs/acceptance.md (t))
+    const ModelConfig& mod = sl.model;
     const bool filtered = s.plan[ri].filter != Filter::Thru || e[FilType] == 21;
-    if (!filtered && e[ElementNumber] >= 2) level *= float(std::pow(10.0, laws::kThruElementDb / 20.0));
+    if (!filtered && e[ElementNumber] >= 2) level *= float(std::pow(10.0, double(mod.thruElementDb) / 20.0));
+    if (mod.outputGainDb != 0.0f) level *= std::pow(10.0f, mod.outputGainDb / 20.0f);
     if (filtered) {
         level *= laws::filterGain(e[FilGain]);
         // element EQ Boost6/12/18: a flat +6.02/+12.04/+18.06 dB; bypassed with the filter Thru (measured)
@@ -1151,9 +1152,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     a.initialLevel = e[AmpEgInitialLevel]; a.attackLevel = e[AmpEgAttackLevel];
     a.decay1Level = e[AmpEgDecay1Level]; a.decay2Level = e[AmpEgDecay2Level];
     a.gain = laws::levelGain(a.initialLevel);
-    a.db = toDb(a.gain);
+    a.db = toDb(a.gain, double(mod.ampFloorDb));
     a.last = clock_ - 1;
-    ampEnter(a, AmpEnv::Attack, sr_);
+    ampEnter(a, AmpEnv::Attack, sr_, mod);
     // the pitch envelope (37.5 cents a step) and the filter envelope (75)
     // base: the element's hold time; atkBox/dcyBox/dcy2Box: the note-on steps of the boxes on the filter envelope's
     // attack, decay 1 and decay 2 times (destinations 81, 82 and 83; 0 for the pitch envelope, which has none)
@@ -1186,19 +1187,20 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     // the filter: cutoff with key follow and velocity
     const float keyCents = float(e[FilKeyFollow] - 64) * 3.125f * float(key - 60) + laws::cutoffVelocityCents(e[FilCutoff], e[FilVelSens], vel);
     const float scaled = std::max(0.0f, std::min(1023.0f, float(e[FilCutoff]) + laws::cutoffScalingSteps(e + FilScalingKey1, e + FilScalingOffset1, key)));
-    p.f[C0][i] = laws::cutoffCents(scaled) + keyCents;
-    v.keyCents = keyCents + laws::cutoffCents(scaled) - laws::cutoffCents(float(e[FilCutoff]));  // the boxes move the base index
+    p.f[C0][i] = laws::cutoffCents(scaled) + keyCents + mod.cutoffOffsetCents;
+    v.keyCents = keyCents + laws::cutoffCents(scaled) - laws::cutoffCents(float(e[FilCutoff])) + mod.cutoffOffsetCents;  // the boxes move the base index
     v.element = e;
     const int16_t resonance = int16_t(laws::resonanceAtVelocity(e[FilResonance], e[FilResVelSens], vel));
     const int16_t bases[6] = {e[FilCutoff], resonance, e[AmpLevel], 0, 0, e[FilHpfCutoff]};
     for (int k = 0; k < 6; ++k) { v.base[k] = bases[k]; v.moved[k] = 0; }
-    p.f[DAMP][i] = laws::filterDamping(resonance);
+    p.f[DAMP][i] = laws::filterDamping(resonance) * mod.resonanceScale;
     p.f[OFS][i] = laws::filterOffsetCents(e[FilType], scaled, resonance);
-    p.f[TOPC][i] = laws::sectionTopCents(e[FilType], resonance);
+    const float topCents = float(1200.0 * std::log2(double(mod.filterTopHz) / 440.0));
+    p.f[TOPC][i] = (e[FilType] == 3 && mod.filterTopHz == float(laws::kTopHz)) ? laws::sectionTopCents(e[FilType], resonance) : topCents;
     for (int k = ST0; k < ST0 + 16; ++k) p.f[k][i] = 0;
     v.hpfCents = laws::hpfKeyCents(e[FilHpfKeyFollow], key);
     if (s.plan[ri].filter == Filter::LowHigh || s.plan[ri].filter == Filter::PoleHigh)
-        designHigh(p, i, laws::filterCutoffHz(e[FilHpfCutoff], v.hpfCents), rate_);
+        designHigh(p, i, laws::filterCutoffHz(e[FilHpfCutoff], v.hpfCents), rate_, double(mod.filterTopHz));
     // the element EQ (with a filter only: thru bypasses it, measured)
     laws::Biquad bq;
     v.eq = s.plan[ri].filter != Filter::Thru && laws::elementEq(e[EqType], e[EqQ], e[EqFreq1], e[EqGain1], e[EqFreq2], e[EqGain2], sr_, bq);
@@ -1301,14 +1303,15 @@ uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int ve
 
 void Core::releaseLayer(Pool& p, uint32_t i, int32_t index) {
     VoiceScalar& v = p.v[i];
-    ampAdvance(v.amp, clock_ - 1, sr_);
+    const ModelConfig& mod = slot_[v.slot].model;
+    ampAdvance(v.amp, clock_ - 1, sr_, mod);
     // the release's boxes, read now (measured: the wheel's value at the note-off counts)
     if (const Compiled* s = sound_[v.sound])
         if (s->boxes || offsetOn_[v.sound]) index = std::max(0, std::min(127, index + noteOnSteps(*s, v.element, v.sound, v.channel, laws::BoxAegRelease)));
     if (v.amp.stage != AmpEnv::Done && v.amp.stage != AmpEnv::Fade) {
         v.amp.again = v.amp.stage == AmpEnv::Release;
         v.amp.releaseTime = index;
-        ampEnter(v.amp, AmpEnv::Release, sr_);
+        ampEnter(v.amp, AmpEnv::Release, sr_, mod);
     }
     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
     ampFields(v.amp, f, int(i));
@@ -1437,7 +1440,7 @@ void Core::keyUp(uint32_t voice) {
             v.pedalRelease = true;
             // the envelope's decays go on under the pedal; the half damper's release starts at the
             // sustain (measured: a piano, in its decay, plays on as held; a sustaining sine releases)
-            ampAdvance(v.amp, clock_ - 1, sr_);
+            ampAdvance(v.amp, clock_ - 1, sr_, sl.model);
             if (v.amp.stage == AmpEnv::Sustain) releaseLayer(p, i, pedalIndex(v, pedal_[sl.channel]));
         }
     }
@@ -1493,7 +1496,7 @@ void Core::choke(uint32_t voice, uint32_t frames) {
         for (uint32_t i = 0; i < p.n; ++i) {
             VoiceScalar& v = p.v[i];
             if (v.id != sl.id[k]) continue;
-            ampAdvance(v.amp, clock_ - 1, sr_);
+            ampAdvance(v.amp, clock_ - 1, sr_, sl.model);
             if (v.amp.stage == AmpEnv::Done) continue;
             v.releasing = true;
             v.steady = false;
@@ -1521,19 +1524,19 @@ uint32_t Core::chokeRelease(uint32_t voice) {
         for (uint32_t i = 0; i < p.n; ++i) {
             VoiceScalar& v = p.v[i];
             if (v.id != sl.id[k]) continue;
-            ampAdvance(v.amp, clock_ - 1, sr_);
+            ampAdvance(v.amp, clock_ - 1, sr_, sl.model);
             if (v.amp.stage == AmpEnv::Done || v.amp.stage == AmpEnv::Fade) continue;
             v.amp.again = true;
-            v.amp.releaseOverride = laws::kSingleRetriggerSecondsPer60dB;
-            ampEnter(v.amp, AmpEnv::Release, sr_);
+            v.amp.releaseOverride = double(sl.model.singleRetriggerSecondsPer60dB);
+            ampEnter(v.amp, AmpEnv::Release, sr_, sl.model);
             v.releasing = true;
             v.steady = false;
             v.cut = true;
             float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
             ampFields(v.amp, f, int(i));
             v.quiet = quietLevel(p, i);  // the release's end: the envelope level its output is -96 dBFS at
-            const double endDb = v.quiet > 0.0 ? 20.0 * std::log10(double(v.quiet)) : laws::kFloorDb;
-            frames = std::max(frames, uint32_t(std::max(0.0, (v.amp.db - endDb) * laws::kSingleRetriggerSecondsPer60dB / 60.0 * sr_) + 1.0));
+            const double endDb = v.quiet > 0.0 ? 20.0 * std::log10(double(v.quiet)) : double(sl.model.ampFloorDb);
+            frames = std::max(frames, uint32_t(std::max(0.0, (v.amp.db - endDb) * double(sl.model.singleRetriggerSecondsPer60dB) / 60.0 * sr_) + 1.0));
         }
     }
     return frames;
@@ -1656,7 +1659,7 @@ void Core::reset() {
 
 void Core::fadeFast(Pool& p, uint32_t i) {
     VoiceScalar& v = p.v[i];
-    ampAdvance(v.amp, clock_ - 1, sr_);
+    ampAdvance(v.amp, clock_ - 1, sr_, slot_[v.slot].model);
     v.releasing = true;
     v.steady = false;
     v.amp.stage = AmpEnv::Fade; v.amp.ramp = true; v.amp.target = 0; v.cut = true;
@@ -1695,8 +1698,9 @@ Stream* Core::takeStream() {
 PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
     VoiceScalar& v = p.v[i];
     const Compiled::Lfo& lf = sound_[v.sound]->lfo;
+    const ModelConfig& mod = slot_[v.slot].model;
     const int64_t start = lf.reset == 1 ? v.start : lfoStart_[v.sound];
-    const double t = std::max(0.0, double(clock_ - start) / sr_ - laws::kPartLfoLag);
+    const double t = std::max(0.0, double(clock_ - start) / sr_ - double(mod.partLfoLagSeconds));
     const float env = laws::partLfoEnvelope(float(t), lf.delay, lf.fadeIn, lf.hold, lf.fadeOut);
     // the oscillator's phase: the free rate from the start's seconds, or, tempo synced, from the beats since the start
     // (the note's own beat for each-on resets, the sound's for the others), so a tempo change does not jump it
@@ -1716,10 +1720,12 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
     auto at = [&](int k, float lfo, float hi) { return std::max(0.0f, std::min(hi, float(v.base[k] + v.moved[k]) + lfo)); };
     if (p.plan.filter != Filter::Thru && (v.plfo & (1 << laws::LfoCutoff | 1 << laws::LfoResonance))) {
         p.f[C0][i] = laws::cutoffCents(at(laws::BoxCutoff, x[laws::LfoCutoff], 1023)) + v.keyCents;
-        p.f[DAMP][i] = laws::filterDamping(int32_t(at(laws::BoxResonance, x[laws::LfoResonance], 127)));
+        const int32_t lfoRes = int32_t(at(laws::BoxResonance, x[laws::LfoResonance], 127));
+        p.f[DAMP][i] = laws::filterDamping(lfoRes) * mod.resonanceScale;
         if (p.plan.filter == Filter::LowPole || p.plan.filter == Filter::Band) {
-            p.f[OFS][i] = laws::filterOffsetCents(v.element[FilType], at(laws::BoxCutoff, x[laws::LfoCutoff], 1023), int32_t(at(laws::BoxResonance, x[laws::LfoResonance], 127)));
-            p.f[TOPC][i] = laws::sectionTopCents(v.element[FilType], int32_t(at(laws::BoxResonance, x[laws::LfoResonance], 127)));
+            p.f[OFS][i] = laws::filterOffsetCents(v.element[FilType], at(laws::BoxCutoff, x[laws::LfoCutoff], 1023), lfoRes);
+            const float topCents = float(1200.0 * std::log2(double(mod.filterTopHz) / 440.0));
+            p.f[TOPC][i] = (v.element[FilType] == 3 && mod.filterTopHz == float(laws::kTopHz)) ? laws::sectionTopCents(v.element[FilType], lfoRes) : topCents;
         }
         v.filterMoves = true;
     }
@@ -1742,8 +1748,9 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             streamSheds_.fetch_add(1, std::memory_order_relaxed);
             if (v.amp.stage != AmpEnv::Done) fadeFast(p, i);
         }
+        const ModelConfig& mod = slot_[v.slot].model;
         if (grid) {
-            ampAdvance(v.amp, clock_ - 1, sr_);
+            ampAdvance(v.amp, clock_ - 1, sr_, mod);
             if (v.pedalRelease && !v.releasing && v.amp.stage == AmpEnv::Sustain) releaseLayer(p, i, pedalIndex(v, pedal_[v.channel]));
             float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
             ampFields(v.amp, f, int(i));
@@ -1771,7 +1778,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         }
         if (snd && (oP > 32 || oA > 0)) {
             oP = std::min(8192.0f, oP); oA = std::min(8192.0f, oA);
-            const double cycles = double(clock_ - v.start) * laws::kLfoHz / sr_;
+            const double cycles = double(clock_ - v.start) * double(mod.elfoHz) / sr_;
             const float ph = float(cycles - std::floor(cycles));
             const float w = ph < 0.25f ? -4.0f * ph : (ph < 0.75f ? 4.0f * ph - 2.0f : 4.0f - 4.0f * ph);
             lfoCents = 0.5f * laws::elfoPitchDepthCents(oP) * w;
@@ -1802,15 +1809,17 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             if (changed || fresh) {
                 auto at = [&](int k, int hi) { return std::max(0, std::min(hi, v.base[k] + v.moved[k])); };
                 if (p.plan.filter != Filter::Thru) {
+                    const int32_t boxRes = at(laws::BoxResonance, 127);
                     p.f[C0][i] = laws::cutoffCents(float(at(laws::BoxCutoff, 1023))) + v.keyCents;
-                    p.f[DAMP][i] = laws::filterDamping(at(laws::BoxResonance, 127));
+                    p.f[DAMP][i] = laws::filterDamping(boxRes) * mod.resonanceScale;
                     if (p.plan.filter == Filter::LowPole || p.plan.filter == Filter::Band) {
-                        p.f[OFS][i] = laws::filterOffsetCents(v.element[FilType], float(at(laws::BoxCutoff, 1023)), at(laws::BoxResonance, 127));
-                        p.f[TOPC][i] = laws::sectionTopCents(v.element[FilType], at(laws::BoxResonance, 127));
+                        p.f[OFS][i] = laws::filterOffsetCents(v.element[FilType], float(at(laws::BoxCutoff, 1023)), boxRes);
+                        const float topCents = float(1200.0 * std::log2(double(mod.filterTopHz) / 440.0));
+                        p.f[TOPC][i] = (v.element[FilType] == 3 && mod.filterTopHz == float(laws::kTopHz)) ? laws::sectionTopCents(v.element[FilType], boxRes) : topCents;
                     }
                     v.filterMoves = true;
                     if (p.plan.filter == Filter::LowHigh || p.plan.filter == Filter::PoleHigh)
-                        designHigh(p, i, laws::filterCutoffHz(at(laws::BoxHpf, 1023), v.hpfCents), rate_);
+                        designHigh(p, i, laws::filterCutoffHz(at(laws::BoxHpf, 1023), v.hpfCents), rate_, double(mod.filterTopHz));
                 }
                 v.level = v.levelRest * laws::levelGain(at(laws::BoxLevel, 127));
                 if (v.releasing) v.quiet = quietLevel(p, i);
@@ -1831,7 +1840,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         float pitch = pc + lfoCents + bendCents + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
         // portamento: the glide's cents less a step at each tick of the engine's glide clock since the voice started
         if (p.f[GLO][i] != 0) {
-            const double tick = laws::kGlideTick * sr_;
+            const double tick = double(mod.glideTickSeconds) * sr_;
             const float left = std::fabs(p.f[GLO][i]) - p.f[GLS][i] * float(std::floor(double(clock_) / tick) - std::floor(double(v.start) / tick));
             if (left > 0) pitch += std::copysign(left, p.f[GLO][i]);
             else p.f[GLO][i] = 0;
@@ -1847,7 +1856,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             else p.dstep[i] = (t - p.step[i]) / kSub;
         } else p.dstep[i] = 0;
         // gains
-        const float common = v.level * v.volume * v.soundGain * lfoGain;
+        const float common = v.level * v.volume * v.soundGain * lfoGain * (mod.inverted ? -1.0f : 1.0f);
         const float tl = common * v.panL * v.soundPanL, tr = common * v.panR * v.soundPanR;
         if (fresh) { p.f[GL][i] = tl; p.f[GR][i] = tr; p.f[DGL][i] = p.f[DGR][i] = 0; }
         else {
@@ -1931,7 +1940,7 @@ void Core::reap_() {
             if (v.releaseAt && clock_ >= v.releaseAt && !v.releasing) { v.releaseAt = 0; releaseLayer(p, i, v.releaseBase); }
             bool gone = v.ended || (v.releasing && !v.pedalRelease && v.amp.stage == AmpEnv::Release && v.amp.gain < v.quiet);
             if (!gone && (v.amp.stage == AmpEnv::Done || v.amp.stage == AmpEnv::Fade)) {
-                ampAdvance(v.amp, clock_ - 1, sr_);
+                ampAdvance(v.amp, clock_ - 1, sr_, slot_[v.slot].model);
                 gone = v.amp.stage == AmpEnv::Done;
             }
             if (!gone) continue;
@@ -1939,7 +1948,7 @@ void Core::reap_() {
             // gains after the filter ramp to it at each control step), its source standing still
             if (p.plan.filter != Filter::Thru && !v.cut && std::max(std::fabs(p.f[GL][i]), std::fabs(p.f[GR][i])) * 32768.0f > 1.5849e-5f) {  // -96 dBFS, the source at full scale
                 if (v.amp.stage != AmpEnv::Done) {
-                    ampEnter(v.amp, AmpEnv::Done, sr_);
+                    ampEnter(v.amp, AmpEnv::Done, sr_, slot_[v.slot].model);
                     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
                     ampFields(v.amp, f, int(i));
                 }

@@ -18,6 +18,8 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "model.h"
+
 namespace pcm {
 
 // ---- parameters --------------------------------------------------------------------------------
@@ -247,6 +249,8 @@ public:
     // the voices still playing the slot's previous sound. Audio thread.
     void install(uint32_t sound, const Compiled* s);
     void setGain(uint32_t sound, float gain, float pan);  // the caller's level (linear) and pan (-1..1)
+    // Sets the sound's DSP model (latched per note at noteOn; sounding notes keep theirs). Audio thread.
+    void setModel(uint32_t sound, const ModelConfig& m) { if (sound < kMaxSounds) model_[sound] = m; }
     void setInterp(Interp i) { interp_ = i; }              // default Sinc; Hermite for comparisons
     // Where a sound plays: output bus `bus` (0..kOutputs-1), and with `elements` an element of a sound that splits its
     // outputs plays on its connection's bus 1 or 2 instead (connection 0 on `bus`). Its voices move at once. Default:
@@ -330,7 +334,8 @@ private:
                   float glide = 0, glideStep = 0;  // portamento: cents the note starts from its pitch, cents a glide tick moves them
                   bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
                   uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
-                  double startBeat = 0; };  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
+                  double startBeat = 0;  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
+                  ModelConfig model{}; };  // latched from model_[sound] at note-on
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
     void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel, int altSide);
@@ -380,6 +385,7 @@ private:
     bool elements_[kMaxSounds];              // and whether its elements may split off
     uint8_t busOf(const VoiceScalar&) const;
     const Compiled* sound_[kMaxSounds] = {};
+    ModelConfig model_[kMaxSounds]{};
     Slot slot_[kMaxVoices];
     FilterRate rate_;
     Pool pool_[2 * kFilters];  // channels 1, 2 x the filters

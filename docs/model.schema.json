@@ -1,0 +1,128 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://oscairn.org/schemas/sampler/model-v1.schema.json",
+  "title": "Oscairn Sampler model",
+  "description": "An asset-based DSP model for Oscairn Sampler (org.oscairn.sampler/model, version 1).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["kind", "version", "id", "name"],
+  "properties": {
+    "kind": {
+      "const": "org.oscairn.sampler/model",
+      "description": "Identifies this file as an Oscairn Sampler model."
+    },
+    "version": {
+      "const": 1,
+      "description": "Model format version."
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9._-]+$",
+      "description": "Stable reverse-DNS identifier saved in plugin states."
+    },
+    "name": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
+      "description": "Human-readable name shown by the Model parameter."
+    },
+    "notes": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096,
+      "description": "Optional free-text notes describing the model's provenance. Not read by the DSP."
+    },
+    "output_gain_db": {
+      "type": "number",
+      "minimum": -24,
+      "maximum": 24,
+      "description": "Model output gain trim in dB. Default: 0."
+    },
+    "polarity": {
+      "type": "string",
+      "enum": ["normal", "inverted"],
+      "description": "Output polarity. Default: \"normal\"."
+    },
+    "thru_element_db": {
+      "type": "number",
+      "minimum": -24,
+      "maximum": 0,
+      "description": "Attenuation in dB of elements 2-32 when the element filter is thru. Default: -5.625."
+    },
+    "amp_floor_db": {
+      "type": "number",
+      "minimum": -120,
+      "maximum": -40,
+      "description": "Amplitude envelope decay floor in dB. Default: -90."
+    },
+    "release_end_db": {
+      "type": "number",
+      "minimum": -120,
+      "maximum": -40,
+      "description": "Amplitude envelope release end floor in dB. Default: -96.45."
+    },
+    "single_retrigger_seconds_per_60db": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 1.0,
+      "description": "Key-assign Single re-struck key fade rate in seconds per 60 dB. Default: 0.025."
+    },
+    "attack_scale": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 10.0,
+      "description": "Multiplier on amplitude envelope attack duration. Default: 1."
+    },
+    "decay_scale": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 10.0,
+      "description": "Multiplier on amplitude envelope decay 1 and decay 2 times. Default: 1."
+    },
+    "release_scale": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 10.0,
+      "description": "Multiplier on amplitude envelope release time. Default: 1."
+    },
+    "filter_top_hz": {
+      "type": "number",
+      "minimum": 1000,
+      "maximum": 9000,
+      "description": "Upper frequency ceiling in Hz for filter sections. Default: 7290."
+    },
+    "cutoff_offset_cents": {
+      "type": "number",
+      "minimum": -2400,
+      "maximum": 2400,
+      "description": "Constant cutoff offset in cents added to every filtered voice. Default: 0."
+    },
+    "resonance_scale": {
+      "type": "number",
+      "minimum": 0.25,
+      "maximum": 4.0,
+      "description": "Multiplier on filter resonance damping. Default: 1."
+    },
+    "elfo_hz": {
+      "type": "number",
+      "minimum": 0.1,
+      "maximum": 50.0,
+      "description": "Element LFO frequency in Hz. Default: 4.848."
+    },
+    "part_lfo_lag_seconds": {
+      "type": "number",
+      "minimum": 0.0,
+      "maximum": 0.5,
+      "description": "Part LFO start delay after note-on in seconds. Default: 0.01."
+    },
+    "glide_tick_seconds": {
+      "type": "number",
+      "minimum": 0.001,
+      "maximum": 0.1,
+      "description": "Portamento glide clock step in seconds. Default: 440/44100 (~0.009977324)."
+    }
+  }
+}

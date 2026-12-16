@@ -46,6 +46,7 @@ enum Param : uint32_t { kLevel, kPan, kPolyphony, kKnob1, kKnob8 = kKnob1 + 7, k
                         kDestLast = kDestFegRelease,
                         kParamCount };
 inline constexpr uint32_t kShedsId = kBus + 1;  // the instance's read-only parameter: late stream sheds (not a sound's value)
+inline constexpr uint32_t kModelId = kParamCount + 1;  // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models)
 inline constexpr uint32_t paramId(uint32_t index) { return index > kBus ? index + 1 : index; }
 inline constexpr uint32_t paramIndex(uint32_t id) { return id > kShedsId ? id - 1 : id; }  // id != kShedsId
 // The box destinations among the parameters: one span (kDest0..kDestRelease) and the six appended past the element
@@ -104,9 +105,20 @@ struct Sound {
     std::unique_ptr<pcm::Compiled> compiled;
 };
 
-// One sound's values, as the shell holds, saves and loads them: the shell's parameters and the sound.
+struct CellU32 {
+    std::atomic<uint32_t> v{0};
+    CellU32() = default;
+    CellU32(const CellU32& o) : v(o.v.load(std::memory_order_relaxed)) {}
+    CellU32& operator=(const CellU32& o) { set(o.get()); return *this; }
+    uint32_t get() const { return v.load(std::memory_order_relaxed); }
+    void set(uint32_t x) { v.store(x, std::memory_order_relaxed); }
+};
+
+// One sound's values, as the shell holds, saves and loads them: the shell's parameters, its model and the sound.
 struct Patch {
     Cell p[kParamCount];
+    CellU32 modelIndex;                  // runtime index into Plugin::models (0 = Neutral)
+    pcm::ModelConfig model{};            // resolved model config for loadPatch
     std::shared_ptr<const Sound> sound;  // none: plays nothing
     Patch() { for (uint32_t i = 0; i < kParamCount; ++i) p[i].set(float(kParams[i].def)); }
 };
@@ -149,6 +161,7 @@ public:
     virtual void kill(uint32_t voice) = 0;                          // free the slot now; no-op if free
     virtual void setVolume(uint32_t voice, double gain) = 0;        // the note's volume expression, linear 0..4
     virtual void setParam(uint32_t context, Param, double value) = 0;
+    virtual void setModel(uint32_t context, const pcm::ModelConfig& m) = 0;
     // A destination's modulation (kDest0..kDestLast), in its raw steps: added to the parameter's value, never saved
     virtual void modParam(uint32_t context, Param, double amount) = 0;
     virtual void setPitchBend(int16_t channel, double value) = 0;   // -1..1 of the sound's range

@@ -113,7 +113,7 @@ TEST(parameter_hints_and_flags) {
         oscairn_param_hint_t h{};
         CHECK(ui->param_hint(a.p, info.id, &h));
         if (h.role < 64) ++roles[h.role];
-        CHECK_EQ(bool(info.flags & CLAP_PARAM_IS_MODULATABLE), (info.id >= kCutoff && info.id <= kRelease) || info.id >= kFegAttack);
+        CHECK_EQ(bool(info.flags & CLAP_PARAM_IS_MODULATABLE), (info.id >= kCutoff && info.id <= kRelease) || (info.id >= kFegAttack && info.id <= 64));
     }
     oscairn_param_hint_t none{};
     CHECK(!ui->param_hint(a.p, a.params->count(a.p), &none));
