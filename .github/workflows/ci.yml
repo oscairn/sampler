@@ -52,7 +52,7 @@ jobs:
           plugin_v=$(python3 tools/release/version.py)
           [ -n "$cmake_v" ] && [ "$cmake_v" = "$plugin_v" ] || { echo "CMake says '$cmake_v', the plugin descriptor says '$plugin_v'"; exit 1; }
       - uses: hendrikmuhs/ccache-action@v1.2.24
-        if: runner.os != 'Windows' && inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off'
+        if: runner.os != 'Windows' && github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
         with:
           key: pcm-${{ matrix.os }}-${{ matrix.compiler }}-Release-none
           max-size: 200M
@@ -61,7 +61,7 @@ jobs:
         if: runner.os != 'Windows'
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          ${{ inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
+          ${{ github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
       - name: Configure (MSVC)
         if: runner.os == 'Windows'
         run: cmake -S . -B build
@@ -106,7 +106,7 @@ jobs:
       - name: Lower ASLR entropy
         run: sudo sysctl vm.mmap_rnd_bits=28
       - uses: hendrikmuhs/ccache-action@v1.2.24
-        if: inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off'
+        if: github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
         with:
           key: pcm-ubuntu-24.04-clang-Debug-${{ matrix.name }}
           max-size: 200M
@@ -114,7 +114,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++
-          ${{ inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
+          ${{ github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
           "-DCMAKE_CXX_FLAGS=${{ matrix.flags }} -g"
           "-DCMAKE_EXE_LINKER_FLAGS=${{ matrix.flags }}"
           "-DCMAKE_MODULE_LINKER_FLAGS=${{ matrix.flags }}"
