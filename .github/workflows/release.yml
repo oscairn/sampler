@@ -56,14 +56,14 @@ jobs:
         working-directory: third_party/samplepack
         run: rustup show active-toolchain
       - uses: hendrikmuhs/ccache-action@v1.2.24
-        if: runner.os != 'Windows' && inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off'
+        if: runner.os != 'Windows' && github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
         with:
           key: pcm-release-${{ matrix.name }}-${{ matrix.os }}-${{ matrix.compiler }}-Release
           max-size: 200M
           evict-old-files: job
       - name: Build
         env:
-          CMAKE_CXX_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && inputs.cache != false && vars.OSCAIRN_CI_CACHE != 'off' && 'ccache' || '' }}
+          CMAKE_CXX_COMPILER_LAUNCHER: ${{ runner.os != 'Windows' && github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off' && 'ccache' || '' }}
         run: |
           set -euo pipefail
           tools/release/build.sh '${{ matrix.name }}' dist
