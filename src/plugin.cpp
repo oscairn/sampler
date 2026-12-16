@@ -1220,17 +1220,19 @@ const clap_plugin_factory_t kFactory = {
         return &(new Plugin(h))->plugin;
     }};
 
+bool entryInit(const char* path) {
+    if (path && *path) {
+        std::lock_guard<std::mutex> g(g_pluginPathMu);
+        g_pluginPath = path;
+    }
+    return true;
+}
+
 }  // namespace
 }  // namespace pcmshell
 
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry = {
     CLAP_VERSION,
-    [](const char* path) {
-        if (path && *path) {
-            std::lock_guard<std::mutex> g(pcmshell::g_pluginPathMu);
-            pcmshell::g_pluginPath = path;
-        }
-        return true;
-    },
+    pcmshell::entryInit,
     []() {},
     [](const char* id) -> const void* { return !std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) ? &pcmshell::kFactory : nullptr; }};
