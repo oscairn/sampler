@@ -119,7 +119,7 @@ float boxCurveAt(int curve, float c) noexcept;
 // index steps (span 128), read at note-on and added to the element's bytes, each sum clamped to 0..127. The filter
 // envelope's release time (84) takes raw index steps (span 128), read at the note-off, added to the element's byte, the
 // sum clamped to 0..127.
-enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, BoxPortaTime, BoxMonoPoly, BoxPartPitch, BoxLfoSpeed, BoxLfoDepth2, BoxLfoDepth3, BoxPan, BoxElfoSpeed, BoxElfoFilter, kBoxDests };
+enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, BoxPortaTime, BoxMonoPoly, BoxPartPitch, BoxLfoSpeed, BoxLfoDepth2, BoxLfoDepth3, BoxPan, BoxElfoSpeed, BoxElfoFilter, BoxKeyOnDelay, BoxPegDepth, kBoxDests };
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built

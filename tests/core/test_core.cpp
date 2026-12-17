@@ -1464,7 +1464,9 @@ static void boxCurves() {
     const int i = laws::boxCurve(0, 0, 8, 0);  // halfway between the wheel's 64 and 65 (c 512 and 520)
     CHECK(laws::boxCurveAt(i, 516) == (laws::boxCurveAt(i, 512) + laws::boxCurveAt(i, 520)) / 2);
     CHECK(laws::boxCurve(0, 0, 5, 0) == 0 && laws::boxCurveAt(0, 516.5f) == 516.5f && laws::boxCurveAt(0, 1024) == 1024);  // linear
-    CHECK(laws::boxCurve(0, 5, 0, 0) < 0 && laws::boxCurve(0, 2, 1, 1) < 0 && laws::boxCurve(1, 0, 8, 0) < 0);  // not measured
+    const int c50 = laws::boxCurve(0, 5, 0, 0);
+    CHECK(c50 > 0 && laws::boxCurveAt(c50, 0) == 512 && laws::boxCurveAt(c50, laws::boxSource(32)) == 1024 && laws::boxCurveAt(c50, laws::boxSource(96)) == 0 && laws::boxCurveAt(c50, 1024) == 512);
+    CHECK(laws::boxCurve(0, 5, 1, 0) < 0 && laws::boxCurve(0, 2, 1, 1) < 0 && laws::boxCurve(1, 0, 8, 0) < 0);  // not measured
     std::unique_ptr<SoundData> d(new SoundData);
     char err[256];
     CHECK(readText(kPad, *d, err, sizeof err));
@@ -1472,6 +1474,8 @@ static void boxCurves() {
     d->part[PartBox1Dst] = 68; d->part[PartBox1Ratio] = 63; d->part[PartBox1Curve] = 3; d->part[PartBox1P1] = 1;
     CHECK(notCovered(*d, g, 16) == 0);
     d->part[PartBox1Curve] = 5; d->part[PartBox1P1] = 0;
+    CHECK(notCovered(*d, g, 16) == 0);
+    d->part[PartBox1Curve] = 5; d->part[PartBox1P1] = 1;
     CHECK(notCovered(*d, g, 16) == 1 && g[0].param == PartBox1Curve && g[0].part);
 }
 
@@ -2861,6 +2865,111 @@ static void batch2Mod() {
     CHECK(plfoResSwing(64) > 2.0 && plfoResSwing(64) < plfoResSwing(127) * 0.7);
 }
 
+// Controller boxes 17-32 (appended parameters + switches), box destinations 62 (key-on delay) and 69 (PEG depth),
+// and part LFO phase offset with reset off.
+static void sweepModAndBoxes() {
+    CHECK(laws::boxDest(62) == laws::BoxKeyOnDelay && laws::kBoxSpan[laws::BoxKeyOnDelay] == 128);
+    CHECK(laws::boxDest(69) == laws::BoxPegDepth && laws::kBoxSpan[laws::BoxPegDepth] == 64);
+
+    // 1. Boxes 17-32: box17 and box32 are parsed, covered, affect sound, and respect box_sw17 / box_sw32.
+    {
+        auto rms = [](const char* part, const char* el, float wheel) {
+            char txt[512];
+            std::snprintf(txt, sizeof txt,
+                "oscairn-sampler-sound/0\nsample s\npart %s\nelement %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n",
+                part, el);
+            Rig r(txt, constant(48000, 16384), 48000.f, 48000);
+            r.core->setModWheel(0, wheel);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(512);
+            double s = 0;
+            for (size_t i = 0; i < o.size(); i += 2) s += double(o[i]) * o[i];
+            return std::sqrt(s / 512.0);
+        };
+        const double base = rms("", "fil_type=18 amp_level=100 ampeg_attack=0", 1.0f);
+        const double boosted17 = rms("box17_src=1 box17_dst=60 box17_ratio=32", "fil_type=18 amp_level=100 ampeg_attack=0", 1.0f);
+        const double muted17 = rms("box17_src=1 box17_dst=60 box17_ratio=32", "fil_type=18 amp_level=100 ampeg_attack=0 box_sw17=0", 1.0f);
+        const double boosted32 = rms("box32_src=1 box32_dst=60 box32_ratio=32", "fil_type=18 amp_level=100 ampeg_attack=0", 1.0f);
+        const double muted32 = rms("box32_src=1 box32_dst=60 box32_ratio=32", "fil_type=18 amp_level=100 ampeg_attack=0 box_sw32=0", 1.0f);
+        CHECK(boosted17 > base * 1.5 && std::fabs(muted17 - base) < 1e-6);
+        CHECK(boosted32 > base * 1.5 && std::fabs(muted32 - base) < 1e-6);
+        std::unique_ptr<SoundData> d(new SoundData);
+        char err[256];
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box20_src=1 box20_dst=70 box20_ratio=16\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        Gap g[8];
+        CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartBox20Dst);
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box20_src=1 box20_dst=62 box20_ratio=16\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+    }
+
+    // 2. Box dest 62 (element key-on delay time): positive box delays onset; wheel 0 leaves immediate onset.
+    {
+        auto firstNonZero = [](float wheel) {
+            const char* txt = "oscairn-sampler-sound/0\nsample s\n"
+                              "part box1_src=1 box1_dst=62 box1_ratio=4\n"
+                              "element fil_type=18 ampeg_attack=0\n"
+                              "region key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+            Rig r(txt, constant(48000, 16384), 48000.f, 48000);
+            r.core->setModWheel(0, wheel);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(16000);
+            for (size_t i = 0; i < o.size(); i += 2) if (std::fabs(o[i]) > 1e-5f) return int(i / 2);
+            return -1;
+        };
+        const int t0 = firstNonZero(0.0f), t1 = firstNonZero(1.0f);
+        CHECK(t0 >= 0 && t0 < 16 && t1 > t0 + 100);
+    }
+
+    // 3. Box dest 69 (element PEG depth): matches static pitcheg_depth=32 when box adds +32.
+    {
+        auto holdCents = [](float wheel) {
+            const char* txt = "oscairn-sampler-sound/0\nsample s\n"
+                              "part box1_src=1 box1_dst=69 box1_ratio=32\n"
+                              "element fil_type=18 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 pitcheg_depth=0 pitcheg_hold=16 pitcheg_hold_level=160 pitcheg_attack=20\n"
+                              "region key=0-127 root=60 loop=0-44100 element=0 sample=0\n";
+            Rig r(txt, sine(44100, 441, 44100, 16384), 44100.f, 44100);
+            r.core->setModWheel(0, wheel);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(2048);
+            return sineCents(o, 50, 1000, 441, 44100);
+        };
+        NEAR(holdCents(0.0f), 0.0, 1.0);
+        NEAR(holdCents(1.0f), laws::pitchLevelCents(160, 32), 3.0);
+    }
+
+    // 4. Part LFO phase offset (plfo_phase_offset) with reset off: not reported, and +180 deg inverts square LFO phase.
+    {
+        std::unique_ptr<SoundData> d(new SoundData);
+        char err[256];
+        const char* txt = "oscairn-sampler-sound/0\nsample s\n"
+                          "part plfo_keyon_reset=0 plfo_wave=6 plfo_speed=32 plfo_dst1=64 plfo_depth1=64\n"
+                          "element plfo_phase_offset=0\n"
+                          "element plfo_phase_offset=3\n"
+                          "region element=0 sample=0\n"
+                          "region element=1 sample=0\n";
+        CHECK(readText(txt, *d, err, sizeof err));
+        Gap g[8];
+        CHECK(notCovered(*d, g, 8) == 0);
+        auto sumWindow = [](int offset) {
+            char s[512];
+            std::snprintf(s, sizeof s,
+                "oscairn-sampler-sound/0\nsample s\n"
+                "part plfo_keyon_reset=0 plfo_wave=6 plfo_speed=16 plfo_dst1=64 plfo_depth1=127\n"
+                "element fil_type=18 amp_level=100 ampeg_attack=0 plfo_phase_offset=%d\n"
+                "region key=0-127 root=60 loop=0-48000 element=0 sample=0\n",
+                offset);
+            Rig r(s, constant(48000, 16384), 48000.f, 48000);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(2048);
+            double sum = 0;
+            for (size_t i = 2048; i < o.size(); i += 2) sum += double(o[i]) * o[i];
+            return sum;
+        };
+        const double e0 = sumWindow(0), e3 = sumWindow(3);
+        CHECK(e0 > e3 * 2.0 || e3 > e0 * 2.0);
+    }
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2872,7 +2981,7 @@ int main() {
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
-        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod},
+        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod}, {"sweep_mod_and_boxes", sweepModAndBoxes},
     };
     for (auto& t : tests) {
         const int before = failures;

@@ -398,7 +398,9 @@ float boxCurveAt(int curve, float c) noexcept
 // 54 part pitch 8192 cents (1 cent per box unit, live), 56 part LFO speed 64 (raw steps 0..63, live), 58/59 part LFO slot 2/3
 // depth 128 (raw depth steps, live, same as 57), 61 element pan 128 (raw pan steps, live), 63 element LFO speed 128
 // (raw speed steps into elfoSpeedHz, live), 66 element LFO filter modulation depth 128 (cutoff index steps, live).
-const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 8192, 64, 128, 128, 128, 128, 128 };
+// 62 element key-on delay time 128 (raw time steps 0..127, note-on, unmeasured directly) and 69 element pitch envelope
+// depth 64 (raw depth steps -64..+63, note-on, matching 79 FEG depth, unmeasured directly).
+const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 8192, 64, 128, 128, 128, 128, 128, 128, 64 };
 
 int boxDest(int ref) noexcept
 {
@@ -412,12 +414,14 @@ int boxDest(int ref) noexcept
     case 59: return BoxLfoDepth3;
     case 60: return BoxLevel;
     case 61: return BoxPan;
+    case 62: return BoxKeyOnDelay;
     case 63: return BoxElfoSpeed;
     case 64: return BoxElfoPitch;
     case 65: return BoxElfoAmp;
     case 66: return BoxElfoFilter;
     case 67: return BoxCoarse;
     case 68: return BoxFine;
+    case 69: return BoxPegDepth;
     case 75: return BoxAegAttack;
     case 76: return BoxAegDecay1;   // the amplitude envelope's decay 1 time, index steps (the reference clamps the sum to 0..127)
     case 77: return BoxAegDecay2;   // and its decay 2 time, the same
