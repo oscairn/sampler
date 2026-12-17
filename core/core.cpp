@@ -30,6 +30,9 @@
 #if defined(__SSE2__) || defined(_M_X64)
 #include <xmmintrin.h>  // the MXCSR, scalar builds included
 #endif
+#ifdef _MSC_VER
+#include <intrin.h>
+#endif
 
 namespace pcm {
 using namespace pv;
@@ -72,6 +75,15 @@ PV_INLINE vf sinv(vf x) {  // |x| <= 1.6, error < 1e-7
 }
 
 }  // namespace
+
+static_assert(2 * kFilters <= 64, "activePools_ bitmask holds all filter pools");
+static inline int ctz64(uint64_t x) noexcept {
+#ifdef _MSC_VER
+    unsigned long idx; _BitScanForward64(&idx, x); return int(idx);
+#else
+    return __builtin_ctzll(x);
+#endif
+}
 
 // ==== the plan ====================================================================================
 
@@ -1201,6 +1213,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const int16_t* e = s.element[r.element].v;
     const uint32_t i = p.n++;
     ++live_;
+    activePools_ |= uint64_t(1) << (&p - pool_);
     VoiceScalar& v = p.v[i];
     v = VoiceScalar{};
     Slot& sl = slot_[voice];
@@ -1708,6 +1721,7 @@ void Core::free_(Pool& p, uint32_t i) {
     dropStream(scratch_, p.v[i]);
     const uint32_t last = --p.n;
     --live_;
+    if (!last) activePools_ &= ~(uint64_t(1) << (&p - pool_));
     if (i != last) {
         for (int k = 0; k < NFIELDS; ++k) p.f[k][i] = p.f[k][last];
         p.pos[i] = p.pos[last]; p.step[i] = p.step[last]; p.dstep[i] = p.dstep[last]; p.kernel[i] = p.kernel[last];
@@ -1842,6 +1856,7 @@ void Core::setTempo(double bpm) {
 void Core::reset() {
     for (auto& p : pool_) { for (uint32_t i = 0; i < p.n; ++i) dropStream(scratch_, p.v[i]); p.n = 0; }
     live_ = 0;
+    activePools_ = 0;
     for (auto& s : slot_) s = Slot{};
     for (auto& m : monoNote_) m = 0;  // no mono part has a sounding note now
     for (auto& g : glideFrom_) g = -1;
@@ -1875,12 +1890,14 @@ void Core::fadeFast(Pool& p, uint32_t i) {
 void Core::shed(uint32_t n) {
     for (uint32_t k = 0; k < n; ++k) {
         Pool* best = nullptr; uint32_t bi = 0; float bg = kBig;
-        for (auto& p : pool_)
+        for (uint64_t m = activePools_; m; m &= m - 1) {
+            Pool& p = pool_[ctz64(m)];
             for (uint32_t i = 0; i < p.n; ++i) {
                 if (p.v[i].amp.stage == AmpEnv::Fade || p.v[i].amp.stage == AmpEnv::Done) continue;
                 const float g = p.f[G][i] * p.v[i].level * p.v[i].volume;
                 if (g < bg) { bg = g; best = &p; bi = i; }
             }
+        }
         if (!best) return;
         fadeFast(*best, bi);
     }
@@ -2153,8 +2170,10 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
     for (uint32_t b = 1; b < kOutputs; ++b) split |= L[b] != L[0] || R[b] != R[0];
     bool routed[2 * kFilters] = {};
     auto scan = [&] {
-        for (int k = 0; k < 2 * kFilters; ++k)
+        for (uint64_t m = activePools_; m; m &= m - 1) {
+            const int k = ctz64(m);
             for (uint32_t i = 0; i < pool_[k].n && !routed[k]; ++i) routed[k] = pool_[k].v[i].bus != 0;
+        }
     };
     if (split) scan();
     float* outL[kOutputs]; float* outR[kOutputs];
@@ -2172,8 +2191,8 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
         if (split) for (uint32_t b = 0; b < kOutputs; ++b) outL[b] = L[b] + done, outR[b] = R[b] + done;
         vf accL[kSub], accR[kSub];
         for (uint32_t s = 0; s < n; ++s) accL[s] = accR[s] = splat(0.f);
-        for (auto& p : pool_) {
-            if (!p.n) continue;
+        for (uint64_t m = activePools_; m; m &= m - 1) {
+            Pool& p = pool_[ctz64(m)];
             // control: snap the gain ramps of the last step, then each voice
             for (uint32_t i = 0; i < p.n; ++i) {
                 VoiceScalar& v = p.v[i];
@@ -2214,7 +2233,8 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
 }
 
 void Core::reap_() {
-    for (int k = 0; k < 2 * kFilters; ++k) {
+    for (uint64_t m = activePools_; m; m &= m - 1) {
+        const int k = ctz64(m);
         Pool& p = pool_[k];
         for (uint32_t i = p.n; i-- > 0;) {
             VoiceScalar& v = p.v[i];
