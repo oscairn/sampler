@@ -307,7 +307,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
     const char* p = text;
     int line = 0;
     bool header = false, v1 = false;
-    constexpr int kMaxTokens = 2 * kParamCount + 8;
+    constexpr int kMaxTokens = 2 * (int(kPartParamCount) > int(kParamCount) ? int(kPartParamCount) : int(kParamCount)) + 8;
     Tok tok[kMaxTokens];
     while (*p) {
         const char* eol = p;
@@ -548,10 +548,10 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     if (most > kMaxLayers) add(0, -1, "a note starts more regions than a note may (the rest do not sound)");
     // controller boxes: the destinations, sources and curves measured (laws::boxDest, boxCurve, controlSource); the foot
     // switch, sequenced and envelope-follower sources are not built
-    for (int k = 0; k < 16; ++k) {
-        const int16_t* b = d.part + PartBox1Src + 8 * k;
+    for (int k = 0; k < kMaxBoxes; ++k) {
+        const int base = boxPartParam(k);
+        const int16_t* b = d.part + base;
         if (!b[1] || !b[2]) continue;
-        const int base = PartBox1Src + 8 * k;
         if (laws::boxDest(b[1]) < 0) add(0, int16_t(base + 1), "a controller box destination this engine does not move yet", true);
         else if (!((b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17))) add(0, int16_t(base), "a controller box source not built (foot switch, sequenced, envelope followers)", true);
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
@@ -560,22 +560,16 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     // the part LFO: built for all six synth-internal destinations (64-69: level, pitch, cutoff, resonance, pan,
     // element LFO speed), every wave, the speeds (free, tempo synced and random speed), start phases, key-on resets,
     // delay, fade in, hold, fade out and the slots' element switches; insertion effect destinations are host-owned
-    bool lfo = false;
     uint8_t boxDepthMask = 0;  // bits 0..2: a box on slot 1..3's depth (destinations 57, 58, 59) makes the slot move
-    for (int k = 0; k < 16; ++k) {
-        const int dst = d.part[PartBox1Dst + 8 * k];
-        if (dst >= 57 && dst <= 59 && d.part[PartBox1Ratio + 8 * k] != 0) boxDepthMask = uint8_t(boxDepthMask | 1 << (dst - 57));
+    for (int k = 0; k < kMaxBoxes; ++k) {
+        const int base = boxPartParam(k);
+        const int dst = d.part[base + 1];
+        if (dst >= 57 && dst <= 59 && d.part[base + 2] != 0) boxDepthMask = uint8_t(boxDepthMask | 1 << (dst - 57));
     }
     for (int k = 0; k < 3; ++k) {
         const int dst = d.part[PartLfoDst1 + 2 * k];
         if (!d.part[PartLfoDepth1 + 2 * k] && !(boxDepthMask >> k & 1)) continue;
-        lfo = true;
         if (laws::lfoDest(dst) < 0) add(0, int16_t(PartLfoDst1 + 2 * k), "a part LFO destination this engine does not move yet", true);
-    }
-    if (lfo) {
-        if (d.elements > 1 && d.part[PartLfoKeyOnReset] == 0)  // (no effect measured with each-on and first-on resets)
-            for (uint32_t e = 0; e < d.elements; ++e)
-                if (d.element[e].v[PlfoPhaseOffset]) add(uint16_t(e), PlfoPhaseOffset, "the part LFO's phase offset between elements with reset off is not measured");
     }
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;

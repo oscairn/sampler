@@ -159,6 +159,22 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 144 | `pan_scaling` | -64..63 | 0 | Scaling Pan Depth |
 | 145 | `fine_keyfollow` | -64..63 | 0 | Fine Tune Key Follow Scaling Sensitivity |
 | 146 | `key_assign` | 0..1 | 1 | Drum Key Assign Mode |
+| 147 | `box_sw17` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 148 | `box_sw18` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 149 | `box_sw19` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 150 | `box_sw20` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 151 | `box_sw21` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 152 | `box_sw22` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 153 | `box_sw23` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 154 | `box_sw24` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 155 | `box_sw25` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 156 | `box_sw26` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 157 | `box_sw27` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 158 | `box_sw28` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 159 | `box_sw29` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 160 | `box_sw30` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 161 | `box_sw31` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 162 | `box_sw32` | 0..1 | 1 | Controller Set 17-32 Switch |
 
 ## Part parameters
 
@@ -350,4 +366,131 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 183 | `portamento_time_mode` | 0..3 | 0 | Portamento Switch, Time, Mode, Time Mode |
 | 184 | `drum_kit` | 0..1 | 0 | Drum Kit |
 | 185 | `detune` | -128..127 | 0 | Part Detune |
-
+| 186 | `box17_src` | 0..127 | 1 | Controller box 17 |
+| 187 | `box17_dst` | 0..413 | 0 | Controller box 17 |
+| 188 | `box17_ratio` | -128..127 | 0 | Controller box 17 |
+| 189 | `box17_pol` | 0..1 | 0 | Controller box 17 |
+| 190 | `box17_bank` | 0..25 | 0 | Controller box 17 |
+| 191 | `box17_curve` | 0..31 | 0 | Controller box 17 |
+| 192 | `box17_p1` | 0..127 | 5 | Controller box 17 |
+| 193 | `box17_p2` | 0..127 | 0 | Controller box 17 |
+| 194 | `box18_src` | 0..127 | 1 | Controller box 18 |
+| 195 | `box18_dst` | 0..413 | 0 | Controller box 18 |
+| 196 | `box18_ratio` | -128..127 | 0 | Controller box 18 |
+| 197 | `box18_pol` | 0..1 | 0 | Controller box 18 |
+| 198 | `box18_bank` | 0..25 | 0 | Controller box 18 |
+| 199 | `box18_curve` | 0..31 | 0 | Controller box 18 |
+| 200 | `box18_p1` | 0..127 | 5 | Controller box 18 |
+| 201 | `box18_p2` | 0..127 | 0 | Controller box 18 |
+| 202 | `box19_src` | 0..127 | 1 | Controller box 19 |
+| 203 | `box19_dst` | 0..413 | 0 | Controller box 19 |
+| 204 | `box19_ratio` | -128..127 | 0 | Controller box 19 |
+| 205 | `box19_pol` | 0..1 | 0 | Controller box 19 |
+| 206 | `box19_bank` | 0..25 | 0 | Controller box 19 |
+| 207 | `box19_curve` | 0..31 | 0 | Controller box 19 |
+| 208 | `box19_p1` | 0..127 | 5 | Controller box 19 |
+| 209 | `box19_p2` | 0..127 | 0 | Controller box 19 |
+| 210 | `box20_src` | 0..127 | 1 | Controller box 20 |
+| 211 | `box20_dst` | 0..413 | 0 | Controller box 20 |
+| 212 | `box20_ratio` | -128..127 | 0 | Controller box 20 |
+| 213 | `box20_pol` | 0..1 | 0 | Controller box 20 |
+| 214 | `box20_bank` | 0..25 | 0 | Controller box 20 |
+| 215 | `box20_curve` | 0..31 | 0 | Controller box 20 |
+| 216 | `box20_p1` | 0..127 | 5 | Controller box 20 |
+| 217 | `box20_p2` | 0..127 | 0 | Controller box 20 |
+| 218 | `box21_src` | 0..127 | 1 | Controller box 21 |
+| 219 | `box21_dst` | 0..413 | 0 | Controller box 21 |
+| 220 | `box21_ratio` | -128..127 | 0 | Controller box 21 |
+| 221 | `box21_pol` | 0..1 | 0 | Controller box 21 |
+| 222 | `box21_bank` | 0..25 | 0 | Controller box 21 |
+| 223 | `box21_curve` | 0..31 | 0 | Controller box 21 |
+| 224 | `box21_p1` | 0..127 | 5 | Controller box 21 |
+| 225 | `box21_p2` | 0..127 | 0 | Controller box 21 |
+| 226 | `box22_src` | 0..127 | 1 | Controller box 22 |
+| 227 | `box22_dst` | 0..413 | 0 | Controller box 22 |
+| 228 | `box22_ratio` | -128..127 | 0 | Controller box 22 |
+| 229 | `box22_pol` | 0..1 | 0 | Controller box 22 |
+| 230 | `box22_bank` | 0..25 | 0 | Controller box 22 |
+| 231 | `box22_curve` | 0..31 | 0 | Controller box 22 |
+| 232 | `box22_p1` | 0..127 | 5 | Controller box 22 |
+| 233 | `box22_p2` | 0..127 | 0 | Controller box 22 |
+| 234 | `box23_src` | 0..127 | 1 | Controller box 23 |
+| 235 | `box23_dst` | 0..413 | 0 | Controller box 23 |
+| 236 | `box23_ratio` | -128..127 | 0 | Controller box 23 |
+| 237 | `box23_pol` | 0..1 | 0 | Controller box 23 |
+| 238 | `box23_bank` | 0..25 | 0 | Controller box 23 |
+| 239 | `box23_curve` | 0..31 | 0 | Controller box 23 |
+| 240 | `box23_p1` | 0..127 | 5 | Controller box 23 |
+| 241 | `box23_p2` | 0..127 | 0 | Controller box 23 |
+| 242 | `box24_src` | 0..127 | 1 | Controller box 24 |
+| 243 | `box24_dst` | 0..413 | 0 | Controller box 24 |
+| 244 | `box24_ratio` | -128..127 | 0 | Controller box 24 |
+| 245 | `box24_pol` | 0..1 | 0 | Controller box 24 |
+| 246 | `box24_bank` | 0..25 | 0 | Controller box 24 |
+| 247 | `box24_curve` | 0..31 | 0 | Controller box 24 |
+| 248 | `box24_p1` | 0..127 | 5 | Controller box 24 |
+| 249 | `box24_p2` | 0..127 | 0 | Controller box 24 |
+| 250 | `box25_src` | 0..127 | 1 | Controller box 25 |
+| 251 | `box25_dst` | 0..413 | 0 | Controller box 25 |
+| 252 | `box25_ratio` | -128..127 | 0 | Controller box 25 |
+| 253 | `box25_pol` | 0..1 | 0 | Controller box 25 |
+| 254 | `box25_bank` | 0..25 | 0 | Controller box 25 |
+| 255 | `box25_curve` | 0..31 | 0 | Controller box 25 |
+| 256 | `box25_p1` | 0..127 | 5 | Controller box 25 |
+| 257 | `box25_p2` | 0..127 | 0 | Controller box 25 |
+| 258 | `box26_src` | 0..127 | 1 | Controller box 26 |
+| 259 | `box26_dst` | 0..413 | 0 | Controller box 26 |
+| 260 | `box26_ratio` | -128..127 | 0 | Controller box 26 |
+| 261 | `box26_pol` | 0..1 | 0 | Controller box 26 |
+| 262 | `box26_bank` | 0..25 | 0 | Controller box 26 |
+| 263 | `box26_curve` | 0..31 | 0 | Controller box 26 |
+| 264 | `box26_p1` | 0..127 | 5 | Controller box 26 |
+| 265 | `box26_p2` | 0..127 | 0 | Controller box 26 |
+| 266 | `box27_src` | 0..127 | 1 | Controller box 27 |
+| 267 | `box27_dst` | 0..413 | 0 | Controller box 27 |
+| 268 | `box27_ratio` | -128..127 | 0 | Controller box 27 |
+| 269 | `box27_pol` | 0..1 | 0 | Controller box 27 |
+| 270 | `box27_bank` | 0..25 | 0 | Controller box 27 |
+| 271 | `box27_curve` | 0..31 | 0 | Controller box 27 |
+| 272 | `box27_p1` | 0..127 | 5 | Controller box 27 |
+| 273 | `box27_p2` | 0..127 | 0 | Controller box 27 |
+| 274 | `box28_src` | 0..127 | 1 | Controller box 28 |
+| 275 | `box28_dst` | 0..413 | 0 | Controller box 28 |
+| 276 | `box28_ratio` | -128..127 | 0 | Controller box 28 |
+| 277 | `box28_pol` | 0..1 | 0 | Controller box 28 |
+| 278 | `box28_bank` | 0..25 | 0 | Controller box 28 |
+| 279 | `box28_curve` | 0..31 | 0 | Controller box 28 |
+| 280 | `box28_p1` | 0..127 | 5 | Controller box 28 |
+| 281 | `box28_p2` | 0..127 | 0 | Controller box 28 |
+| 282 | `box29_src` | 0..127 | 1 | Controller box 29 |
+| 283 | `box29_dst` | 0..413 | 0 | Controller box 29 |
+| 284 | `box29_ratio` | -128..127 | 0 | Controller box 29 |
+| 285 | `box29_pol` | 0..1 | 0 | Controller box 29 |
+| 286 | `box29_bank` | 0..25 | 0 | Controller box 29 |
+| 287 | `box29_curve` | 0..31 | 0 | Controller box 29 |
+| 288 | `box29_p1` | 0..127 | 5 | Controller box 29 |
+| 289 | `box29_p2` | 0..127 | 0 | Controller box 29 |
+| 290 | `box30_src` | 0..127 | 1 | Controller box 30 |
+| 291 | `box30_dst` | 0..413 | 0 | Controller box 30 |
+| 292 | `box30_ratio` | -128..127 | 0 | Controller box 30 |
+| 293 | `box30_pol` | 0..1 | 0 | Controller box 30 |
+| 294 | `box30_bank` | 0..25 | 0 | Controller box 30 |
+| 295 | `box30_curve` | 0..31 | 0 | Controller box 30 |
+| 296 | `box30_p1` | 0..127 | 5 | Controller box 30 |
+| 297 | `box30_p2` | 0..127 | 0 | Controller box 30 |
+| 298 | `box31_src` | 0..127 | 1 | Controller box 31 |
+| 299 | `box31_dst` | 0..413 | 0 | Controller box 31 |
+| 300 | `box31_ratio` | -128..127 | 0 | Controller box 31 |
+| 301 | `box31_pol` | 0..1 | 0 | Controller box 31 |
+| 302 | `box31_bank` | 0..25 | 0 | Controller box 31 |
+| 303 | `box31_curve` | 0..31 | 0 | Controller box 31 |
+| 304 | `box31_p1` | 0..127 | 5 | Controller box 31 |
+| 305 | `box31_p2` | 0..127 | 0 | Controller box 31 |
+| 306 | `box32_src` | 0..127 | 1 | Controller box 32 |
+| 307 | `box32_dst` | 0..413 | 0 | Controller box 32 |
+| 308 | `box32_ratio` | -128..127 | 0 | Controller box 32 |
+| 309 | `box32_pol` | 0..1 | 0 | Controller box 32 |
+| 310 | `box32_bank` | 0..25 | 0 | Controller box 32 |
+| 311 | `box32_curve` | 0..31 | 0 | Controller box 32 |
+| 312 | `box32_p1` | 0..127 | 5 | Controller box 32 |
+| 313 | `box32_p2` | 0..127 | 0 | Controller box 32 |

@@ -40,6 +40,9 @@ extern const ParamDef kParamDefs[kParamCount];
 extern const ParamDef kPartParamDefs[kPartParamCount];
 int findParam(const char* id, size_t length);      // -1 if none
 int findPartParam(const char* id, size_t length);  // -1 if none
+constexpr int kMaxBoxes = 32;  // controller boxes 1-32 (17-32 appended to params.inc / partparams.inc)
+inline int boxSwParam(int k) noexcept { return k < 16 ? BoxSw1 + k : BoxSw17 + (k - 16); }
+inline int boxPartParam(int k) noexcept { return k < 16 ? PartBox1Src + 8 * k : PartBox17Src + 8 * (k - 16); }
 
 // ---- the sound (format v1; v0 reads unchanged) ---------------------------------------------------
 constexpr uint16_t kFormatVersion = 1;
@@ -202,11 +205,11 @@ struct Compiled {
     uint8_t portaTime = 0, portaTimeMode = 0;  // portamento: the time (0 off) and time mode (0 rate 1, 1 time 1, 2 rate 2, 3 time 2)
     bool portaFull = true;            // full-time (else fingered: only while another key of the sound is down)
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
-    // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-15), source, destination,
+    // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-31), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
     struct Box { uint8_t number, src, dest; int8_t curve; float ratio, off; };
     uint8_t boxes = 0;
-    Box box[16];
+    Box box[kMaxBoxes];
     bool elfoBoxes = false;           // a box drives the element LFO's pitch/amplitude depth
     bool partPitchBox = false, panBox = false, elfoSpeedBox = false, elfoFilterBox = false;
     bool portaBox = false, monoBox = false;
@@ -381,7 +384,7 @@ private:
     uint16_t nextId_ = 1;
     float bend_[16] = {}, wheel_[16] = {}, pedal_[16] = {}, pressure_[16] = {}, foot_[16] = {}, breath_[16] = {};
     float boxSourceOf(uint32_t sound, int channel, int src) const;
-    static constexpr int kControls = 18, kOffsets = 27;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
+    static constexpr int kControls = 18, kOffsets = 29;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
     float control_[kMaxSounds][kControls];   // the sounds' own box sources (setControl), 0..1
     int32_t offset_[kMaxSounds][kOffsets];   // the destinations' outside steps (setOffset), toward zero
     int16_t elementOffset_[kMaxSounds][kMaxElements] = {};  // each element's level steps (setElementOffset)
