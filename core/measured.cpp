@@ -182,6 +182,17 @@ float elfoAmpDepthDb(float x) noexcept
     return knots(o, y, int(sizeof o / sizeof o[0]), std::max(0.0f, x), false);
 }
 
+float elfoSpeedHz(float baseHz, float steps) noexcept
+{
+    if (steps <= -60.0f || baseHz <= 0.0f) return 0.0f;
+    if (steps == 0.0f) return baseHz;
+    // Measured on box 63 (w=32 -> +31 steps: 1.774x, w=64 -> +63 steps: 5.281x) and part LFO destination 69
+    // (depth 64 -> +64 steps: 5.49x, -64 steps: frozen at 0 Hz).
+    static const float s[] = { -60.0f, 0.0f, 31.0f, 63.0f, 128.0f };
+    static const float m[] = { 0.0f, 1.0f, 1.774f, 5.281f, 20.0f };
+    return baseHz * knots(s, m, int(sizeof s / sizeof s[0]), steps, false);
+}
+
 // Measured on white noise through type 0 at cutoff 512 (round 5, batch A: three settings of break points and offsets,
 // twelve keys each, every note matched against static cutoffs in 2-step increments): 3.125 index steps an offset unit,
 // linear between the break points; rms 8.4 index steps over 28 notes (worst 22), the notes past index 900 (the table's
@@ -383,29 +394,42 @@ float boxCurveAt(int curve, float c) noexcept
 // the amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) 128 index
 // steps, read at note-on, and the filter envelope's release time (84) 128 index steps, read at the note-off
 // (read as 81 and 82 are, see measured.h; no takes show the span yet)
-const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128 };
+// Additional measured spans: 52 portamento time 128 (raw steps, note-on), 53 mono/poly 128 (0 mono / 1 poly, note-on/off),
+// 54 part pitch 8192 cents (1 cent per box unit, live), 56 part LFO speed 64 (raw steps 0..63, live), 58/59 part LFO slot 2/3
+// depth 128 (raw depth steps, live, same as 57), 61 element pan 128 (raw pan steps, live), 63 element LFO speed 128
+// (raw speed steps into elfoSpeedHz, live), 66 element LFO filter modulation depth 128 (cutoff index steps, live).
+const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 8192, 64, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
 {
     switch (ref) {
-    case 85: return BoxCutoff;
-    case 86: return BoxResonance;
+    case 52: return BoxPortaTime;
+    case 53: return BoxMonoPoly;
+    case 54: return BoxPartPitch;
+    case 56: return BoxLfoSpeed;
+    case 57: return BoxLfoDepth1;
+    case 58: return BoxLfoDepth2;
+    case 59: return BoxLfoDepth3;
     case 60: return BoxLevel;
-    case 67: return BoxCoarse;
-    case 68: return BoxFine;
-    case 87: return BoxHpf;
-    case 79: return BoxFegDepth;
+    case 61: return BoxPan;
+    case 63: return BoxElfoSpeed;
     case 64: return BoxElfoPitch;
     case 65: return BoxElfoAmp;
-    case 81: return BoxFegAttack;   // the filter envelope's attack time, index steps (the reference clamps the sum to -128..127)
-    case 82: return BoxFegDecay1;   // and its decay 1 time, the same
+    case 66: return BoxElfoFilter;
+    case 67: return BoxCoarse;
+    case 68: return BoxFine;
     case 75: return BoxAegAttack;
-    case 78: return BoxAegRelease;
     case 76: return BoxAegDecay1;   // the amplitude envelope's decay 1 time, index steps (the reference clamps the sum to 0..127)
     case 77: return BoxAegDecay2;   // and its decay 2 time, the same
+    case 78: return BoxAegRelease;
+    case 79: return BoxFegDepth;
+    case 81: return BoxFegAttack;   // the filter envelope's attack time, index steps (the reference clamps the sum to -128..127)
+    case 82: return BoxFegDecay1;   // and its decay 1 time, the same
     case 83: return BoxFegDecay2;   // the filter envelope's decay 2 time, the same as 81 and 82
     case 84: return BoxFegRelease;  // and its release time, the same steps read at the note-off (as 78)
-    case 57: return BoxLfoDepth1;
+    case 85: return BoxCutoff;
+    case 86: return BoxResonance;
+    case 87: return BoxHpf;
     default: return -1;
     }
 }
@@ -413,8 +437,9 @@ int boxDest(int ref) noexcept
 // ---- the part LFO (docs/acceptance.md (p)) ----
 int lfoDest(int ref) noexcept
 {
-    // element level, pitch, cutoff, pan (LfoDest order); the resonance not yet (its takes clipped)
-    return ref >= 64 && ref <= 68 && ref != 67 ? ref - 64 : -1;
+    // element level (64), pitch (65), cutoff (66), resonance (67), pan (68), element LFO speed (69);
+    // destinations 0-23 and 32-55 are host-owned insertion effect parameters.
+    return ref >= 64 && ref <= 69 ? ref - 64 : -1;
 }
 
 float partLfoHz(int speed) noexcept
@@ -486,7 +511,9 @@ float partLfoDepth(int dest, int depth) noexcept
         const int k = depth / 16;
         return k >= 7 ? 63.0f : float(knot[k]) + float(knot[k + 1] - knot[k]) * float(depth % 16) / 16.0f;
     }
-    default: return 0.0f;  // the resonance: not built (lfoDest)
+    case LfoResonance: return 0.5f * float(depth);  // raw resonance steps (measured: d=16 +-8, d=32 +-16, d=48 +-24)
+    case LfoElfoSpeed: return float(depth);         // raw element LFO speed steps into elfoSpeedHz (measured at d=64)
+    default: return 0.0f;
     }
 }
 

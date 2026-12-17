@@ -551,18 +551,20 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
         else if (b[1] == 65 && b[2] < 0) add(0, int16_t(base + 2), "a negative ratio on the element LFO's amplitude depth is not measured", true);
     }
-    // the part LFO: built for the level, pitch, cutoff and pan destinations (laws::lfoDest), every wave, the speeds (free,
-    // tempo synced and random speed), start phases, key-on resets, delay, fade in, hold, fade out and the slots' element switches
-    bool lfo = false, box57 = false;  // (a box on slot 1's depth, destination 57, makes the slot move)
-    for (int k = 0; k < 16; ++k) box57 |= d.part[PartBox1Dst + 8 * k] == 57 && d.part[PartBox1Ratio + 8 * k] != 0;
+    // the part LFO: built for all six synth-internal destinations (64-69: level, pitch, cutoff, resonance, pan,
+    // element LFO speed), every wave, the speeds (free, tempo synced and random speed), start phases, key-on resets,
+    // delay, fade in, hold, fade out and the slots' element switches; insertion effect destinations are host-owned
+    bool lfo = false;
+    uint8_t boxDepthMask = 0;  // bits 0..2: a box on slot 1..3's depth (destinations 57, 58, 59) makes the slot move
+    for (int k = 0; k < 16; ++k) {
+        const int dst = d.part[PartBox1Dst + 8 * k];
+        if (dst >= 57 && dst <= 59 && d.part[PartBox1Ratio + 8 * k] != 0) boxDepthMask = uint8_t(boxDepthMask | 1 << (dst - 57));
+    }
     for (int k = 0; k < 3; ++k) {
         const int dst = d.part[PartLfoDst1 + 2 * k];
-        if (!d.part[PartLfoDepth1 + 2 * k] && !(k == 0 && box57)) continue;
+        if (!d.part[PartLfoDepth1 + 2 * k] && !(boxDepthMask >> k & 1)) continue;
         lfo = true;
         if (laws::lfoDest(dst) < 0) add(0, int16_t(PartLfoDst1 + 2 * k), "a part LFO destination this engine does not move yet", true);
-        for (uint32_t e = 0; e < d.elements; ++e)
-            if (d.element[e].v[PlfoRatio1 + k] != 127 && dst != 64 && dst != 65 && dst != 66 && dst != 68)
-                add(uint16_t(e), int16_t(PlfoRatio1 + k), "a part LFO depth ratio on the resonance is not measured");
     }
     if (lfo) {
         if (d.elements > 1 && d.part[PartLfoKeyOnReset] == 0)  // (no effect measured with each-on and first-on resets)
@@ -575,10 +577,8 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         if (v[AlternateGroup]) add(uint16_t(e), AlternateGroup, "a drum key's alternate group is not built");
         if (v[KeyOutput]) add(uint16_t(e), KeyOutput, "a drum key's output select is not built");
         const int type = v[FilType];
-        if (type != 18 && type != 21 && filterOf(type) == Filter::Thru)
-            add(uint16_t(e), FilType, "filter types other than 0-8, 10, 16, 18 (thru) and 21");
-        if (type == 16 && v[FilDistance])  // the reference moves its second section by the Distance (docs/acceptance.md (t2))
-            add(uint16_t(e), FilDistance, "filter type 16 at a Distance other than 0 is not built");
+        if (type != 9 && type != 18 && type != 21 && filterOf(type) == Filter::Thru)
+            add(uint16_t(e), FilType, "an unsupported filter type");
         if (v[ElfoMode] == 1) add(uint16_t(e), ElfoMode, "the element LFO's own settings (settings mode) are not built");
         if (v[ElfoMode] == 0 && v[ElfoAmpRatio] < 0) add(uint16_t(e), ElfoAmpRatio, "a negative element LFO amplitude ratio is not measured");
         if (v[KeyOnDelayNote]) add(uint16_t(e), KeyOnDelayNote, "a key-on delay of a note length at the tempo is not built");

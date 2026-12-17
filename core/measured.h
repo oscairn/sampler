@@ -60,6 +60,8 @@ double eqPeakQ(int raw) noexcept;
 // elfo_amp_ratio as boxes): the pitch in cents (nothing for o <= 32, and for a negative o), the amplitude in dB.
 float elfoPitchDepthCents(float o) noexcept;
 float elfoAmpDepthDb(float o) noexcept;
+// Element LFO rate in Hz at a base rate and raw speed offset steps (box 63 and part LFO destination 69).
+float elfoSpeedHz(float baseHz, float steps) noexcept;
 
 // ---- filter cutoff scaling ----
 // Index steps added to the cutoff at a key: the offset at the key (linear between the break points, flat beyond) x 3.125.
@@ -117,7 +119,7 @@ float boxCurveAt(int curve, float c) noexcept;
 // index steps (span 128), read at note-on and added to the element's bytes, each sum clamped to 0..127. The filter
 // envelope's release time (84) takes raw index steps (span 128), read at the note-off, added to the element's byte, the
 // sum clamped to 0..127.
-enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, kBoxDests };
+enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, BoxPortaTime, BoxMonoPoly, BoxPartPitch, BoxLfoSpeed, BoxLfoDepth2, BoxLfoDepth3, BoxPan, BoxElfoSpeed, BoxElfoFilter, kBoxDests };
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built
@@ -125,9 +127,9 @@ extern const int16_t kBoxSpan[kBoxDests];
 
 // ---- the part LFO ----
 // One oscillator for the sound (measured: docs/acceptance.md (p)). Its destinations the core moves, by the reference's LFO
-// destination number: 64 element level, 65 pitch, 66 cutoff, 67 resonance, 68 pan; a slot's depth moves each by
-// partLfoDepth(destination, depth) x the wave, in raw steps added before the parameter's limits (cents for the pitch).
-enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, kLfoDests };
+// destination number: 64 element level, 65 pitch, 66 cutoff, 67 resonance, 68 pan, 69 element LFO speed; a slot's depth
+// moves each by partLfoDepth(destination, depth) x the wave, in raw steps added before the parameter's limits (cents for the pitch).
+enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, LfoElfoSpeed, kLfoDests };
 int lfoDest(int reference) noexcept;  // -1: not built
 float partLfoHz(int speed) noexcept;  // cycles a second at a speed (0: no motion)
 // The tempo-synced oscillator's rate, in cycles a beat (a quarter note): one cycle a note length of the reference's list
