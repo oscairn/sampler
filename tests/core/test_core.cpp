@@ -2294,17 +2294,39 @@ static void drumKit() {
     refused(kitHead + "element key_lo=24 key_hi=24 receive_note_off=2" + key, "bad value");
     refused(kitHead + "element key_lo=24 key_hi=24 alternate_group=128" + key, "bad value");
     refused(kitHead + "element key_lo=24 key_hi=24 key_output=96" + key, "bad value");
+    refused(kitHead + "element key_lo=24 key_hi=24 key_assign=2" + key, "bad value");
+    // 73 distinct waveforms are accepted in a drum kit; 33 waveforms are refused in a non-kit
+    {
+        std::string w73 = "oscairn-sampler-sound/1\npart drum_kit=1\n";
+        for (int k = 0; k < 73; ++k) {
+            char hex[65]; std::snprintf(hex, sizeof hex, "%064x", k + 1);
+            w73 += std::string("waveform ") + hex + "\n";
+        }
+        for (int k = 0; k < 73; ++k)
+            w73 += "element key_lo=" + std::to_string(24 + k) + " key_hi=" + std::to_string(24 + k) +
+                   " waveform=" + std::to_string(k + 1) + (k == 0 ? " key_assign=0" : "") + "\n";
+        std::unique_ptr<SoundData> k73(new SoundData), k73b(new SoundData);
+        CHECK(readText(w73.c_str(), *k73, err, sizeof err) && k73->waveforms == 73 && k73->elements == 73 && k73->element[0].v[KeyAssign] == 0 && k73->element[1].v[KeyAssign] == 1);
+        std::vector<uint8_t> kblob(writeBlob(*k73, nullptr, 0));
+        writeBlob(*k73, kblob.data(), kblob.size());
+        CHECK(readBlob(kblob.data(), kblob.size(), *k73b, err, sizeof err) && *k73 == *k73b);
+        std::string w33 = "oscairn-sampler-sound/1\n";
+        for (int k = 0; k < 33; ++k) {
+            char hex[65]; std::snprintf(hex, sizeof hex, "%064x", k + 1);
+            w33 += std::string("waveform ") + hex + "\n";
+        }
+        w33 += "element waveform=1\n";
+        refused(w33, "more than 32 waveforms");
+    }
     std::string many = wave;
     for (int k = 0; k < 33; ++k) many += "element waveform=1\n";
     refused("oscairn-sampler-sound/1\n" + many, "more than 32 elements");
     std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
     for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
     refused(kit74, "too many elements");
-    // a kit whose keys all play regions is played; a kit with a key on a waveform is refused (its pitch law is not
-    // measured), and a sound that is not a kit with more than 32 elements is still refused
+    // compile() accepts a kit with a waveform once its regions are expanded (0 regions before expand compiles empty),
+    // and a sound that is not a kit with more than 32 elements is still refused
     std::unique_ptr<Compiled> c(new Compiled);
-    CHECK(!compile(*a, nullptr, *c, err, sizeof err) && std::strstr(err, "waveform"));
-    if (!std::strstr(err, "waveform")) std::printf("  compile: %s\n", err);
     std::unique_ptr<SoundData> over(new SoundData);
     over->elements = 33;
     CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "32 elements"));
@@ -2401,7 +2423,7 @@ static void soundParametersDoc() {
 static void drumKitPlayback() {
     char err[256] = {};
     const std::string head = "oscairn-sampler-sound/1\npart drum_kit=1\nsample sample:" + std::string(64, 'b') + "\n";
-    const std::string steady = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=64 ";
+    const std::string steady = "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=64 receive_note_off=1 ";
     auto element = [&](int key) {
         return "element key_lo=" + std::to_string(key) + " key_hi=" + std::to_string(key) + " " + steady + "\n";
     };
@@ -2479,24 +2501,140 @@ static void drumKitPlayback() {
             CHECK(a.run(int(sr / 4)) == b.run(int(sr / 4)));
         }
     }
-    // compile() refuses a kit with a key on a waveform (its pitch law is not measured)
-    std::unique_ptr<SoundData> d(new SoundData);
-    std::unique_ptr<Compiled> c(new Compiled);
-    const std::string wave = "oscairn-sampler-sound/1\npart drum_kit=1\nwaveform " + std::string(64, 'a') + "\nelement key_lo=24 key_hi=24 waveform=1\n";
-    CHECK(readText(wave.c_str(), *d, err, sizeof err));
-    CHECK(!compile(*d, nullptr, *c, err, sizeof err) && std::strstr(err, "waveform"));
-    if (!std::strstr(err, "waveform")) std::printf("  compile: %s\n", err);
-    // notCovered() reports drum_kit for a kit with a key on a waveform, and not for a kit of regions
-    Gap gaps[64];
-    uint32_t n = notCovered(*d, gaps, 64);
-    bool kit = false;
-    for (uint32_t i = 0; i < n && i < 64; ++i) kit |= gaps[i].part && gaps[i].param == PartDrumKit;
-    CHECK(kit);
-    CHECK(readText(threeKeys(44100).c_str(), *d, err, sizeof err));
-    n = notCovered(*d, gaps, 64);
-    kit = false;
-    for (uint32_t i = 0; i < n && i < 64; ++i) kit |= gaps[i].part && gaps[i].param == PartDrumKit;
-    CHECK(!kit);
+    // waveform-backed drum keys: expand() selects the key bank covering MIDI note 60 (C3) regardless of which key
+    // (24..96) holds it, maps the region to [key, key] with root=key, and folds 60 - b.root into transpose alongside
+    // coarse tune; compile() accepts the expanded kit and notCovered() reports none of drum_kit, receive_note_off or
+    // alternate_group (key_output remains reported when non-zero)
+    {
+        const std::string wid(64, 'a');
+        const std::string wtxt =
+            "oscairn-sampler-sound/1\npart drum_kit=1\nwaveform " + wid + "\n"
+            "element key_lo=24 key_hi=24 waveform=1 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 receive_note_off=1\n"
+            "element key_lo=60 key_hi=60 waveform=1 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 alternate_group=1\n"
+            "element key_lo=96 key_hi=96 waveform=1 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 coarse=12 fine=32\n";
+        std::unique_ptr<SoundData> d(new SoundData), ex(new SoundData);
+        CHECK(readText(wtxt.c_str(), *d, err, sizeof err));
+        Gap gaps[64];
+        uint32_t ng = notCovered(*d, gaps, 64);
+        bool badGap = false;
+        for (uint32_t i = 0; i < ng && i < 64; ++i)
+            badGap |= (gaps[i].part && gaps[i].param == PartDrumKit) ||
+                      (!gaps[i].part && (gaps[i].param == ReceiveNoteOff || gaps[i].param == AlternateGroup));
+        CHECK(!badGap);
+        // multi-bank waveform: low bank 0..58 (sample 0, root 48), mid bank 59..65 (sample 1, root 61), high bank 66..127 (sample 2, root 72)
+        const std::string s0 = "sample:" + std::string(64, '1');
+        const std::string s1 = "sample:" + std::string(64, '2');
+        const std::string s2 = "sample:" + std::string(64, '3');
+        const char* refs[3] = {s0.c_str(), s1.c_str(), s2.c_str()};
+        KeyBank banks[3] = {
+            {0, 58, 1, 127, 48, 0, 1, 0, 0, 0, 0, 0, 44100, 0, 44100},
+            {59, 65, 1, 127, 61, 0, 1, 1, 0, 0, 0, 0, 44100, 0, 44100},
+            {66, 127, 1, 127, 72, 0, 1, 2, 0, 0, 0, 0, 44100, 0, 44100},
+        };
+        WaveformData wd{banks, 3, refs, 3};
+        CHECK(expand(*d, &wd, *ex, err, sizeof err) && ex->regions == 3);
+        // key 24 and key 60 pick mid bank (root 61) -> transpose = 60 - 61 = -1
+        CHECK(ex->region[0].loKey == 24 && ex->region[0].hiKey == 24 && ex->region[0].root == 24 && ex->region[0].transpose == -1 && !std::strcmp(ex->ref[ex->region[0].sample], s1.c_str()));
+        CHECK(ex->region[1].loKey == 60 && ex->region[1].hiKey == 60 && ex->region[1].root == 60 && ex->region[1].transpose == -1 && !std::strcmp(ex->ref[ex->region[1].sample], s1.c_str()));
+        // key 96 with coarse=12 shifts 60+12=72 -> picks high bank (root 72) -> transpose = 12 + (60 - 72) = 0, fine=32 -> +5000 (50 cents)
+        CHECK(ex->region[2].loKey == 96 && ex->region[2].hiKey == 96 && ex->region[2].root == 96 && ex->region[2].transpose == 0 && ex->region[2].tune == 5000 && !std::strcmp(ex->ref[ex->region[2].sample], s2.c_str()));
+        // compile & render the expanded kit at 48 kHz
+        std::vector<int16_t> pcmData(44100 + kGuardPre + kGuardPost, 0);
+        auto src = sine(44100, 440, 44100.0, 16384);
+        std::memcpy(pcmData.data() + kGuardPre, src.data(), 44100 * sizeof(int16_t));
+        SampleView sv{}; sv.data = pcmData.data() + kGuardPre; sv.frames = 44100; sv.channels = 1; sv.rate = 44100.0f;
+        SampleView views[3] = {sv, sv, sv};
+        std::unique_ptr<Compiled> c(new Compiled);
+        CHECK(compile(*ex, views, *c, err, sizeof err));
+        std::unique_ptr<Core> core(new Core);
+        core->prepare(48000.0);
+        core->install(0, c.get());
+        core->setGain(0, 1, 0);
+        auto renderMono = [&](int frames) {
+            std::vector<float> L(size_t(frames), 0.f), R(size_t(frames), 0.f);
+            for (int off = 0; off < frames; off += 128)
+                core->render(L.data() + off, R.data() + off, uint32_t(std::min(128, frames - off)), 0);
+            std::vector<float> out(size_t(frames * 2));
+            for (int i = 0; i < frames; ++i) { out[size_t(2 * i)] = L[size_t(i)]; out[size_t(2 * i + 1)] = R[size_t(i)]; }
+            return out;
+        };
+        core->noteOn(0, 0, 0, 24, 1.0f);
+        auto o24 = renderMono(24000);
+        NEAR(sineCents(o24, 4800, 24000, 440, 48000.0), -100.0, 1.0);
+        core->kill(0);
+        core->noteOn(0, 0, 0, 96, 1.0f);
+        auto o96 = renderMono(24000);
+        NEAR(sineCents(o96, 4800, 24000, 440, 48000.0), 50.0, 1.0);
+        core->kill(0);
+    }
+    // receive_note_off (0 ignores note-off; 1 fades at 25 ms/60 dB), alternate_group choke, and per-key key_assign
+    {
+        const double sr = 48000.0;
+        const int frames = int(sr);
+        const std::string t =
+            head +
+            "element key_lo=36 key_hi=36 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 key_assign=0\n"
+            "element key_lo=38 key_hi=38 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 receive_note_off=1\n"
+            "element key_lo=42 key_hi=42 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 alternate_group=1\n"
+            "element key_lo=46 key_hi=46 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 alternate_group=1\n"
+            "element key_lo=49 key_hi=49 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 alternate_group=2\n" +
+            region(36, 0, 0, frames) + region(38, 1, 0, frames) + region(42, 2, 1200, frames) +
+            region(46, 3, 0, frames) + region(49, 4, 700, frames);
+        auto peakOf = [](const std::vector<float>& o, int a, int b) {
+            double p = 0;
+            for (int i = a; i < b; ++i) p = std::max(p, std::fabs(double(o[size_t(2 * i)])));
+            return p;
+        };
+        // receive_note_off=0 (key 36) ignores noteOff
+        {
+            Rig r(t.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, 36, 1.0f);
+            const auto before = r.run(4800);
+            r.core->noteOff(0);
+            const auto after = r.run(12000);
+            CHECK(r.core->voice(0).sounding);
+            CHECK(peakOf(after, 7200, 12000) > 0.9 * peakOf(before, 2400, 4800));
+        }
+        // receive_note_off=1 (key 38) fades out rapidly on noteOff (25 ms/60 dB -> gone well within 100 ms)
+        {
+            Rig r(t.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, 38, 1.0f);
+            r.run(4800);
+            r.core->noteOff(0);
+            r.run(4800);  // 100 ms
+            CHECK(!r.core->voice(0).sounding);
+        }
+        // alternate_group=1: key 42 chokes key 46; group 2 (key 49) does not choke group 1
+        {
+            Rig r(t.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, 46, 1.0f);  // open HH, group 1
+            r.run(4800);
+            r.core->noteOn(1, 0, 0, 49, 1.0f);  // crash, group 2 -> must NOT choke slot 0
+            r.run(4800);
+            CHECK(r.core->voice(0).sounding && r.core->voice(1).sounding);
+            r.core->noteOn(2, 0, 0, 42, 1.0f);  // closed HH, group 1 -> MUST choke slot 0
+            r.run(4800);  // 100 ms
+            CHECK(!r.core->voice(0).sounding && r.core->voice(1).sounding && r.core->voice(2).sounding);
+        }
+        // per-key key_assign: 0 (single, key 36) chokes earlier strike; 1 (multi, key 38) stacks
+        {
+            Rig r(t.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
+            r.core->setGain(0, 1, 0);
+            r.core->noteOn(0, 0, 0, 36, 1.0f);
+            r.run(4800);
+            r.core->noteOn(1, 0, 0, 36, 1.0f);
+            r.run(4800);
+            CHECK(!r.core->voice(0).sounding && r.core->voice(1).sounding);
+            r.core->noteOn(2, 0, 0, 38, 1.0f);
+            r.run(4800);
+            r.core->noteOn(3, 0, 0, 38, 1.0f);
+            r.run(4800);
+            CHECK(r.core->voice(2).sounding && r.core->voice(3).sounding);
+        }
+    }
 }
 
 // Batch 1 laws (#69, #6, #16, #58, #18): filter type 21 + EQ, scaling pan, detune, fine key follow,

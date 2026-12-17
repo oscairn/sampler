@@ -72,7 +72,8 @@ public:
     }
     bool multiKeys(uint32_t c) override {
         sync();
-        return c < kContexts && installed_[c] && installed_[c]->multi;
+        // drum kits enforce per-key key_assign inside Core::noteOn_
+        return c < kContexts && installed_[c] && (installed_[c]->kit || installed_[c]->multi);
     }
     void noteOn(uint32_t v, uint32_t c, int16_t ch, int16_t key, double vel) override {
         sync();
