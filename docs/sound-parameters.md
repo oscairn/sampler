@@ -156,6 +156,8 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 141 | `receive_note_off` | 0..1 | 0 | Receive Note Off |
 | 142 | `alternate_group` | 0..127 | 0 | Alternate Group |
 | 143 | `key_output` | 0..95 | 0 | Drum Key Output Select |
+| 144 | `pan_scaling` | -64..63 | 0 | Scaling Pan Depth |
+| 145 | `fine_keyfollow` | -64..63 | 0 | Fine Tune Key Follow Scaling Sensitivity |
 
 ## Part parameters
 
@@ -346,4 +348,5 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 182 | `portamento_mode` | 0..1 | 1 | Portamento Switch, Time, Mode, Time Mode |
 | 183 | `portamento_time_mode` | 0..3 | 0 | Portamento Switch, Time, Mode, Time Mode |
 | 184 | `drum_kit` | 0..1 | 0 | Drum Kit |
+| 185 | `detune` | -128..127 | 0 | Part Detune |
 

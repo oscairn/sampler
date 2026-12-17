@@ -205,3 +205,5 @@ X(PartPortamentoTimeMode, "portamento_time_mode", 0, 3, 0)
 // sound format v1 drum kits (docs/sound-format.md, "Drum kits"): 1 the sound's elements are drum keys, one per key
 // (the reference's drum part, 73 keys C0..C6: research/YamahaMODXRevEng docs/engines.md:16, docs/pfm-format.md:62)
 X(PartDrumKit, "drum_kit", 0, 1, 0)
+// the part's detune (-128..+127; 0 none, +127 acts as +128): trunc(d * 50 / 128) cents added to every voice
+X(PartDetune, "detune", -128, 127, 0)

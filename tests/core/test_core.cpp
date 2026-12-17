@@ -2480,6 +2480,105 @@ static void drumKitPlayback() {
     CHECK(!kit);
 }
 
+// Batch 1 laws (#69, #6, #16, #58, #18): filter type 21 + EQ, scaling pan, detune, fine key follow,
+// part LFO random speed & pan ratio, part offset parameters, full-pool voice stealing, key-off level.
+static void batch1Laws() {
+    // 1. Measured scalar laws
+    CHECK(laws::detuneCents(0) == 0.0f);
+    CHECK(laws::detuneCents(-128) == -50.0f);
+    CHECK(laws::detuneCents(127) == 50.0f);
+    CHECK(laws::detuneCents(126) == 49.0f);
+    CHECK(laws::detuneCents(64) == 25.0f);
+    CHECK(laws::detuneCents(50) == 19.0f);
+    CHECK(laws::detuneCents(32) == 12.0f);
+    CHECK(laws::detuneCents(10) == 3.0f);
+    CHECK(laws::scalingPanSteps(0, 24) == 0);
+    CHECK(laws::scalingPanSteps(63, 60) == 0);
+    CHECK(laws::scalingPanSteps(63, 48) == -24);
+    CHECK(laws::scalingPanSteps(-64, 48) == 24);
+    CHECK(laws::scalingPanSteps(32, 96) == 32);
+    CHECK(laws::fineKeyFollowCents(0, 63, 96) == 0.0f);
+    CHECK(laws::fineKeyFollowCents(63, 0, 96) == 0.0f);
+    CHECK(laws::fineKeyFollowCents(63, 63, 72) == 18.0f);
+    CHECK(laws::fineKeyFollowCents(63, 63, 96) == 55.0f);
+    CHECK(laws::fineKeyFollowCents(63, -64, 96) == -55.0f);
+
+    // 2. Filter type 21 + element EQ (notCovered clean, and EQ actually shapes audio)
+    const char* t21Flat = "oscairn-sampler-sound/0\nsample s\nelement fil_type=21 eq_type=1 eq_q=16 eq_freq1=140 eq_gain1=64\nregion key=0-127 root=60 element=0 sample=0\n";
+    const char* t21Boost = "oscairn-sampler-sound/0\nsample s\nelement fil_type=21 eq_type=1 eq_q=16 eq_freq1=140 eq_gain1=96\nregion key=0-127 root=60 element=0 sample=0\n";
+    std::unique_ptr<SoundData> d(new SoundData);
+    Gap gaps[32];
+    CHECK(readText(t21Boost, *d, nullptr, 0));
+    CHECK(notCovered(*d, gaps, 32) == 0);
+    Rig rf(t21Flat, sine(4800, 1000, 48000, 8192), 48000.f, 48000);
+    Rig rb(t21Boost, sine(4800, 1000, 48000, 8192), 48000.f, 48000);
+    rf.core->noteOn(0, 0, 0, 72, 1.0f); rb.core->noteOn(0, 0, 0, 72, 1.0f);
+    const auto of = rf.run(2400), ob = rb.run(2400);
+    double ef = 0, eb = 0;
+    for (int i = 400; i < 2400; ++i) { ef += of[i] * of[i]; eb += ob[i] * ob[i]; }
+    CHECK(eb > ef * 1.1);
+
+    // 3. Part LFO random speed + pan ratio (notCovered clean, finite output)
+    const char* plfoRnd = "oscairn-sampler-sound/0\nsample s\npart plfo_wave=6 plfo_speed=48 plfo_dst1=68 plfo_depth1=64 plfo_random_speed=64\n"
+                          "element fil_type=18 plfo_ratio1=32\nregion key=0-127 root=60 element=0 sample=0\n";
+    CHECK(readText(plfoRnd, *d, nullptr, 0));
+    CHECK(notCovered(*d, gaps, 32) == 0);
+    Rig rl(plfoRnd, sine(48000, 440, 48000, 8192), 48000.f, 48000);
+    rl.core->noteOn(0, 0, 0, 60, 1.0f);
+    const auto ol = rl.run(8192);
+    for (float x : ol) CHECK(std::isfinite(x));
+
+    // 4. Part offsets (live cutoff and AEG sustain)
+    const char* filtSnd = "oscairn-sampler-sound/0\nsample s\nelement fil_type=0 fil_cutoff=400 fileg_depth=0 ampeg_attack=0 ampeg_decay1=0 ampeg_decay1_level=80 ampeg_decay2=0 ampeg_decay2_level=80\n"
+                          "region key=0-127 root=60 element=0 sample=0\n";
+    Rig ra(filtSnd, sine(16384, 2000, 48000, 8192), 48000.f, 48000);
+    Rig rc(filtSnd, sine(16384, 2000, 48000, 8192), 48000.f, 48000);
+    ra.core->noteOn(0, 0, 0, 60, 1.0f); rc.core->noteOn(0, 0, 0, 60, 1.0f);
+    ra.run(512); rc.run(512);
+    rc.core->setPartOffset(0, Core::PartOffCutoff, 40);
+    const auto oa = ra.run(1024), oc = rc.run(1024);
+    double ea = 0, ec = 0;
+    for (int i = 256; i < 1024; ++i) { ea += oa[i] * oa[i]; ec += oc[i] * oc[i]; }
+    CHECK(ec > ea * 2.0);
+    rc.core->setPartOffset(0, Core::PartOffAegSustain, -20);
+    const auto os = rc.run(1024);
+    double es = 0;
+    for (int i = 256; i < 1024; ++i) es += os[i] * os[i];
+    CHECK(es < ec * 0.5);
+
+    // 5. Full-pool voice stealing (#58): steals releasing layer before active, newest note sounds
+    std::string poolSnd = "oscairn-sampler-sound/0\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=100\n";
+    const uint32_t perNote = kPoolVoices / 32;  // 4 layers per note -> 32 notes fill 128
+    for (uint32_t k = 0; k < perNote; ++k) poolSnd += "region key=0-127 root=60 element=0 sample=0\n";
+    Rig rp(poolSnd.c_str(), constant(48000, 16384), 48000.f, 48000);
+    for (uint32_t v = 0; v < 32; ++v) rp.core->noteOn(v, 0, 0, 60, 1.0f);
+    rp.run(128);
+    CHECK(rp.core->elementVoices() == kPoolVoices);
+    rp.core->noteOff(5);  // mark slot 5 releasing
+    rp.run(128);
+    rp.core->noteOn(32, 0, 0, 72, 1.0f);  // must steal slot 5's releasing layers, keeping slot 32 alive
+    CHECK(rp.core->elementVoices() == kPoolVoices);
+    CHECK(rp.core->skippedNotes() == perNote);
+    CHECK(rp.core->voice(32).sounding);
+    CHECK(!rp.core->voice(5).sounding);
+    CHECK(rp.core->voice(0).sounding);  // active slot 0 was NOT stolen
+    const auto op = rp.run(256);
+    for (float x : op) CHECK(std::isfinite(x));
+
+    // 6. Key-off element level (#18): matches normal element level at same amp_level
+    const char* koNorm = "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 amp_level=100 element_number=1\nregion key=0-127 root=60 element=0 sample=0\n";
+    const char* koTrig = "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 amp_level=100 element_number=1 xa_control=2\nregion key=0-127 root=60 element=0 sample=0\n";
+    Rig rkn(koNorm, constant(48000, 16384), 48000.f, 48000);
+    Rig rkt(koTrig, constant(48000, 16384), 48000.f, 48000);
+    rkn.core->noteOn(0, 0, 0, 60, 1.0f);
+    const auto okn = rkn.run(1024);
+    rkt.core->noteOn(0, 0, 0, 60, 1.0f);
+    rkt.run(256);
+    rkt.core->noteOff(0);
+    const auto okt = rkt.run(1024);
+    CHECK(std::fabs(okn[512] - okt[512]) < 1e-4f);
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2491,7 +2590,7 @@ int main() {
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
-        {"skipped_notes", skippedNotes},
+        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws},
     };
     for (auto& t : tests) {
         const int before = failures;
