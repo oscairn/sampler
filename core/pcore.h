@@ -165,10 +165,16 @@ enum class Interp : uint8_t { Hermite, Sinc };  // Sinc: 20 taps (docs/design.md
 // and a one-pole low-pass at the cutoff (type 3: the section higher, laws::filterOffsetCents); HighHigh:
 // type 6, two high-pass sections; High: type 7, one; Band: type 10, a low-pass and a high-pass section
 // with damping 1, spread about the cutoff by the width; Band2: type 8, two band-pass (state-variable
-// band) sections in series at the cutoff (fitted to data/measurements/filter-types-2026-12-05b);
-// Band2X2: type 16, one band section at twice the amplitude (+6 dB)
-enum class Filter : uint8_t { Thru, LowPass2, LowHigh, PoleHigh, LowLow, LowPole, HighHigh, High, Band, Band2, Band2X2 };
-constexpr int kFilters = 11;
+// band) sections in series at the cutoff; DualBand: type 16, two band sections in parallel (second
+// shifted by Distance); Band1: type 11, one band section; Notch2: type 12, two notch (low + high)
+// sections in series; Notch1: type 13, one notch section; DualLow: type 14, two low-pass sections in
+// parallel; DualHigh: type 15, two high-pass sections in parallel; DualNotch: type 17, two notch
+// sections in series; LowBand: types 19-20, low-pass and band-pass sections in parallel.
+enum class Filter : uint8_t {
+    Thru, LowPass2, LowHigh, PoleHigh, LowLow, LowPole, HighHigh, High, Band, Band2,
+    DualBand, Band1, Notch2, Notch1, DualLow, DualHigh, DualNotch, LowBand
+};
+constexpr int kFilters = 18;
 Filter filterOf(int type) noexcept;  // the plan of a filter type (Thru for the types not built)
 struct PlanDesc { uint8_t channels; Interp interp; Filter filter; };
 // Estimated instructions (aarch64, -O3, measured; docs/cost.md): one element voice for one 128-frame
@@ -201,14 +207,18 @@ struct Compiled {
     struct Box { uint8_t number, src, dest; int8_t curve; float ratio, off; };
     uint8_t boxes = 0;
     Box box[16];
-    bool elfoBoxes = false;           // a box drives the element LFO's depth
+    bool elfoBoxes = false;           // a box drives the element LFO's pitch/amplitude depth
+    bool partPitchBox = false, panBox = false, elfoSpeedBox = false, elfoFilterBox = false;
+    bool portaBox = false, monoBox = false;
     // the part LFO (laws::PartLfo*): one oscillator for the sound, its slots on the destinations the core moves
     struct Lfo {
         uint8_t slots = 0;            // slots with a depth on a built destination (0: no part LFO)
         uint8_t slot[3], dest[3];     // the slot (0-2) and its destination (laws::LfoDest)
         float depth[3];               // the slot's amplitude in its destination's unit
-        bool box1 = false;            // a box moves slot 1's depth (destination 57): its amplitude at every control step
-        uint8_t depth1 = 0;           // slot 1's raw depth
+        uint8_t boxMask = 0;          // bit k: a box moves slot k's depth (destinations 57, 58, 59)
+        uint8_t rawDepth[3] = {};     // each slot's raw depth
+        bool speedBox = false;        // a box moves the part LFO speed (destination 56)
+        uint8_t rawSpeed = 0;         // raw part LFO speed (0..63)
         uint8_t wave = 0, reset = 2, cycle = 16, slope = 0;
         uint8_t randomSpeed = 0;      // random speed depth (0..127, free-running only)
         float hz = 0, phase = 0;      // cycles a second (the free rate); the start phase in cycles
@@ -348,7 +358,8 @@ private:
     void stealLayer_(Pool&);
     void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel, int altSide);
     void control(Pool&, uint32_t i, bool grid);
-    float partLfo(Pool&, uint32_t i);
+    float partLfo(Pool&, uint32_t i, int32_t panMoved, float* plfoCutoffOut, float* elfoSpeedOut);
+    bool isMono_(const Compiled&, uint32_t sound, int channel) const;
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);
     float quietLevel(const Pool&, uint32_t i) const;
     int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest) const;
@@ -368,7 +379,7 @@ private:
     uint16_t nextId_ = 1;
     float bend_[16] = {}, wheel_[16] = {}, pedal_[16] = {}, pressure_[16] = {}, foot_[16] = {}, breath_[16] = {};
     float boxSourceOf(uint32_t sound, int channel, int src) const;
-    static constexpr int kControls = 18, kOffsets = 18;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
+    static constexpr int kControls = 18, kOffsets = 27;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
     float control_[kMaxSounds][kControls];   // the sounds' own box sources (setControl), 0..1
     int32_t offset_[kMaxSounds][kOffsets];   // the destinations' outside steps (setOffset), toward zero
     int16_t elementOffset_[kMaxSounds][kMaxElements] = {};  // each element's level steps (setElementOffset)

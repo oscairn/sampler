@@ -23,7 +23,8 @@ enum Field {
     DAMP = ST0 + 16,       // damping of the resonance (before the limit)
     EB0, EB1, EB2, EA1, EA2,  // the element EQ's biquad (identity when it is flat)
     ES0,                   // its states: [channel][s1, s2] (transposed direct form II)
-    NFIELDS = ES0 + 4
+    ELFO_PH = ES0 + 4,     // integrated element LFO phase (cycles) when speed is modulated
+    NFIELDS
 };
 constexpr int st(int section, int channel, int k) { return ST0 + (section * 2 + channel) * 4 + k; }
 

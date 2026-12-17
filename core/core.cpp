@@ -75,6 +75,10 @@ PV_INLINE vf sinv(vf x) {  // |x| <= 1.6, error < 1e-7
 
 // ==== the plan ====================================================================================
 
+inline bool isDualFilter(Filter f) noexcept {
+    return f == Filter::DualBand || f == Filter::DualLow || f == Filter::DualHigh || f == Filter::DualNotch || f == Filter::LowBand;
+}
+
 Filter filterOf(int type) noexcept {
     switch (type) {
     case 0: return Filter::LowPass2;
@@ -84,10 +88,17 @@ Filter filterOf(int type) noexcept {
     case 5: return Filter::PoleHigh;
     case 6: return Filter::HighHigh;
     case 7: return Filter::High;
+    case 8: return Filter::Band2;     // two band-pass sections in series at the cutoff
     case 10: return Filter::Band;
-    case 8: return Filter::Band2;    // fitted to data/measurements/filter-types-2026-12-05b (docs/acceptance.md (t2))
-    case 16: return Filter::Band2X2;  // two band sections in parallel at the cutoff (Distance 0; others reported)
-    default: return Filter::Thru;
+    case 11: return Filter::Band1;    // one band-pass section
+    case 12: return Filter::Notch2;   // two notch (low + high) sections in series
+    case 13: return Filter::Notch1;   // one notch (low + high) section
+    case 14: return Filter::DualLow;  // two low-pass sections in parallel (second shifted by Distance)
+    case 15: return Filter::DualHigh; // two high-pass sections in parallel (second shifted by Distance)
+    case 16: return Filter::DualBand; // two band-pass sections in parallel (second shifted by Distance)
+    case 17: return Filter::DualNotch; // two notch sections in series (second shifted by Distance)
+    case 19: case 20: return Filter::LowBand; // low-pass and band-pass sections in parallel
+    default: return Filter::Thru;     // types 9, 18 (bypass) and 21 (flat at filter level)
     }
 }
 
@@ -98,8 +109,11 @@ Cost estimateCost(const PlanDesc& p) {
     // (the kernel's figures measured with the 8-tap bank at 0.9.0; the Hermite figures as at 0.7.0, those of types 1, 2-3, 6, 7
     // and 10 by type 0's difference; type 8, two band sections in series like type 0's two low-pass sections, carries
     // type 0's figure; type 16, one band section, is costed at type 8's, an over-estimate)
-    static const double kVoice[2][2][kFilters] = {{{5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511, 9080, 9080}, {7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357, 10985, 10985}},
-                                                  {{6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667, 12128, 12128}, {8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309, 13879, 13879}}};
+    static const double kVoice[2][2][kFilters] = {
+        {{5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511, 9080, 9511, 8617, 9080, 8617, 9511, 9511, 9511, 9511},
+         {7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357, 10985, 11357, 10249, 10985, 10249, 11357, 11357, 11357, 11357}},
+        {{6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667, 12128, 12667, 10783, 12128, 10783, 12667, 12667, 12667, 12667},
+         {8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309, 13879, 14309, 12455, 13879, 12455, 14309, 14309, 14309, 14309}}};
     return {kVoice[p.channels == 2][p.interp == Interp::Sinc][int(p.filter)], 192};
 }
 
@@ -145,21 +159,34 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     }
     out.select = false;
     for (uint32_t e = 0; e < d.elements; ++e) out.select |= d.element[e].v[TriggerMode] == 1 || d.element[e].v[TriggerMode] >= 3;
-    out.elfoBoxes = false;
-    for (uint32_t b = 0; b < out.boxes; ++b) out.elfoBoxes |= out.box[b].dest == laws::BoxElfoPitch || out.box[b].dest == laws::BoxElfoAmp;
+    out.elfoBoxes = out.partPitchBox = out.panBox = out.elfoSpeedBox = out.elfoFilterBox = out.portaBox = out.monoBox = false;
     // the part LFO's slots on the destinations the core moves (the others are reported by notCovered)
     Compiled::Lfo& lf = out.lfo;
     lf = Compiled::Lfo{};
+    for (uint32_t b = 0; b < out.boxes; ++b) {
+        const uint8_t dst = out.box[b].dest;
+        out.elfoBoxes |= dst == laws::BoxElfoPitch || dst == laws::BoxElfoAmp;
+        out.partPitchBox |= dst == laws::BoxPartPitch;
+        out.panBox |= dst == laws::BoxPan;
+        out.elfoSpeedBox |= dst == laws::BoxElfoSpeed;
+        out.elfoFilterBox |= dst == laws::BoxElfoFilter;
+        out.portaBox |= dst == laws::BoxPortaTime;
+        out.monoBox |= dst == laws::BoxMonoPoly;
+        if (dst == laws::BoxLfoDepth1) lf.boxMask |= 1u;
+        else if (dst == laws::BoxLfoDepth2) lf.boxMask |= 2u;
+        else if (dst == laws::BoxLfoDepth3) lf.boxMask |= 4u;
+        lf.speedBox |= dst == laws::BoxLfoSpeed;
+    }
     const bool sync = d.part[PartLfoTempoSync] != 0;
     const float hz = sync ? 0.0f : laws::partLfoHz(d.part[PartLfoSpeed]);
     lf.syncRate = sync ? laws::partLfoTempoRate(d.part[PartLfoTempoSpeed]) : 0.0f;
-    for (uint32_t b = 0; b < out.boxes; ++b) lf.box1 |= out.box[b].dest == laws::BoxLfoDepth1;
+    lf.rawSpeed = uint8_t(d.part[PartLfoSpeed]);
     for (int k = 0; k < 3; ++k) {
         const int dest = laws::lfoDest(d.part[PartLfoDst1 + 2 * k]), depth = d.part[PartLfoDepth1 + 2 * k];
-        if (dest < 0 || (depth == 0 && !(k == 0 && lf.box1))) continue;
+        lf.rawDepth[k] = uint8_t(depth);
+        if (dest < 0 || (depth == 0 && !(lf.boxMask >> k & 1))) continue;
         lf.slot[lf.slots] = uint8_t(k); lf.dest[lf.slots] = uint8_t(dest); lf.depth[lf.slots] = laws::partLfoDepth(dest, depth); ++lf.slots;
     }
-    lf.depth1 = uint8_t(d.part[PartLfoDepth1]);
     lf.wave = uint8_t(d.part[PartLfoWave]); lf.reset = uint8_t(d.part[PartLfoKeyOnReset]);
     lf.randomSpeed = uint8_t(d.part[PartLfoRandomSpeed]);
     static const uint8_t kCycles[7] = {2, 3, 4, 6, 8, 12, 16};
@@ -550,6 +577,17 @@ PV_INLINE vf bandSection(const Coefs& q, vf x, vf& low1, vf& low2, vf& band1, vf
     band2 = q.c2m * band - q.c2 * band1; band1 = m1;
     return band;
 }
+// The same section's notch (band-reject) output (types 12, 13, 17): low + high.
+PV_INLINE vf notchSection(const Coefs& q, vf x, vf& low1, vf& low2, vf& band1, vf& band2) {
+    const vf high = q.inv * x - q.ci * band1 - q.ki * low1;
+    const vf band = fma(q.kf, high, q.k * band1);
+    const vf low = fma(q.kfg, band, fma(q.kf, band1, q.k * low1));
+    const vf n1 = fma(q.c1m, low, low2 - q.c1 * low1);
+    low2 = q.c2m * low - q.c2 * low1; low1 = n1;
+    const vf m1 = fma(q.c1m, band, band2 - q.c1 * band1);
+    band2 = q.c2m * band - q.c2 * band1; band1 = m1;
+    return low + high;
+}
 // The one-pole low-pass (type 5): y = (f x + (1 - f) y') inv, y' the reference-rate delay of y (the
 // fork's designOnePole and run); its coefficients sit in the section's k (1 - f) inv and kf (f inv)
 PV_INLINE vf pole(const Coefs& q, vf x, vf& low1, vf& low2) {
@@ -590,6 +628,8 @@ PV_NOINLINE void designBoth(Filter f, const Lane& l, const FilterRate& fr) {
     switch (f) {
     case Filter::LowLow: design(l, fr); design<HINV, 0, true>(l, fr); break;
     case Filter::LowPole: design<CINV, 1, false, true>(l, fr); designPole<HINV>(l, fr); break;
+    case Filter::DualBand: case Filter::DualLow: case Filter::DualHigh: case Filter::DualNotch: case Filter::LowBand:
+        design(l, fr); design<HINV, 1>(l, fr); break;
     default: design<CINV, 1, true>(l, fr); design<HINV, -1, true>(l, fr); break;  // Band
     }
 }
@@ -723,7 +763,14 @@ struct Kernel {
         // two identical band sections in series at the cutoff (both designed alike, as type 0's); type 16 is two in
         // parallel at the cutoff, one band section at twice the amplitude (+6 dB)
         else if constexpr (K == 9) return bandSection(q, bandSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
-        else if constexpr (K == 10) return splat(2.0f) * bandSection(q, x, a1, a2, a3, a4);
+        else if constexpr (K == 10) return bandSection(q, x, a1, a2, a3, a4) + bandSection(h, x, b1, b2, b3, b4);
+        else if constexpr (K == 11) return bandSection(q, x, a1, a2, a3, a4);
+        else if constexpr (K == 12) return notchSection(q, notchSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
+        else if constexpr (K == 13) return notchSection(q, x, a1, a2, a3, a4);
+        else if constexpr (K == 14) return section(q, x, a1, a2, a3, a4) + section(h, x, b1, b2, b3, b4);
+        else if constexpr (K == 15) return highSection(q, x, a1, a2, a3, a4) + highSection(h, x, b1, b2, b3, b4);
+        else if constexpr (K == 16) return notchSection(h, notchSection(q, x, a1, a2, a3, a4), b1, b2, b3, b4);
+        else if constexpr (K == 17) return section(q, x, a1, a2, a3, a4) + bandSection(h, x, b1, b2, b3, b4);
         else return highSection(q, x, a1, a2, a3, a4);
     }
     // the element EQ's biquad (transposed direct form II): y = b0 x + s1; s1 = b1 x - a1 y + s2; s2 = b2 x - a2 y
@@ -736,7 +783,8 @@ struct Kernel {
     }
     template <int C, int K, bool E> static PCM_STAGE void filterLane(Pool& p, int o, int n, vf (*buf)[kSub], vf* accL, vf* accR) {
         const Lane l{&p, o};
-        const Coefs q(l), h(l, K == 1 || K >= 6 ? CINV : HINV);
+        constexpr bool kSameCoefs = K == 1 || K == 6 || K == 7 || K == 9 || K == 11 || K == 12 || K == 13;
+        const Coefs q(l), h(l, kSameCoefs ? CINV : HINV);
         Eq eq{};
         if constexpr (E) eq = {l(EB0), l(EB1), l(EB2), l(EA1), l(EA2)};
         for (int c = 0; c < C; ++c) {
@@ -903,7 +951,8 @@ using RunFn = void (*)(Pool&, Scratch&, int, vf*, vf*);
 template <int C, class I, int K, bool R> void runOf(Pool& p, Scratch& s, int n, vf* l, vf* r) { Kernel::run<C, I, K, R>(p, s, n, l, r); }
 // [routed][channels - 1][interp][filter]
 #define PCM_FILTERS(C, I, R) {runOf<C, I, 0, R>, runOf<C, I, 1, R>, runOf<C, I, 2, R>, runOf<C, I, 3, R>, runOf<C, I, 4, R>, runOf<C, I, 5, R>, \
-                             runOf<C, I, 6, R>, runOf<C, I, 7, R>, runOf<C, I, 2, R>, runOf<C, I, 9, R>, runOf<C, I, 10, R>}  /* Band runs type 4's chain; Band2/Band2X2 their own */
+                             runOf<C, I, 6, R>, runOf<C, I, 7, R>, runOf<C, I, 2, R>, runOf<C, I, 9, R>, runOf<C, I, 10, R>, runOf<C, I, 11, R>, \
+                             runOf<C, I, 12, R>, runOf<C, I, 13, R>, runOf<C, I, 14, R>, runOf<C, I, 15, R>, runOf<C, I, 16, R>, runOf<C, I, 17, R>}
 #define PCM_KERNELS(R) {{PCM_FILTERS(1, Herm, R), PCM_FILTERS(1, Sinc, R)}, {PCM_FILTERS(2, Herm, R), PCM_FILTERS(2, Sinc, R)}}
 const RunFn kKernels[2][2][2][kFilters] = {PCM_KERNELS(false), PCM_KERNELS(true)};
 #undef PCM_KERNELS
@@ -1043,7 +1092,8 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     int otherNotesHeld = 0;
     for (uint32_t k = 0; k < kMaxVoices; ++k)
         if (k != voice && slot_[k].on && slot_[k].sound == sound && !slot_[k].keyUp) ++otherNotesHeld;
-    if (s->mono) {
+    const bool monoMode = isMono_(*s, sound, channel);
+    if (monoMode) {
         // mono mode (the fork's law, measured there: K54, xa1): the note cuts the sound's other notes' element
         // voices (the 6 ms off time), and the newest held key starts again when the sounding note ends
         const uint32_t cut = uint32_t(0.006 * sr_ + 0.5);
@@ -1057,11 +1107,14 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     }
     // portamento (measured, docs/acceptance.md (w)): from the sound's last note's key, full-time or (fingered) while another
     // key of the sound is down; rate 2 and time 2 start at most an octave away; time 0 does not glide
-    if (s->portaTime && glideFrom_[sound] >= 0 && (s->portaFull || otherNotesHeld > 0 || restart)) {
+    int porta = s->portaTime;
+    if (s->portaBox || offsetOn_[sound])
+        porta = std::max(0, std::min(127, porta + noteOnSteps(*s, nullptr, sound, channel, laws::BoxPortaTime)));
+    if (porta && glideFrom_[sound] >= 0 && (s->portaFull || otherNotesHeld > 0 || restart)) {
         float d = glideFrom_[sound] - 100.0f * float(key);
         if (s->portaTimeMode >= 2) d = std::max(-1200.0f, std::min(1200.0f, d));
         sl.glide = d;
-        sl.glideStep = float(laws::portamentoCentsPerSecond(laws::portamentoIndex(s->portaTime, s->portaTimeMode, d)) * double(sl.model.glideTickSeconds));
+        sl.glideStep = float(laws::portamentoCentsPerSecond(laws::portamentoIndex(porta, s->portaTimeMode, d)) * double(sl.model.glideTickSeconds));
     }
     glideFrom_[sound] = 100.0f * float(key);
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
@@ -1291,7 +1344,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const int16_t bases[6] = {e[FilCutoff], resonance, e[AmpLevel], 0, 0, e[FilHpfCutoff]};
     for (int k = 0; k < 6; ++k) { v.base[k] = bases[k]; v.moved[k] = 0; }
     p.f[DAMP][i] = laws::filterDamping(resonance) * mod.resonanceScale;
-    p.f[OFS][i] = laws::filterOffsetCents(e[FilType], scaled, resonance);
+    p.f[OFS][i] = isDualFilter(s.plan[ri].filter)
+        ? 75.0f * float(e[FilDistance] >= 127 ? 128 : e[FilDistance])
+        : laws::filterOffsetCents(e[FilType], scaled, resonance);
     const float topCents = float(1200.0 * std::log2(double(mod.filterTopHz) / 440.0));
     p.f[TOPC][i] = (e[FilType] == 3 && mod.filterTopHz == float(laws::kTopHz)) ? laws::sectionTopCents(e[FilType], resonance) : topCents;
     for (int k = ST0; k < ST0 + 16; ++k) p.f[k][i] = 0;
@@ -1311,6 +1366,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
     ampFields(a, f, int(i));
     p.f[GL][i] = p.f[GR][i] = 0; p.f[DGL][i] = p.f[DGR][i] = 0;
+    p.f[ELFO_PH][i] = 0;
 }
 
 // One element voice into its release at a release index (from where its envelope stands); the cents
@@ -1321,11 +1377,18 @@ int32_t Core::noteOnSteps(const Compiled& s, const int16_t* e, uint32_t sound, i
     int32_t step = offset_[sound][dest];
     for (uint32_t b = 0; b < s.boxes; ++b) {
         const Compiled::Box& x = s.box[b];
-        if (x.dest != dest || !e[BoxSw1 + x.number]) continue;
+        if (x.dest != dest || (e && !e[BoxSw1 + x.number])) continue;
         const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(sound, ch, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
         step += int32_t(o * float(laws::kBoxSpan[dest]) / 8192.0f);
     }
     return std::max<int32_t>(-laws::kBoxSpan[dest], std::min<int32_t>(laws::kBoxSpan[dest], step));
+}
+
+bool Core::isMono_(const Compiled& s, uint32_t sound, int ch) const {
+    if (!s.monoBox && !offsetOn_[sound]) return s.mono;
+    // Reference encodes 0 = Mono, 1 = Poly; box 53 adds raw steps to that mode (measured: negative -> mono, positive -> poly).
+    const int32_t mode = (s.mono ? 0 : 1) + noteOnSteps(s, nullptr, sound, ch, laws::BoxMonoPoly);
+    return mode <= 0;
 }
 
 // Which elements a note starts (bit e: element e), by each element's trigger mode and group (the fork's law, measured
@@ -1444,10 +1507,12 @@ float Core::quietLevel(const Pool& p, uint32_t i) const {
         return moves ? hi : std::max(0, std::min(hi, v.base[dest] + v.moved[dest]));
     };
     double g = double(v.levelRest) * 32768.0 * laws::levelGain(reach(laws::BoxLevel, laws::LfoLevel, 127)) * v.volume * v.soundGain;
-    g *= v.plfo >> laws::LfoPan & 1 ? 1.0 : std::max(v.panL * v.soundPanL, v.panR * v.soundPanR);
+    const bool panMoves = (v.plfo >> laws::LfoPan & 1) || (s && s->panBox);
+    g *= panMoves ? 1.0 : std::max(v.panL * v.soundPanL, v.panR * v.soundPanR);
     if (p.plan.filter != Filter::Thru) {
         const double peak = std::max(1.0, 1.0 / laws::filterDamping(reach(laws::BoxResonance, laws::LfoResonance, 127)));
         g *= peak * peak;
+        if (isDualFilter(p.plan.filter)) g *= 2.0;
     }
     if (v.eq && v.element) g *= std::pow(10.0, (std::max(0, v.element[EqGain1] - 64) + std::max(0, v.element[EqGain2] - 64)) * 0.375 / 20.0);
     return g > 0 ? float(std::pow(10.0, -96.0 / 20.0) / g) : 1e30f;
@@ -1567,7 +1632,7 @@ void Core::noteOff(uint32_t voice) {
     sl.monoHeld = false;
     if (!sl.layers && !sl.pending) sl.on = false;  // a held key whose voice was cut: the note ends here
     // mono mode: the newest held key starts again when the sounding note ends (the fork's hdNoteOff)
-    if (sound_[sound] && sound_[sound]->mono && monoNote_[sound] == voice + 1) {
+    if (sound_[sound] && isMono_(*sound_[sound], sound, sl.channel) && monoNote_[sound] == voice + 1) {
         monoNote_[sound] = 0;
         restartMono_(sound, voice);
     }
@@ -1833,9 +1898,10 @@ Stream* Core::takeStream() {
 
 // The part LFO at this control step (a voice it reaches): the sound's oscillator through the element's slots, in raw steps
 // added to the moved parameters before their limits (the pan's gains to the voice's); returns the pitch's cents.
-PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
+PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i, int32_t panMoved, float* plfoCutoffOut, float* elfoSpeedOut) {
     VoiceScalar& v = p.v[i];
-    const Compiled::Lfo& lf = sound_[v.sound]->lfo;
+    const Compiled& snd = *sound_[v.sound];
+    const Compiled::Lfo& lf = snd.lfo;
     const ModelConfig& mod = slot_[v.slot].model;
     const int64_t start = lf.reset == 1 ? v.start : lfoStart_[v.sound];
     const double t = std::max(0.0, double(clock_ - start) / sr_ - double(mod.partLfoLagSeconds));
@@ -1843,20 +1909,26 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
     // the oscillator's phase: the free rate from the start's seconds, or, tempo synced, from the beats since the start
     // (the note's own beat for each-on resets, the sound's for the others), so a tempo change does not jump it
     double phase;
+    const bool speedMod = lf.speedBox || offsetOn_[v.sound];
     if (lf.syncRate != 0.0f) {
         phase = double(lf.phase) + (beat_ - (lf.reset == 1 ? slot_[v.slot].startBeat : lfoBeat_[v.sound])) * double(lf.syncRate);
-    } else if (lf.randomSpeed > 0 && lf.hz > 0.0f) {
+    } else if (lf.randomSpeed > 0 || speedMod) {
+        const float baseHz = speedMod
+            ? laws::partLfoHz(std::max(0, std::min(63, int(lf.rawSpeed) + noteOnSteps(snd, nullptr, v.sound, v.channel, laws::BoxLfoSpeed))))
+            : lf.hz;
         const bool each = lf.reset == 1;
         double& ph = each ? slot_[v.slot].lfoPhase : lfoPhase_[v.sound];
         int64_t& clk = each ? slot_[v.slot].lfoClock : lfoClock_[v.sound];
         float& mul = each ? slot_[v.slot].lfoSpeedMul : lfoSpeedMul_[v.sound];
         uint32_t& rng = each ? slot_[v.slot].lfoRand : lfoRand_[v.sound];
         if (clk < start) { ph = double(lf.phase); clk = clock_; }
-        else if (clock_ > clk && t > 0.0) {
+        else if (clock_ > clk && t > 0.0 && baseHz > 0.0f) {
             const int64_t prevCyc = int64_t(std::floor(ph));
-            ph += double(clock_ - clk) / sr_ * double(lf.hz * mul);
+            ph += double(clock_ - clk) / sr_ * double(baseHz * (lf.randomSpeed > 0 ? mul : 1.0f));
             clk = clock_;
-            if (int64_t(std::floor(ph)) != prevCyc) mul = laws::partLfoRandomSpeedMul(lf.randomSpeed, rng);
+            if (lf.randomSpeed > 0 && int64_t(std::floor(ph)) != prevCyc) mul = laws::partLfoRandomSpeedMul(lf.randomSpeed, rng);
+        } else if (clock_ > clk) {
+            clk = clock_;
         }
         phase = ph;
     } else {
@@ -1864,12 +1936,15 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
     }
     const float w = env * laws::partLfoWave(lf.wave, phase, lf.step, lf.cycle, lf.slope, uint32_t(start) * 2654435761u + v.sound);
     float x[laws::kLfoDests] = {};
+    static const int kDepthBox[3] = {laws::BoxLfoDepth1, laws::BoxLfoDepth2, laws::BoxLfoDepth3};
     for (int j = 0; j < lf.slots; ++j) {
         if (!(v.lfoSlots >> j & 1)) continue;
         float amp = lf.depth[j];
-        if (lf.box1 && lf.slot[j] == 0)  // slot 1's depth moved by its boxes (the element's switches): raw steps, within 0-127
-            amp = laws::partLfoDepth(lf.dest[j], std::max(0, std::min(127, lf.depth1 + noteOnSteps(*sound_[v.sound], v.element, v.sound, v.channel, laws::BoxLfoDepth1))));
-        if (lf.dest[j] == laws::LfoCutoff || lf.dest[j] == laws::LfoLevel) amp *= float(v.lfoRatio[j]) / 127.0f;  // the element's depth ratio (cutoff: measured; level: ratio 0 measured, between assumed as for the cutoff)
+        const uint8_t sl = lf.slot[j];
+        if (lf.boxMask >> sl & 1)  // slot k's depth moved by its boxes (destinations 57, 58, 59): raw steps, within 0-127
+            amp = laws::partLfoDepth(lf.dest[j], std::max(0, std::min(127, int(lf.rawDepth[sl]) + noteOnSteps(snd, v.element, v.sound, v.channel, kDepthBox[sl]))));
+        if (lf.dest[j] == laws::LfoCutoff || lf.dest[j] == laws::LfoLevel || lf.dest[j] == laws::LfoResonance || lf.dest[j] == laws::LfoElfoSpeed)
+            amp *= float(v.lfoRatio[j]) / 127.0f;  // element's depth ratio (cutoff, level, resonance measured; pitch/pan unscaled)
         x[lf.dest[j]] += amp * w;
     }
     auto at = [&](int k, float lfo, float hi) {
@@ -1888,7 +1963,9 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
         v.filterMoves = true;
     }
     if (v.plfo & 1 << laws::LfoLevel) v.level = v.levelRest * laws::levelGain(int32_t(at(laws::BoxLevel, x[laws::LfoLevel], 127)));
-    if (v.plfo & 1 << laws::LfoPan) laws::balanceGains(int32_t(std::max(1.0f, std::min(127.0f, float(v.panRaw) + x[laws::LfoPan]))), v.panL, v.panR);
+    if (v.plfo & 1 << laws::LfoPan) laws::balanceGains(int32_t(std::max(1.0f, std::min(127.0f, float(v.panRaw + panMoved) + x[laws::LfoPan]))), v.panL, v.panR);
+    if (plfoCutoffOut) *plfoCutoffOut = x[laws::LfoCutoff];
+    if (elfoSpeedOut) *elfoSpeedOut = x[laws::LfoElfoSpeed];
     return x[laws::LfoPitch];
 }
 
@@ -1916,35 +1993,10 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         // the cents envelopes at this frame (a voice started between control frames reads its hold level)
         const float fc = grid ? centsAdvance(v.feg, clock_, sr_) : float(v.feg.cents);
         const float pc = grid ? centsAdvance(v.peg, clock_, sr_) : float(v.peg.cents);
-        // the element LFO (reference mode): a triangle at 4.848 Hz from note-on, falling from zero
-        // its depth from the box outputs driving it: the mod wheel's element LFO ratios, boxes on the element LFO's pitch and amplitude depth, the offsets
-        float lfoCents = 0, lfoGain = 1;
-        const Compiled* snd = v.mods ? sound_[v.sound] : nullptr;
-        float oP = 0, oA = 0;
-        if (snd && (v.lfoPitchRatio != 0 || v.lfoAmpRatio != 0)) {
-            const float c = laws::boxSource(int(std::lround(wheel_[v.channel] * 127.0f))) * 0.125f;
-            oP = c * (v.lfoPitchRatio == 127 ? 128.0f : v.lfoPitchRatio); oA = c * (v.lfoAmpRatio == 127 ? 128.0f : v.lfoAmpRatio);
-        }
-        if (snd && (snd->elfoBoxes || offsetOn_[v.sound])) {
-            oP += float(offset_[v.sound][laws::BoxElfoPitch]); oA += float(offset_[v.sound][laws::BoxElfoAmp]);
-            for (uint32_t b = 0; b < snd->boxes; ++b) {
-                const Compiled::Box& x = snd->box[b];
-                if ((x.dest != laws::BoxElfoPitch && x.dest != laws::BoxElfoAmp) || !v.element[BoxSw1 + x.number]) continue;
-                const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(v.sound, v.channel, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
-                (x.dest == laws::BoxElfoPitch ? oP : oA) += o;
-            }
-        }
-        if (snd && (oP > 32 || oA > 0)) {
-            oP = std::min(8192.0f, oP); oA = std::min(8192.0f, oA);
-            const double cycles = double(clock_ - v.start) * double(mod.elfoHz) / sr_;
-            const float ph = float(cycles - std::floor(cycles));
-            const float w = ph < 0.25f ? -4.0f * ph : (ph < 0.75f ? 4.0f * ph - 2.0f : 4.0f - 4.0f * ph);
-            lfoCents = 0.5f * laws::elfoPitchDepthCents(oP) * w;
-            const float amp = laws::elfoAmpDepthDb(oA);  // shortcut: a negative amplitude depth plays none (not measured; reported)
-            lfoGain = std::pow(10.0f, -amp * 2.0f * std::min(ph, 1.0f - ph) / 20.0f);
-        }
         // the controller boxes (the element's switch for each), in raw steps or cents from the bases
         // (a voice moved before its sound's offsets went back to zero is put back too: mods stays set)
+        const Compiled* snd = v.mods ? sound_[v.sound] : nullptr;
+        int32_t panMoved = 0;
         if (snd) {
             int32_t step[laws::kLiveDests];
             for (int k = 0; k < laws::kLiveDests; ++k) step[k] = offset_[v.sound][k];
@@ -1985,10 +2037,65 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
                 v.level = v.levelRest * laws::levelGain(at(laws::BoxLevel, 127));
                 if (v.releasing) v.quiet = quietLevel(p, i);
             }
+            if (snd->panBox || offsetOn_[v.sound]) {
+                panMoved = noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxPan);
+                if (!(v.plfo & 1 << laws::LfoPan))
+                    laws::balanceGains(std::max(1, std::min(127, int(v.panRaw) + panMoved)), v.panL, v.panR);
+            }
         }
         // the part LFO: the sound's oscillator at this frame through the element's slots, in raw steps added to the moved
         // parameters before their limits (cents for the pitch)
-        if (v.plfo) lfoCents += partLfo(p, i);
+        float lfoCents = 0, lfoGain = 1, plfoCutoff = 0, plfoElfoSpeed = 0;
+        if (v.plfo) lfoCents += partLfo(p, i, panMoved, &plfoCutoff, &plfoElfoSpeed);
+        // the element LFO (reference mode): a triangle at 4.848 Hz from note-on, falling from zero
+        float oP = 0, oA = 0, oF = 0;
+        if (snd && (v.lfoPitchRatio != 0 || v.lfoAmpRatio != 0)) {
+            const float c = laws::boxSource(int(std::lround(wheel_[v.channel] * 127.0f))) * 0.125f;
+            oP = c * (v.lfoPitchRatio == 127 ? 128.0f : v.lfoPitchRatio); oA = c * (v.lfoAmpRatio == 127 ? 128.0f : v.lfoAmpRatio);
+        }
+        if (snd && (snd->elfoBoxes || offsetOn_[v.sound])) {
+            oP += float(offset_[v.sound][laws::BoxElfoPitch]); oA += float(offset_[v.sound][laws::BoxElfoAmp]);
+            for (uint32_t b = 0; b < snd->boxes; ++b) {
+                const Compiled::Box& x = snd->box[b];
+                if ((x.dest != laws::BoxElfoPitch && x.dest != laws::BoxElfoAmp) || !v.element[BoxSw1 + x.number]) continue;
+                const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(v.sound, v.channel, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
+                (x.dest == laws::BoxElfoPitch ? oP : oA) += o;
+            }
+        }
+        if (snd && (snd->elfoFilterBox || offsetOn_[v.sound]))
+            oF = float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoFilter));
+        const bool elfoSpeedMod = (v.plfo & 1 << laws::LfoElfoSpeed) != 0 || (snd && (snd->elfoSpeedBox || offsetOn_[v.sound]));
+        if (oP > 32 || oA > 0 || oF != 0) {
+            oP = std::min(8192.0f, oP); oA = std::min(8192.0f, oA);
+            float ph;
+            if (elfoSpeedMod) {
+                const float sp = plfoElfoSpeed + (snd ? float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoSpeed)) : 0.0f);
+                const float hz = laws::elfoSpeedHz(mod.elfoHz, sp);
+                if (grid && !fresh && hz > 0.0f) {
+                    const float next = p.f[ELFO_PH][i] + float(kSub) * hz / float(sr_);
+                    p.f[ELFO_PH][i] = next - std::floor(next);
+                }
+                ph = p.f[ELFO_PH][i];
+            } else {
+                const double cycles = double(clock_ - v.start) * double(mod.elfoHz) / sr_;
+                ph = float(cycles - std::floor(cycles));
+            }
+            const float w = ph < 0.25f ? -4.0f * ph : (ph < 0.75f ? 4.0f * ph - 2.0f : 4.0f - 4.0f * ph);
+            if (oP > 32) lfoCents += 0.5f * laws::elfoPitchDepthCents(oP) * w;
+            if (oA > 0) {
+                const float amp = laws::elfoAmpDepthDb(oA);  // shortcut: a negative amplitude depth plays none (not measured; reported)
+                lfoGain = std::pow(10.0f, -amp * 2.0f * std::min(ph, 1.0f - ph) / 20.0f);
+            }
+            if (oF != 0 && p.plan.filter != Filter::Thru) {
+                const float b = float(std::max(0, std::min(1023, int(v.base[laws::BoxCutoff]) + 8 * partOffset_[v.sound][PartOffCutoff])));
+                p.f[C0][i] = laws::cutoffCents(std::max(0.0f, std::min(1023.0f, b + float(v.moved[laws::BoxCutoff]) + plfoCutoff + oF * w))) + v.keyCents;
+                v.filterMoves = true;
+            }
+        } else if (snd && (snd->elfoFilterBox || offsetOn_[v.sound]) && p.plan.filter != Filter::Thru && !(v.plfo & (1 << laws::LfoCutoff | 1 << laws::LfoResonance))) {
+            const float b = float(std::max(0, std::min(1023, int(v.base[laws::BoxCutoff]) + 8 * partOffset_[v.sound][PartOffCutoff])));
+            p.f[C0][i] = laws::cutoffCents(std::max(0.0f, std::min(1023.0f, b + float(v.moved[laws::BoxCutoff])))) + v.keyCents;
+            v.filterMoves = true;
+        }
         if (p.plan.filter != Filter::Thru && fc != v.curCents) {
             v.curCents = fc;
             p.f[CENTS][i] = fc;
@@ -1998,7 +2105,8 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         const float bend = bend_[v.channel];
         const Compiled* s = sound_[v.sound];
         const float bendCents = s ? (bend >= 0 ? bend * s->bendUp : -bend * s->bendDown) * 100.0f : 0.0f;
-        float pitch = pc + lfoCents + bendCents + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
+        const float partPitch = snd && (snd->partPitchBox || offsetOn_[v.sound]) ? float(noteOnSteps(*snd, nullptr, v.sound, v.channel, laws::BoxPartPitch)) : 0.0f;
+        float pitch = pc + lfoCents + bendCents + partPitch + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
         // portamento: the glide's cents less a step at each tick of the engine's glide clock since the voice started
         if (p.f[GLO][i] != 0) {
             const double tick = double(mod.glideTickSeconds) * sr_;
@@ -2025,7 +2133,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             p.f[DGR][i] = (tr - p.f[GR][i]) * (1.0f / kSub);
         }
         // steady: the next control steps would change nothing until an event marks the voice dirty
-        v.steady = grid && v.amp.stage == AmpEnv::Sustain && !v.feg.moving() && !v.peg.moving() && lfoCents == 0 && lfoGain == 1 && !v.plfo
+        v.steady = grid && v.amp.stage == AmpEnv::Sustain && !v.feg.moving() && !v.peg.moving() && lfoCents == 0 && lfoGain == 1 && oP <= 32 && oA <= 0 && oF == 0 && !v.plfo
                 && p.f[DGL][i] == 0 && p.f[DGR][i] == 0 && p.dstep[i] == 0 && p.f[GLO][i] == 0;
     }
 }
@@ -2079,7 +2187,7 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
                     if (!moved) continue;
                     const Filter f = p.plan.filter;
                     if (f == Filter::PoleHigh) designPole(Lane{&p, int(o)}, rate_);
-                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band) designBoth(f, Lane{&p, int(o)}, rate_);
+                    else if (f == Filter::LowLow || f == Filter::LowPole || f == Filter::Band || isDualFilter(f)) designBoth(f, Lane{&p, int(o)}, rate_);
                     else design(Lane{&p, int(o)}, rate_);
                 }
             const int c = p.plan.channels == 2 ? 1 : 0;
