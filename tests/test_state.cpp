@@ -102,6 +102,30 @@ TEST(state_5_opens_with_the_envelope_times_at_zero) {
     CHECK(b.save() == s);  // the values before the envelope times are unchanged
 }
 
+// A state 4 (the format before the FEG destinations, ids 59-60, and the envelope times, ids 61-64) still opens: the
+// six newer parameters read 0 and the values before them are unchanged.
+TEST(state_4_opens_with_the_feg_and_envelope_times_at_zero) {
+    Inst a;
+    a.block(128, {param(0, 0, 0.3), param(0, 58, -12)});
+    const std::string s = a.save();
+    // The values are the first 64 space-separated tokens after the header, then the sound text: keep the first 58 and
+    // drop the six appended (ids 59-64).
+    auto skip = [&s](size_t& q) { while (q < s.size() && s[q] == ' ') ++q; while (q < s.size() && s[q] != ' ') ++q; };
+    const size_t head = s.find('\n') + 1;
+    size_t cut = head;
+    for (int k = 0; k < 58; ++k) skip(cut);
+    const size_t keep = cut;
+    for (int k = 0; k < 6; ++k) skip(cut);
+    CHECK(cut > keep);
+    const std::string old = "oscairn-sampler-state 4\n" + s.substr(head, keep - head) + s.substr(cut);
+    Inst b;
+    CHECK(b.load(old));
+    for (clap_id id = 59; id <= 64; ++id) CHECK_EQ(b.value(id), 0.0);
+    CHECK(std::fabs(b.value(0) - 0.3) < 1e-6);
+    CHECK_EQ(b.value(58), -12.0);
+    CHECK(b.save() == s);  // the values before the FEG destinations are unchanged
+}
+
 TEST(state_refuses_what_is_malformed) {
     Inst a;
     a.block(128, {param(0, 0, 0.3)});
