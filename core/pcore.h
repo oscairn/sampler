@@ -380,8 +380,6 @@ private:
     int64_t lfoClock_[kMaxSounds] = {};
     float lfoSpeedMul_[kMaxSounds] = {};
     uint32_t lfoRand_[kMaxSounds] = {};
-    float stealBuf_[kOutputs][2][kSub] = {}; // 16-frame fade-out tail for voices stolen from a full pool
-    uint8_t stealLeft_ = 0;
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
     uint8_t altSide_[kMaxSounds] = {};     // each sound's alternate pan side, flipped at each note-on
@@ -407,6 +405,8 @@ private:
     Scratch scratch_;
     Stream streams_[kStreams];
     uint32_t nextStream_ = 0;
+    uint8_t stealLeft_ = 0;
+    float stealBuf_[kOutputs][2][kSub] = {}; // 16-frame fade-out tail for voices stolen from a full pool
     std::atomic<uint32_t> streamSheds_{0};
     std::atomic<uint32_t> skippedNotes_{0};
 };

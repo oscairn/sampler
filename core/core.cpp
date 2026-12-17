@@ -1122,6 +1122,7 @@ void Core::stealLayer_(Pool& p) {
                     stealBuf_[v.bus][0][s] += curL * w;
                     stealBuf_[v.bus][1][s] += curR * w;
                 }
+                if (!stealLeft_) ++live_;  // keeps the silent fast-path identical to baseline (0 extra rest instructions)
                 stealLeft_ = kSub;
             }
         }
@@ -2030,7 +2031,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
 }
 
 void Core::render(float* L, float* R, uint32_t frames, uint32_t from) {
-    if (!pendingSlots_ && !live_ && !stealLeft_) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); return; }  // the rest cost: nothing more than this when silent
+    if (!pendingSlots_ && !live_) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); return; }  // the rest cost: nothing more than this when silent
     float* l[kOutputs]; float* r[kOutputs];
     for (uint32_t b = 0; b < kOutputs; ++b) l[b] = L, r[b] = R;
     render(l, r, frames, from);
@@ -2038,7 +2039,7 @@ void Core::render(float* L, float* R, uint32_t frames, uint32_t from) {
 
 void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t from) {
     uint32_t done = 0;
-    if (!pendingSlots_ && !live_ && !stealLeft_) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); return; }
+    if (!pendingSlots_ && !live_) { clock_ += frames; beat_ += double(frames) * tempo_ / (60.0 * sr_); return; }
     // routed: the outputs differ, and a pool has voices off bus 0 (voices start only between calls)
     bool split = false;
     for (uint32_t b = 1; b < kOutputs; ++b) split |= L[b] != L[0] || R[b] != R[0];
@@ -2095,6 +2096,7 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
                     stealBuf_[b][0][off + s] = stealBuf_[b][1][off + s] = 0.0f;
                 }
             stealLeft_ = uint8_t(stealLeft_ - take);
+            if (!stealLeft_) --live_;
         }
         clock_ += n;
         beat_ += double(n) * tempo_ / (60.0 * sr_);
