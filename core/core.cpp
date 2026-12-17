@@ -159,8 +159,8 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.portaTimeMode = uint8_t(d.part[PartPortamentoTimeMode]);
     // the controller boxes the core moves (the others are reported by notCovered)
     out.boxes = 0;
-    for (int k = 0; k < 16; ++k) {
-        const int16_t* b = d.part + PartBox1Src + 8 * k;
+    for (int k = 0; k < kMaxBoxes; ++k) {
+        const int16_t* b = d.part + boxPartParam(k);
         const int dest = laws::boxDest(b[1]), curve = laws::boxCurve(b[4], b[5], b[6], b[7]);
         const bool src = (b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17);  // controllers, ribbon, knobs, switches
         if (dest < 0 || curve < 0 || !src || b[2] == 0) continue;
@@ -1166,7 +1166,8 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
         const int16_t* ev = s->element[r.element].v;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
         // a key-on delay holds the layer back (time lengths only: a note length at the tempo is reported)
-        const int64_t delay = ev[KeyOnDelay] && !ev[KeyOnDelayNote] ? std::llround(laws::keyOnDelaySeconds(ev[KeyOnDelay]) * sr_) : 0;
+        const int kod = std::max(0, std::min(127, int(ev[KeyOnDelay]) + noteOnSteps(*s, ev, sound, channel, laws::BoxKeyOnDelay)));
+        const int64_t delay = kod && !ev[KeyOnDelayNote] ? std::llround(laws::keyOnDelaySeconds(kod) * sr_) : 0;
         if (delay > 0) {
             if (sl.layers + sl.pending < kMaxLayers) { sl.pendRegion[sl.pending] = uint16_t(i); sl.pendAt[sl.pending] = clock_ + delay; ++sl.pending; }
             continue;
@@ -1366,7 +1367,8 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     cenv(v.feg, FilEgHold, fegDepth, FilEgVelDepth, FilEgVelDepthCurve, FilEgVelTimeSegments, FilEgVelTime, FilEgKeyTime, FilEgKeyTimeCenter, 75.0f, fs,
          noteOnSteps(s, e, sl.sound, channel, laws::BoxFegAttack), noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay1),
          noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay2));  // the filter envelope's decay 2 time (destination 83)
-    cenv(v.peg, PitchEgHold, e[PitchEgDepth], PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps, 0, 0, 0);
+    const int pegDepth = std::max(-64, std::min(63, e[PitchEgDepth] + noteOnSteps(s, e, sl.sound, channel, laws::BoxPegDepth)));
+    cenv(v.peg, PitchEgHold, pegDepth, PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps, 0, 0, 0);
     v.pegScale = ps;
     // the filter: cutoff with key follow and velocity
     const float keyCents = float(e[FilKeyFollow] - 64) * 3.125f * float(key - 60) + laws::cutoffVelocityCents(e[FilCutoff], e[FilVelSens], vel);
@@ -1412,7 +1414,7 @@ int32_t Core::noteOnSteps(const Compiled& s, const int16_t* e, uint32_t sound, i
     int32_t step = offset_[sound][dest];
     for (uint32_t b = 0; b < s.boxes; ++b) {
         const Compiled::Box& x = s.box[b];
-        if (x.dest != dest || (e && !e[BoxSw1 + x.number])) continue;
+        if (x.dest != dest || (e && !e[boxSwParam(x.number)])) continue;
         const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(sound, ch, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
         step += int32_t(o * float(laws::kBoxSpan[dest]) / 8192.0f);
     }
@@ -1538,7 +1540,7 @@ float Core::quietLevel(const Pool& p, uint32_t i) const {
     const Compiled* s = sound_[v.sound];
     auto reach = [&](int dest, int lfo, int hi) {
         bool moves = v.plfo >> lfo & 1;
-        for (uint32_t b = 0; s && v.element && b < s->boxes; ++b) moves |= s->box[b].dest == dest && v.element[BoxSw1 + s->box[b].number];
+        for (uint32_t b = 0; s && v.element && b < s->boxes; ++b) moves |= s->box[b].dest == dest && v.element[boxSwParam(s->box[b].number)];
         return moves ? hi : std::max(0, std::min(hi, v.base[dest] + v.moved[dest]));
     };
     double g = double(v.levelRest) * 32768.0 * laws::levelGain(reach(laws::BoxLevel, laws::LfoLevel, 127)) * v.volume * v.soundGain;
@@ -1984,6 +1986,10 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i, int32_t panMoved, float* pl
     } else {
         phase = double(lf.phase) + t * double(lf.hz);
     }
+    if (lf.reset == 0 && v.element && v.element[PlfoPhaseOffset]) {
+        static const double kPhaseOffset[6] = {0.0, 0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75};
+        phase += kPhaseOffset[v.element[PlfoPhaseOffset]];
+    }
     const float w = env * laws::partLfoWave(lf.wave, phase, lf.step, lf.cycle, lf.slope, uint32_t(start) * 2654435761u + v.sound);
     float x[laws::kLfoDests] = {};
     static const int kDepthBox[3] = {laws::BoxLfoDepth1, laws::BoxLfoDepth2, laws::BoxLfoDepth3};
@@ -2056,7 +2062,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             const int16_t* e = v.element;
             for (uint32_t b = 0; b < snd->boxes; ++b) {
                 const Compiled::Box& x = snd->box[b];
-                if (x.dest >= laws::kLiveDests || !e[BoxSw1 + x.number]) continue;
+                if (x.dest >= laws::kLiveDests || !e[boxSwParam(x.number)]) continue;
                 float o = (laws::boxCurveAt(x.curve, boxSourceOf(v.sound, v.channel, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f;
                 o = std::max(-8192.0f, std::min(8192.0f, o));
                 step[x.dest] += int32_t(o * float(laws::kBoxSpan[x.dest]) / 8192.0f);  // each box toward zero
@@ -2107,7 +2113,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             oP += float(offset_[v.sound][laws::BoxElfoPitch]); oA += float(offset_[v.sound][laws::BoxElfoAmp]);
             for (uint32_t b = 0; b < snd->boxes; ++b) {
                 const Compiled::Box& x = snd->box[b];
-                if ((x.dest != laws::BoxElfoPitch && x.dest != laws::BoxElfoAmp) || !v.element[BoxSw1 + x.number]) continue;
+                if ((x.dest != laws::BoxElfoPitch && x.dest != laws::BoxElfoAmp) || !v.element[boxSwParam(x.number)]) continue;
                 const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(v.sound, v.channel, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
                 (x.dest == laws::BoxElfoPitch ? oP : oA) += o;
             }
