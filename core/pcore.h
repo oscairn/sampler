@@ -74,7 +74,7 @@ struct SoundData {
     uint8_t refLength[kMaxSamples];
     char ref[kMaxSamples][kMaxRefBytes + 1];  // abstract sample references, NUL-terminated
     uint32_t waveforms = 0;
-    uint8_t waveform[kMaxWaveforms][32];      // the waveform ids its elements name (v1)
+    uint8_t waveform[kMaxKitKeys][32];        // the waveform ids its elements name (v1; up to 32, or 73 in a drum kit)
     SoundData();
 };
 // The binary form: "OSMP", version, sizes, a CRC-32, then the tables (sound.cpp). writeBlob and
@@ -352,6 +352,8 @@ private:
                   uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
                   double startBeat = 0;  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
                   double lfoPhase = 0; int64_t lfoClock = -1; float lfoSpeedMul = 1.0f; uint32_t lfoRand = 1;
+                  uint8_t altGroup = 0;  // drum kit: alternate (choke) group (0: none, 1..127)
+                  bool rcvNoteOff = false, choked = false;  // drum kit: key receives note-off; slot already fading from a choke
                   ModelConfig model{}; };  // latched from model_[sound] at note-on
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);

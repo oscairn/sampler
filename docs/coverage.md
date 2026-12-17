@@ -145,9 +145,10 @@ starting with "no" are reported at every value but the default (any other start:
 | LFO Box 1-3 Switch | Off, On | yes: `plfo_box_sw1`, `plfo_box_sw2`, `plfo_box_sw3`: the element's switch for each part LFO slot | measured here (acceptance p): off, slot 2 plays alone | core test `part_lfo` |
 | Part LFO Destination 1-3 Depth Ratio | 0 – 127 | yes: `plfo_ratio1`, `plfo_ratio2`, `plfo_ratio3`: slots on cutoff, level, resonance and element LFO speed are scaled by ratio / 127; no effect on pitch or pan (measured; not scaled) | measured here (acceptance p): pitch at ratios 0-96, cutoff at 0 and 64, pan at 0, 64 and 127, resonance at 0 and 64 (0 inert, 64 halves swing from +-16 to +-8 steps) | core tests `part_lfo`, `batch2_mod` |
 | Part LFO Phase Offset | +0, +90, +120, +180, +240, +270 | partial: `plfo_phase_offset`: no effect (measured on one element, and between two with resets each on and first on); with reset off and more than one element a non-zero offset is reported | measured here (acceptance p) | - |
-| Receive Note Off | Off, On | no: `receive_note_off` (a drum key's, sound format v1 drum kits; playback is not built) | - | - |
-| Alternate Group | 0: Off, 1 – 127 | no: `alternate_group` (a drum key's; playback is not built) | - | - |
+| Receive Note Off | Off, On | yes: `receive_note_off` (0 off, the default: note-off is ignored; 1 on: note-off fades the key along a straight line in dB at 25 ms per 60 dB) | measured on the reference (drum-key probe: 0 holds indefinitely, 1 decays at ~2.4 dB/ms) | core test `drum_kit_playback` |
+| Alternate Group | 0: Off, 1 – 127 | yes: `alternate_group` (0 off, the default; 1–127: striking the key fades earlier sounding notes on the same sound in the same group at 25 ms per 60 dB) | measured on the reference (drum-key probe: group 1 fades the earlier voice at ~2.4 dB/ms; group 0 and distinct groups 1/2 do not choke) | core test `drum_kit_playback` |
 | Drum Key Output Select | 0: MainL&R, 8: AsgnL&R, 9-23: USB1&2 – USB29&30, 64 – 95: AsgnL, AsgnR, USB1 – USB30 | no: `key_output` (a drum key's output; playback is not built) | - | - |
+| Drum Key Assign Mode | Single, Multi | yes: `key_assign` (0 single: re-striking the key fades earlier sounding notes on the same key at 25 ms per 60 dB; 1 multi, the default: notes stack) | measured on the reference (drum-key probe: single keeps one voice, multi stacks both) | core test `drum_kit_playback` |
 
 ## Part
 
@@ -173,7 +174,7 @@ starting with "no" are reported at every value but the default (any other start:
 | Output ports (where the elements' insertion routing goes) | yes: `split_outputs` (set by the converter): 1 puts each element on its connection's port (0 main / thru, 1 to insertion A, 2 to insertion B); 0, or a host that gives the main port only, sums everything on the main port | structural | ABI test `output_ports` (the main port alone carries the split ports' sum, sample for sample) |
 | Part EQ, insertion effects, sends, dry level, output select | the host's effects chain, outside this plugin | - | - |
 | Arpeggio, step sequencer, controller receive/transmit switches | the host's | - | - |
-| Drum Kit | partial: `drum_kit` (1: the sound's elements are drum keys, one per key, at most 73; a key that plays regions is played, a key on a waveform is refused until its pitch law is measured) | - | - |
+| Drum Kit | yes: `drum_kit` (1: the sound's elements are drum keys, one per key, notes 24–96, up to 73 keys and 73 waveforms; waveform-backed keys expand as if struck at MIDI note 60 (C3) with `coarse` and `fine` shifting from there; `receive_note_off`, `alternate_group` and per-key `key_assign` are active) | measured on the reference (single- and multi-bank waveforms at keys 24, 36, 60, 72, 84, 96 play at C3 pitch; level and balance pan match AWM2; `receive_note_off` and `alternate_group` fade at 25 ms per 60 dB) | core tests `drum_kit`, `drum_kit_playback` |
 
 ## Regions, samples, rates
 

@@ -143,7 +143,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 128 | `fil_res_velsens` | -64..63 | 0 | Filter Resonance Velocity Sensitivity |
 | 129 | `pitch_velsens` | -64..63 | 0 | Pitch Velocity Sensitivity |
 | 130 | `pitch_random` | 0..127 | 0 | Random Pitch Depth |
-| 131 | `waveform` | 0..32 | 0 | Waveform |
+| 131 | `waveform` | 0..73 | 0 | Waveform |
 | 132 | `key_lo` | 0..127 | 0 | Note Limit Low |
 | 133 | `key_hi` | 0..127 | 127 | Note Limit High |
 | 134 | `vel_lo` | 1..127 | 1 | Velocity Limit Low |
@@ -158,6 +158,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 143 | `key_output` | 0..95 | 0 | Drum Key Output Select |
 | 144 | `pan_scaling` | -64..63 | 0 | Scaling Pan Depth |
 | 145 | `fine_keyfollow` | -64..63 | 0 | Fine Tune Key Follow Scaling Sensitivity |
+| 146 | `key_assign` | 0..1 | 1 | Drum Key Assign Mode |
 
 ## Part parameters
 
