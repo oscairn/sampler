@@ -746,7 +746,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         Patch patch;
         // header 5 and older hold the values before the envelope times (issue #61), header 4 and older before the FEG
         // destinations (issue #8); the rest default
-        const uint32_t count = line == kStateHeader ? kSavedParamCount6 : line == kStateHeader5 ? kSavedParamCount6 - 4 : line == kStateHeader4 ? kSavedParamCount6 - 2 : line == kStateHeader3 ? kElement1 : line == kStateHeader2 ? kBus : kKnob1;
+        const uint32_t count = line == kStateHeader ? kSavedParamCount6 : line == kStateHeader5 ? kSavedParamCount6 - 4 : line == kStateHeader4 ? kSavedParamCount6 - 6 : line == kStateHeader3 ? kElement1 : line == kStateHeader2 ? kBus : kKnob1;
         if (!s.readPatch(in, patch, count)) return false;
         in >> std::ws;
         if (!in.eof()) return false;
