@@ -290,3 +290,28 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
     for (uint32_t n = 0; n < 32; ++n) CHECK_EQ(c.value(kElement1 + n), 0.0);
     CHECK(c.save() == once.save());
 }
+
+TEST(part_offset_parameters_move_sound_and_roundtrip_state) {
+    Inst a;
+    CHECK(a.params->count(a.p) == 71);
+    clap_param_info_t info{};
+    CHECK(a.params->get_info(a.p, 65, &info) && info.id == 65 && std::strcmp(info.name, "Model") == 0);
+    CHECK(a.params->get_info(a.p, 66, &info) && info.id == 66 && std::strcmp(info.name, "Part Cutoff") == 0 && info.min_value == -64 && info.max_value == 63);
+    CHECK(a.params->get_info(a.p, 70, &info) && info.id == 70 && std::strcmp(info.name, "Part AEG Release") == 0);
+    a.block(128, {param(0, 66, 20), param(0, 67, -10), param(0, 68, 5), param(0, 69, -15), param(0, 70, 12)});
+    CHECK_EQ(a.value(66), 20.0);
+    CHECK_EQ(a.value(67), -10.0);
+    CHECK_EQ(a.value(68), 5.0);
+    CHECK_EQ(a.value(69), -15.0);
+    CHECK_EQ(a.value(70), 12.0);
+    const std::string saved = a.save();
+    CHECK(saved.find("part_cutoff=20") != std::string::npos);
+    CHECK(saved.find("part_aeg_release=12") != std::string::npos);
+    Inst b;
+    CHECK(b.load(saved));
+    CHECK_EQ(b.value(66), 20.0);
+    CHECK_EQ(b.value(67), -10.0);
+    CHECK_EQ(b.value(68), 5.0);
+    CHECK_EQ(b.value(69), -15.0);
+    CHECK_EQ(b.value(70), 12.0);
+}

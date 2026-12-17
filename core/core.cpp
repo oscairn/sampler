@@ -126,6 +126,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     }
     out.bendUp = float(d.part[PartBendUp]);
     out.bendDown = float(d.part[PartBendDown]);
+    out.detuneCents = laws::detuneCents(d.part[PartDetune]);
     out.velDepth = d.part[PartVelDepth]; out.velOffset = d.part[PartVelOffset];
     out.splitOutputs = d.part[PartSplitOutputs] != 0;
     out.multi = d.part[PartKeyAssign] != 0;
@@ -160,6 +161,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     }
     lf.depth1 = uint8_t(d.part[PartLfoDepth1]);
     lf.wave = uint8_t(d.part[PartLfoWave]); lf.reset = uint8_t(d.part[PartLfoKeyOnReset]);
+    lf.randomSpeed = uint8_t(d.part[PartLfoRandomSpeed]);
     static const uint8_t kCycles[7] = {2, 3, 4, 6, 8, 12, 16};
     lf.cycle = kCycles[d.part[PartLfoUserCycle]]; lf.slope = uint8_t(d.part[PartLfoUserSlope]);
     for (int k = 0; k < 16; ++k) lf.step[k] = int8_t(d.part[PartLfoUserStep1 + k]);
@@ -650,7 +652,12 @@ struct Kernel {
                 for (int j = 0; j < W && o + j < int(p.n); ++j) eq |= p.v[o + j].eq;
                 if (eq) filterLane<C, K, true>(p, o, n, buf, mixL, mixR);
                 else filterLane<C, K, false>(p, o, n, buf, mixL, mixR);
-            } else mixLane<C>(p, o, n, buf, mixL, mixR);
+            } else {
+                bool eq = false;
+                for (int j = 0; j < W && o + j < int(p.n); ++j) eq |= p.v[o + j].eq;
+                if (eq) mixEqLane<C>(p, o, n, buf, mixL, mixR);
+                else mixLane<C>(p, o, n, buf, mixL, mixR);
+            }
             if constexpr (R) {
                 alignas(16) float x[2][kSub][W];
                 for (int s = 0; s < n; ++s) { store(x[0][s], mixL[s]); store(x[1][s], mixR[s]); }
@@ -771,6 +778,33 @@ struct Kernel {
             accL[s] = fma(buf[0][s], gl, accL[s]); accR[s] = fma(buf[C - 1][s], gr, accR[s]);
         }
         l.set(GL, gl); l.set(GR, gr);
+    }
+    template <int C> static PCM_STAGE void mixEqLane(Pool& p, int o, int n, vf (*buf)[kSub], vf* accL, vf* accR) {
+        const Lane l{&p, o};
+        const Eq eq{l(EB0), l(EB1), l(EB2), l(EA1), l(EA2)};
+        for (int c = 0; c < C; ++c) {
+            vf e1 = l(ES0 + 2 * c), e2 = l(ES0 + 2 * c + 1);
+            const vf* x = buf[c];
+            if constexpr (C == 1) {
+                vf gl = l(GL), gr = l(GR); const vf dgl = l(DGL), dgr = l(DGR);
+                for (int s = 0; s < n; ++s) {
+                    const vf y = eqStep(eq, x[s], e1, e2);
+                    gl = gl + dgl; gr = gr + dgr;
+                    accL[s] = fma(y, gl, accL[s]); accR[s] = fma(y, gr, accR[s]);
+                }
+                l.set(GL, gl); l.set(GR, gr);
+            } else {
+                vf g = l(c ? GR : GL); const vf dg = l(c ? DGR : DGL);
+                vf* acc = c ? accR : accL;
+                for (int s = 0; s < n; ++s) {
+                    const vf y = eqStep(eq, x[s], e1, e2);
+                    g = g + dg;
+                    acc[s] = fma(y, g, acc[s]);
+                }
+                l.set(c ? GR : GL, g);
+            }
+            l.set(ES0 + 2 * c, e1); l.set(ES0 + 2 * c + 1, e2);
+        }
     }
 
     // A voice's tap window for n frames, converted to float once (each frame serves every output
@@ -897,6 +931,8 @@ Core::Core() {
         gain_[s] = panL_[s] = panR_[s] = 1;
         for (int k = 0; k < kControls; ++k) control_[s][k] = k >= 8 && k <= 15 ? 512.0f / 1023.0f : 0.0f;  // knobs at the reference's default
         for (int k = 0; k < kOffsets; ++k) offset_[s][k] = 0;
+        for (int k = 0; k < kPartOffsets; ++k) partOffset_[s][k] = 0;
+        lfoSpeedMul_[s] = 1.0f; lfoRand_[s] = 0x9e3779b9u ^ s;
     }
     for (int k = 0; k < 2 * kFilters; ++k) {
         Pool& p = pool_[k];
@@ -929,6 +965,7 @@ void Core::install(uint32_t s, const Compiled* c) {
     sound_[s] = c && c->loaded ? c : nullptr;
     lfoStart_[s] = -1;  // the part LFO starts with the next note
     lfoBeat_[s] = 0;
+    lfoPhase_[s] = 0; lfoClock_[s] = -1; lfoSpeedMul_[s] = 1.0f;
     altSide_[s] = altOffSide_[s] = 0;  // the alternate pans start over
     monoNote_[s] = 0;   // the mono part has no sounding note now
     glideFrom_[s] = -1; // nothing to glide from
@@ -993,7 +1030,15 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     if (s->lfo.slots && s->lfo.reset != 1) {
         bool held = false;
         for (uint32_t k = 0; k < kMaxVoices; ++k) held |= k != voice && slot_[k].on && slot_[k].sound == sound && !slot_[k].keyUp;
-        if (s->lfo.reset == 2 ? !held : lfoStart_[sound] < 0) lfoStart_[sound] = clock_, lfoBeat_[sound] = beat_;
+        if (s->lfo.reset == 2 ? !held : lfoStart_[sound] < 0) {
+            lfoStart_[sound] = clock_; lfoBeat_[sound] = beat_;
+            lfoPhase_[sound] = s->lfo.phase; lfoClock_[sound] = -1;
+            lfoSpeedMul_[sound] = s->lfo.randomSpeed && s->lfo.syncRate == 0.0f ? laws::partLfoRandomSpeedMul(s->lfo.randomSpeed, lfoRand_[sound]) : 1.0f;
+        }
+    } else if (s->lfo.slots && s->lfo.reset == 1) {
+        sl.lfoPhase = s->lfo.phase; sl.lfoClock = -1;
+        sl.lfoRand = uint32_t(clock_) * 2654435761u ^ uint32_t(voice + 1) * 2246822519u ^ sound;
+        sl.lfoSpeedMul = s->lfo.randomSpeed && s->lfo.syncRate == 0.0f ? laws::partLfoRandomSpeedMul(s->lfo.randomSpeed, sl.lfoRand) : 1.0f;
     }
     int otherNotesHeld = 0;
     for (uint32_t k = 0; k < kMaxVoices; ++k)
@@ -1045,11 +1090,59 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     sl.on = sl.layers > 0 || sl.keyOff || sl.pending;
 }
 
+void Core::stealLayer_(Pool& p) {
+    const int pk = int(&p - pool_);
+    uint32_t best = 0;
+    int bestTier = 4;
+    float bestGain = 1e30f;
+    int64_t bestStart = INT64_MAX;
+    uint16_t bestId = 0xffffu;
+    for (uint32_t i = 0; i < p.n; ++i) {
+        const VoiceScalar& v = p.v[i];
+        const int tier = v.amp.stage == AmpEnv::Done ? 0 : v.amp.stage == AmpEnv::Fade ? 1 : v.releasing ? 2 : 3;
+        const float g = p.f[G][i] * v.level * v.volume;
+        const bool better = tier < bestTier ||
+            (tier == bestTier && (g < bestGain ||
+                (g == bestGain && (v.start < bestStart || (v.start == bestStart && v.id < bestId)))));
+        if (better) { best = i; bestTier = tier; bestGain = g; bestStart = v.start; bestId = v.id; }
+    }
+    const VoiceScalar& v = p.v[best];
+    // Smooth 16-frame fade-out tail so evicting a sounding layer does not click.
+    if (!v.fresh && !v.ended && v.seg && v.bus < kOutputs) {
+        const int64_t x = p.pos[best] >> 32;
+        if (x >= v.segLo && x < v.segHi) {
+            const float env = p.f[G][best];
+            const float sl = p.plan.channels == 2 ? float(v.seg[x * 2]) : float(v.seg[x]);
+            const float sr = p.plan.channels == 2 ? float(v.seg[x * 2 + 1]) : sl;
+            const float curL = sl * env * p.f[GL][best];
+            const float curR = sr * env * p.f[GR][best];
+            if (curL != 0.0f || curR != 0.0f) {
+                for (int s = 0; s < kSub; ++s) {
+                    const float w = float(kSub - s - 1) * (1.0f / float(kSub));
+                    stealBuf_[v.bus][0][s] += curL * w;
+                    stealBuf_[v.bus][1][s] += curR * w;
+                }
+                if (!stealLeft_) ++live_;  // keeps the silent fast-path identical to baseline (0 extra rest instructions)
+                stealLeft_ = kSub;
+            }
+        }
+    }
+    Slot& sl = slot_[v.slot];
+    for (int q = 0; q < sl.layers; ++q)
+        if (sl.pool[q] == pk && sl.id[q] == v.id) {
+            sl.pool[q] = sl.pool[sl.layers - 1]; sl.id[q] = sl.id[sl.layers - 1]; --sl.layers;
+            break;
+        }
+    if (!sl.layers && !sl.pending && !sl.monoHeld) sl.on = false;
+    free_(p, best);
+    skippedNotes_.fetch_add(1, std::memory_order_relaxed);
+}
+
 void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, int vel, int32_t vel2048, int channel, int altSide) {
     const Region& r = s.region[ri];
     const SampleView& sv = s.sample[ri];
     Pool& p = poolOf(s.plan[ri]);
-    if (p.n >= kPoolVoices) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); return; }  // shortcut: a full pool skips the new layer, counted; what it should do instead is issue #58
+    if (p.n >= kPoolVoices) stealLayer_(p);
     Stream* stream = nullptr;
     if (sv.stream && !(stream = takeStream())) { streamSheds_.fetch_add(1, std::memory_order_relaxed); return; }  // every stream taken
     const int16_t* e = s.element[r.element].v;
@@ -1078,6 +1171,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const float pitchKey = e[PitchKeyFollow] == 96 ? 100.0f * (float(key) - float(r.root))
         : 100.0f * float(e[PitchKeyFollowCenter] - r.root) + laws::pitchKeyFollowCents(e[PitchKeyFollow]) * float(key - e[PitchKeyFollowCenter]);
     const float cents = pitchKey + float(r.tune) / 100.0f + 100.0f * float(r.transpose) + laws::pitchVelocityCents(e[PitchVelSens], vel)
+                      + s.detuneCents + laws::fineKeyFollowCents(e[Fine], e[FineKeyFollow], key)
                       + (e[PitchRandom] ? laws::randomPitchCents(e[PitchRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0.0f);
     const float ratio = std::pow(2.0f, cents / 1200.0f) * float(double(sv.rate) / sr_);
     v.baseStep = std::min<double>(ratio, kMaxStep);
@@ -1127,7 +1221,8 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     const int panDraw = e[PanRandom] ? laws::randomPanSteps(e[PanRandom], panByte) : 0;
     // alternate pan depth (measured, docs/acceptance.md (v)): the note's side, in raw steps in the same sum, one clamp
     const int alt = e[PanAlternate] ? laws::alternatePanSteps(e[PanAlternate], altSide) : 0;
-    v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw + alt)));
+    const int pscale = e[PanScaling] ? laws::scalingPanSteps(e[PanScaling], key) : 0;
+    v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw + alt + pscale)));
     laws::balanceGains(v.panRaw, v.panL, v.panR);
     // the part LFO's slots here: the element's switch and depth ratio for each (the ratio measured to act on the cutoff only)
     for (int j = 0; j < s.lfo.slots; ++j) {
@@ -1140,17 +1235,18 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     laws::TimeScaling ts{e[AmpEgVelTimeSegments], e[AmpEgVelTime], e[AmpEgKeyTime], e[AmpEgKeyTimeCenter], e[AmpEgKeyTimeRelease]};
     const laws::TimeShifts sh = laws::timeShifts(ts, key, vel);
     auto clampIndex = [](int x) { return std::max(0, std::min(127, x)); };
-    a.attackTime = clampIndex(e[AmpEgAttack] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegAttack) - sh.attack);
+    const int16_t* po = partOffset_[sl.sound];
+    a.attackTime = clampIndex(clampIndex(e[AmpEgAttack] + 2 * po[PartOffAegAttack]) + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegAttack) - sh.attack);
     // the amplitude envelope's decay 1 and decay 2 times (destinations 76 and 77): the box set's slots
     // sum and clamp to -128..127, are added to the element's time bytes, and the sum clamps to 0..127 before the time
     // scaling
-    a.decay1Time = clampIndex(clampIndex(e[AmpEgDecay1] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay1)) - sh.decay);
-    a.decay2Time = clampIndex(clampIndex(e[AmpEgDecay2] + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay2)) - sh.decay);
+    a.decay1Time = clampIndex(clampIndex(clampIndex(e[AmpEgDecay1] + 2 * po[PartOffAegDecay]) + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay1)) - sh.decay);
+    a.decay2Time = clampIndex(clampIndex(clampIndex(e[AmpEgDecay2] + 2 * po[PartOffAegDecay]) + noteOnSteps(s, e, sl.sound, channel, laws::BoxAegDecay2)) - sh.decay);
     a.releaseTime = clampIndex(e[AmpEgRelease] - sh.release);
     v.releaseBase = a.releaseTime;
     v.halfDamper = e[HalfDamper] != 0; v.halfDamperTime = e[HalfDamperTime];
     a.initialLevel = e[AmpEgInitialLevel]; a.attackLevel = e[AmpEgAttackLevel];
-    a.decay1Level = e[AmpEgDecay1Level]; a.decay2Level = e[AmpEgDecay2Level];
+    a.decay1Level = e[AmpEgDecay1Level]; a.decay2Level = clampIndex(e[AmpEgDecay2Level] + 2 * po[PartOffAegSustain]);
     a.gain = laws::levelGain(a.initialLevel);
     a.db = toDb(a.gain, double(mod.ampFloorDb));
     a.last = clock_ - 1;
@@ -1186,9 +1282,10 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.pegScale = ps;
     // the filter: cutoff with key follow and velocity
     const float keyCents = float(e[FilKeyFollow] - 64) * 3.125f * float(key - 60) + laws::cutoffVelocityCents(e[FilCutoff], e[FilVelSens], vel);
-    const float scaled = std::max(0.0f, std::min(1023.0f, float(e[FilCutoff]) + laws::cutoffScalingSteps(e + FilScalingKey1, e + FilScalingOffset1, key)));
+    const int32_t cutBase = std::max(0, std::min(1023, int(e[FilCutoff]) + 8 * po[PartOffCutoff]));
+    const float scaled = std::max(0.0f, std::min(1023.0f, float(cutBase) + laws::cutoffScalingSteps(e + FilScalingKey1, e + FilScalingOffset1, key)));
     p.f[C0][i] = laws::cutoffCents(scaled) + keyCents + mod.cutoffOffsetCents;
-    v.keyCents = keyCents + laws::cutoffCents(scaled) - laws::cutoffCents(float(e[FilCutoff])) + mod.cutoffOffsetCents;  // the boxes move the base index
+    v.keyCents = keyCents + laws::cutoffCents(scaled) - laws::cutoffCents(float(cutBase)) + mod.cutoffOffsetCents;  // the boxes move the base index
     v.element = e;
     const int16_t resonance = int16_t(laws::resonanceAtVelocity(e[FilResonance], e[FilResVelSens], vel));
     const int16_t bases[6] = {e[FilCutoff], resonance, e[AmpLevel], 0, 0, e[FilHpfCutoff]};
@@ -1201,9 +1298,9 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.hpfCents = laws::hpfKeyCents(e[FilHpfKeyFollow], key);
     if (s.plan[ri].filter == Filter::LowHigh || s.plan[ri].filter == Filter::PoleHigh)
         designHigh(p, i, laws::filterCutoffHz(e[FilHpfCutoff], v.hpfCents), rate_, double(mod.filterTopHz));
-    // the element EQ (with a filter only: thru bypasses it, measured)
+    // the element EQ (with a filter or filter type 21; type 18 thru bypasses it, measured)
     laws::Biquad bq;
-    v.eq = s.plan[ri].filter != Filter::Thru && laws::elementEq(e[EqType], e[EqQ], e[EqFreq1], e[EqGain1], e[EqFreq2], e[EqGain2], sr_, bq);
+    v.eq = filtered && laws::elementEq(e[EqType], e[EqQ], e[EqFreq1], e[EqGain1], e[EqFreq2], e[EqGain2], sr_, bq);
     p.f[EB0][i] = float(bq.b0); p.f[EB1][i] = float(bq.b1); p.f[EB2][i] = float(bq.b2); p.f[EA1][i] = float(bq.a1); p.f[EA2][i] = float(bq.a2);
     for (int k = ES0; k < ES0 + 4; ++k) p.f[k][i] = 0;
     // the element LFO in reference mode, through the mod wheel's controller sets
@@ -1464,7 +1561,7 @@ void Core::noteOff(uint32_t voice) {
             if (v.id != sl.id[k] || v.releaseAt) continue;
             if (v.releasing && !v.pedalRelease) continue;
             v.pedalRelease = false;
-            releaseLayer(p, i, v.releaseBase);  // everything up to the frame before this one; the release starts here
+            releaseLayer(p, i, std::max(0, std::min(127, int(v.releaseBase) + 2 * partOffset_[v.sound][PartOffAegRelease])));  // everything up to the frame before this one; the release starts here
         }
     }
     sl.monoHeld = false;
@@ -1609,6 +1706,45 @@ void Core::setElementOffset(uint32_t s, uint32_t element, float steps) {
     elementOffset_[s][element] = int16_t(std::max(-span, std::min(span, steps)));
     offsetsMoved(s);
 }
+void Core::setPartOffset(uint32_t s, int which, int32_t value) {
+    if (s >= kMaxSounds || which < 0 || which >= kPartOffsets) return;
+    const int16_t v16 = int16_t(std::max(-64, std::min(63, int(value))));
+    if (partOffset_[s][which] == v16) return;
+    partOffset_[s][which] = v16;
+    if (which == PartOffCutoff) {
+        for (auto& p : pool_) {
+            if (p.plan.filter == Filter::Thru) continue;
+            for (uint32_t i = 0; i < p.n; ++i) {
+                VoiceScalar& v = p.v[i];
+                if (v.sound != s) continue;
+                const int32_t cutBase = std::max(0, std::min(1023, int(v.base[laws::BoxCutoff]) + 8 * v16));
+                const int32_t cut = std::max(0, std::min(1023, cutBase + v.moved[laws::BoxCutoff]));
+                p.f[C0][i] = laws::cutoffCents(float(cut)) + v.keyCents;
+                if (p.plan.filter == Filter::LowPole || p.plan.filter == Filter::Band) {
+                    const int32_t res = std::max(0, std::min(127, v.base[laws::BoxResonance] + v.moved[laws::BoxResonance]));
+                    p.f[OFS][i] = laws::filterOffsetCents(v.element[FilType], float(cut), res);
+                }
+                v.filterMoves = true; v.dirty = true;
+            }
+        }
+    } else if (which == PartOffAegSustain) {
+        for (auto& p : pool_)
+            for (uint32_t i = 0; i < p.n; ++i) {
+                VoiceScalar& v = p.v[i];
+                if (v.sound != s || !v.element) continue;
+                v.amp.decay2Level = std::max(0, std::min(127, int(v.element[AmpEgDecay2Level]) + 2 * v16));
+                if (v.amp.stage == AmpEnv::Sustain) {
+                    const ModelConfig& mod = slot_[v.slot].model;
+                    v.amp.gain = laws::levelGain(v.amp.decay2Level);
+                    v.amp.db = toDb(v.amp.gain, double(mod.ampFloorDb));
+                    v.amp.target = v.amp.gain;
+                    float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
+                    ampFields(v.amp, f, int(i));
+                    v.dirty = true; v.steady = false;
+                }
+            }
+    }
+}
 void Core::offsetsMoved(uint32_t s) {
     bool on = false;
     for (int k = 0; k < kOffsets; ++k) on |= offset_[s][k] != 0;
@@ -1654,6 +1790,8 @@ void Core::reset() {
     for (int c = 0; c < 16; ++c) { pressure_[c] = 0; foot_[c] = 1; breath_[c] = 1; }  // the reference's rest values (inferred: the analog engine's)
     for (auto& t : lfoStart_) t = -1;  // the part LFOs start with their next note
     for (auto& b : lfoBeat_) b = 0;
+    for (uint32_t s = 0; s < kMaxSounds; ++s) { lfoPhase_[s] = 0; lfoClock_[s] = -1; lfoSpeedMul_[s] = 1.0f; lfoRand_[s] = 0x9e3779b9u ^ s; }
+    stealLeft_ = 0; std::memset(stealBuf_, 0, sizeof stealBuf_);
     for (uint32_t s = 0; s < kMaxSounds; ++s) { for (auto& g : cycle_[s]) g = 0; draw_[s] = 0x2545f491u; altSide_[s] = altOffSide_[s] = 0; }  // the cycles, draws and alternate pans start over
 }
 
@@ -1704,9 +1842,26 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
     const float env = laws::partLfoEnvelope(float(t), lf.delay, lf.fadeIn, lf.hold, lf.fadeOut);
     // the oscillator's phase: the free rate from the start's seconds, or, tempo synced, from the beats since the start
     // (the note's own beat for each-on resets, the sound's for the others), so a tempo change does not jump it
-    const double phase = lf.syncRate != 0.0f
-        ? double(lf.phase) + (beat_ - (lf.reset == 1 ? slot_[v.slot].startBeat : lfoBeat_[v.sound])) * double(lf.syncRate)
-        : double(lf.phase) + t * double(lf.hz);
+    double phase;
+    if (lf.syncRate != 0.0f) {
+        phase = double(lf.phase) + (beat_ - (lf.reset == 1 ? slot_[v.slot].startBeat : lfoBeat_[v.sound])) * double(lf.syncRate);
+    } else if (lf.randomSpeed > 0 && lf.hz > 0.0f) {
+        const bool each = lf.reset == 1;
+        double& ph = each ? slot_[v.slot].lfoPhase : lfoPhase_[v.sound];
+        int64_t& clk = each ? slot_[v.slot].lfoClock : lfoClock_[v.sound];
+        float& mul = each ? slot_[v.slot].lfoSpeedMul : lfoSpeedMul_[v.sound];
+        uint32_t& rng = each ? slot_[v.slot].lfoRand : lfoRand_[v.sound];
+        if (clk < start) { ph = double(lf.phase); clk = clock_; }
+        else if (clock_ > clk && t > 0.0) {
+            const int64_t prevCyc = int64_t(std::floor(ph));
+            ph += double(clock_ - clk) / sr_ * double(lf.hz * mul);
+            clk = clock_;
+            if (int64_t(std::floor(ph)) != prevCyc) mul = laws::partLfoRandomSpeedMul(lf.randomSpeed, rng);
+        }
+        phase = ph;
+    } else {
+        phase = double(lf.phase) + t * double(lf.hz);
+    }
     const float w = env * laws::partLfoWave(lf.wave, phase, lf.step, lf.cycle, lf.slope, uint32_t(start) * 2654435761u + v.sound);
     float x[laws::kLfoDests] = {};
     for (int j = 0; j < lf.slots; ++j) {
@@ -1717,7 +1872,10 @@ PV_NOINLINE float Core::partLfo(Pool& p, uint32_t i) {
         if (lf.dest[j] == laws::LfoCutoff || lf.dest[j] == laws::LfoLevel) amp *= float(v.lfoRatio[j]) / 127.0f;  // the element's depth ratio (cutoff: measured; level: ratio 0 measured, between assumed as for the cutoff)
         x[lf.dest[j]] += amp * w;
     }
-    auto at = [&](int k, float lfo, float hi) { return std::max(0.0f, std::min(hi, float(v.base[k] + v.moved[k]) + lfo)); };
+    auto at = [&](int k, float lfo, float hi) {
+        const float b = k == laws::BoxCutoff ? float(std::max(0, std::min(1023, int(v.base[k]) + 8 * partOffset_[v.sound][PartOffCutoff]))) : float(v.base[k]);
+        return std::max(0.0f, std::min(hi, b + float(v.moved[k]) + lfo));
+    };
     if (p.plan.filter != Filter::Thru && (v.plfo & (1 << laws::LfoCutoff | 1 << laws::LfoResonance))) {
         p.f[C0][i] = laws::cutoffCents(at(laws::BoxCutoff, x[laws::LfoCutoff], 1023)) + v.keyCents;
         const int32_t lfoRes = int32_t(at(laws::BoxResonance, x[laws::LfoResonance], 127));
@@ -1807,7 +1965,10 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
                 changed |= m != v.moved[k]; v.moved[k] = m;
             }
             if (changed || fresh) {
-                auto at = [&](int k, int hi) { return std::max(0, std::min(hi, v.base[k] + v.moved[k])); };
+                auto at = [&](int k, int hi) {
+                    const int b = k == laws::BoxCutoff ? std::max(0, std::min(1023, int(v.base[k]) + 8 * partOffset_[v.sound][PartOffCutoff])) : int(v.base[k]);
+                    return std::max(0, std::min(hi, b + v.moved[k]));
+                };
                 if (p.plan.filter != Filter::Thru) {
                     const int32_t boxRes = at(laws::BoxResonance, 127);
                     p.f[C0][i] = laws::cutoffCents(float(at(laws::BoxCutoff, 1023))) + v.keyCents;
@@ -1925,6 +2086,18 @@ void Core::render(float* const* L, float* const* R, uint32_t frames, uint32_t fr
             kKernels[routed[&p - pool_]][c][interp_ == Interp::Sinc ? 1 : 0][int(p.plan.filter)](p, scratch_, int(n), accL, accR);
         }
         for (uint32_t s = 0; s < n; ++s) { L[0][done + s] += hsum(accL[s]); R[0][done + s] += hsum(accR[s]); }
+        if (stealLeft_) {
+            const uint32_t take = std::min<uint32_t>(n, stealLeft_);
+            const uint32_t off = kSub - stealLeft_;
+            for (uint32_t b = 0; b < kOutputs; ++b)
+                for (uint32_t s = 0; s < take; ++s) {
+                    L[b][done + s] += stealBuf_[b][0][off + s];
+                    R[b][done + s] += stealBuf_[b][1][off + s];
+                    stealBuf_[b][0][off + s] = stealBuf_[b][1][off + s] = 0.0f;
+                }
+            stealLeft_ = uint8_t(stealLeft_ - take);
+            if (!stealLeft_) --live_;
+        }
         clock_ += n;
         beat_ += double(n) * tempo_ / (60.0 * sr_);
         done += n;
@@ -1946,7 +2119,7 @@ void Core::reap_() {
             if (!gone) continue;
             // the filter and the element EQ ring on past the envelope: a voice still heard fades out first, 6 dB a piece (the
             // gains after the filter ramp to it at each control step), its source standing still
-            if (p.plan.filter != Filter::Thru && !v.cut && std::max(std::fabs(p.f[GL][i]), std::fabs(p.f[GR][i])) * 32768.0f > 1.5849e-5f) {  // -96 dBFS, the source at full scale
+            if ((p.plan.filter != Filter::Thru || v.eq) && !v.cut && std::max(std::fabs(p.f[GL][i]), std::fabs(p.f[GR][i])) * 32768.0f > 1.5849e-5f) {  // -96 dBFS, the source at full scale
                 if (v.amp.stage != AmpEnv::Done) {
                     ampEnter(v.amp, AmpEnv::Done, sr_, slot_[v.slot].model);
                     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};

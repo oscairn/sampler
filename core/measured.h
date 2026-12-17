@@ -131,9 +131,12 @@ enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, kL
 int lfoDest(int reference) noexcept;  // -1: not built
 float partLfoHz(int speed) noexcept;  // cycles a second at a speed (0: no motion)
 // The tempo-synced oscillator's rate, in cycles a beat (a quarter note): one cycle a note length of the reference's list
-// (`plfo_tempo_speed` 5-24: 16th ... 4thX64; 11, the default, a quarter note). The list is the reference's parameter
-// table; the timing is not measured on the reference (its component does not load here).
+// (`plfo_tempo_speed` 5-24: 16th ... 4thX64; 11, the default, a quarter note). Verified on the reference at 120 BPM
+// (values 5, 8, 11, 14, 17, and clamping below 5 to 16th).
 float partLfoTempoRate(int raw) noexcept;
+// Random speed multiplier drawn once per cycle when free-running with `plfo_random_speed` > 0 (depth 0..127):
+// linear modulation 1 + u * depth / 127 with u in [-1, 1], clamped below at 0.05 so a cycle never stalls.
+float partLfoRandomSpeedMul(int depth, uint32_t& state) noexcept;
 constexpr double kPartLfoLag = 0.010;
 // The LFO's envelope from its start (seconds), 0..1: nothing for the delay; the fade in a straight line in dB from -26 dB
 // to full; the hold (127: for ever); the fade out a straight line in dB to -26 dB, then nothing. Times by partLfoTime.
@@ -154,6 +157,13 @@ constexpr double kGlideTick = 440.0 / 44100.0;
 // does in the rate modes).
 int portamentoIndex(int time, int timeMode, double cents) noexcept;
 double portamentoCentsPerSecond(int index) noexcept;
+
+// Scaling pan depth (-64..+63; +63 acts as +64): raw pan steps shifted from key 60, added before clamp.
+int scalingPanSteps(int depth, int key) noexcept;
+// Part detune (-128..+127; +127 acts as +128): trunc(d * 50 / 128) cents.
+float detuneCents(int raw) noexcept;
+// Fine tune key follow scaling sensitivity (-64..+63; +63 acts as +64): scales the element's fine tune about key 60.
+float fineKeyFollowCents(int fineRaw, int sens, int key) noexcept;
 
 }  // namespace laws
 }  // namespace pcm

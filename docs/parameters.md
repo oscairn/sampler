@@ -28,6 +28,11 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [Envelope times](#envelope-times-ids-59-64) |
 | 61, 62, 63, 64 | AEG Decay 1, AEG Decay 2, FEG Decay 2, FEG Release | `aeg_decay1`, `aeg_decay2`, `feg_decay2`, `feg_release` | -128..128 | 0 | the box destinations the amplitude envelope's decay 1 (76) and decay 2 (77) times, read at note-on, and the filter envelope's decay 2 (83, read at note-on) and release (84, read at the note-off) times, raw index steps; see [Envelope times](#envelope-times-ids-59-64) |
 | 65 | Model | `model` | 0..N-1, stepped | 0 | the sound's DSP model (0 `Neutral`, 1..N-1 loaded `Models/*.json` sorted by `id`, dynamic `value_to_text`/`text_to_value`, latched per note, saved by stable model ID when not `Neutral`, not on `Layouts/sampler.json`); see [models.md](models.md) |
+| 66 | Part Cutoff | `part_cutoff` | -64..63, stepped | 0 | the part's cutoff offset in the sound format's unit (8 cutoff index steps per unit), added to each element's cutoff and clamped to 0..1023 before the boxes; moves sounding voices live and is saved as an optional trailing token when non-zero |
+| 67 | Part AEG Attack | `part_aeg_attack` | -64..63, stepped | 0 | the part's amplitude envelope attack offset (2 index steps per unit), added to each element's attack time and clamped to 0..127 before time scaling (read at note-on) |
+| 68 | Part AEG Decay | `part_aeg_decay` | -64..63, stepped | 0 | the part's amplitude envelope decay offset (2 index steps per unit), added to each element's decay 1 and decay 2 times and clamped to 0..127 before time scaling (read at note-on) |
+| 69 | Part AEG Sustain | `part_aeg_sustain` | -64..63, stepped | 0 | the part's amplitude envelope sustain level offset (2 level steps per unit), added to each element's decay 2 level and clamped to 0..127 (read at note-on and live while sustaining) |
+| 70 | Part AEG Release | `part_aeg_release` | -64..63, stepped | 0 | the part's amplitude envelope release offset (2 index steps per unit), added to each element's release time and clamped to 0..127 (read at note-off) |
 
 A host passes no MIDI controller for the ribbon, the knobs or the switches (only CC 1, 2, 4, 11, 64-67, 120, 123 and
 pitch bend reach a plugin), so they are parameters. The maps were measured on the reference through a box on the fine
@@ -125,7 +130,7 @@ with the high-pass cutoff a third; Output Bus has the output bus role (`OSCAIRN_
 ## State
 
 The CLAP state `oscairn-sampler-state 6` and the sound-contexts snapshot `oscairn-sampler-contexts/6` save ids 0-25, 27-58
-and 59-64 (not the modulation), then the sound, followed by an optional `model=<id>` token when Model (id 65) is not Neutral. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
+and 59-64 (not the modulation), then the sound, followed by optional trailing tokens when non-default: `model=<id>` when Model (id 65) is not Neutral, and `part_cutoff=<n>`, `part_aeg_attack=<n>`, `part_aeg_decay=<n>`, `part_aeg_sustain=<n>`, `part_aeg_release=<n>` when any of ids 66-70 is non-zero. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
 at 0; so do a state 4 (ids 0-25 and 27-58), a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
 

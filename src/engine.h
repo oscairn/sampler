@@ -44,11 +44,25 @@ enum Param : uint32_t { kLevel, kPan, kPolyphony, kKnob1, kKnob8 = kKnob1 + 7, k
                         // past the element levels; kDestLast covers them, so the destination range is not one span
                         kDestFegAttack, kDestFegDecay1, kDestAegDecay1, kDestAegDecay2, kDestFegDecay2, kDestFegRelease,
                         kDestLast = kDestFegRelease,
+                        // appended (issue #16): part-level cutoff and amplitude envelope offsets (-64..+63), ids 66-70
+                        // (id 65 is pinned to kModelId); saved as optional trailing key=value tokens in state/contexts 6
+                        kPartCutoff, kPartAegAttack, kPartAegDecay, kPartAegSustain, kPartAegRelease,
+                        kPartOffsetLast = kPartAegRelease,
                         kParamCount };
 inline constexpr uint32_t kShedsId = kBus + 1;  // the instance's read-only parameter: late stream sheds (not a sound's value)
-inline constexpr uint32_t kModelId = kParamCount + 1;  // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models)
-inline constexpr uint32_t paramId(uint32_t index) { return index > kBus ? index + 1 : index; }
-inline constexpr uint32_t paramIndex(uint32_t id) { return id > kShedsId ? id - 1 : id; }  // id != kShedsId
+inline constexpr uint32_t kModelId = 65;        // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models); pinned
+inline constexpr uint32_t kSavedParamCount6 = kPartCutoff;  // 64 positional values in state 6 / contexts/6
+inline constexpr uint32_t kLastParamId = kParamCount + 1;   // highest valid CLAP parameter id (70)
+inline constexpr uint32_t paramId(uint32_t index) {
+    if (index > kBus) ++index;
+    if (index >= kModelId) ++index;
+    return index;
+}
+inline constexpr uint32_t paramIndex(uint32_t id) {  // id != kShedsId && id != kModelId
+    if (id > kModelId) --id;
+    if (id > kShedsId) --id;
+    return id;
+}
 // The box destinations among the parameters: one span (kDest0..kDestRelease) and the six appended past the element
 // levels (issues #8 and #61). The offset index is the BoxDest order (core/measured.h): the first span's 0..10, then the
 // part LFO's slot 1 depth (11, not a parameter), then the appended six (12..17).
@@ -79,7 +93,13 @@ inline constexpr ParamInfo kParams[kParamCount] = {
     {"FEG Attack", "feg_attack", -128, 128, 0, false}, {"FEG Decay 1", "feg_decay1", -128, 128, 0, false},
     // the envelope times (issue #61): raw index steps (core/measured.cpp cases 76, 77, 83 and 84), +-128 the parameter range
     {"AEG Decay 1", "aeg_decay1", -128, 128, 0, false}, {"AEG Decay 2", "aeg_decay2", -128, 128, 0, false},
-    {"FEG Decay 2", "feg_decay2", -128, 128, 0, false}, {"FEG Release", "feg_release", -128, 128, 0, false}};
+    {"FEG Decay 2", "feg_decay2", -128, 128, 0, false}, {"FEG Release", "feg_release", -128, 128, 0, false},
+    // part offsets (issue #16): -64..+63 in the sound format's units (cutoff: 8 steps/unit; AEG: 2 steps/unit)
+    {"Part Cutoff", "part_cutoff", -64, 63, 0, true},
+    {"Part AEG Attack", "part_aeg_attack", -64, 63, 0, true},
+    {"Part AEG Decay", "part_aeg_decay", -64, 63, 0, true},
+    {"Part AEG Sustain", "part_aeg_sustain", -64, 63, 0, true},
+    {"Part AEG Release", "part_aeg_release", -64, 63, 0, true}};
 #undef ELEMENT_LEVEL
 
 // A float that can be copied (a Patch is copied) and read by one thread while another writes it.

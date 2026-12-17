@@ -184,3 +184,7 @@ X(PanAlternate, "pan_alternate", -64, 63, 0)
 X(ReceiveNoteOff, "receive_note_off", 0, 1, 0)
 X(AlternateGroup, "alternate_group", 0, 127, 0)
 X(KeyOutput, "key_output", 0, 95, 0)
+// scaling pan depth (-64..+63; 0 none, +63 acts as +64): raw pan steps shifted by key about key 60, added before clamp
+X(PanScaling, "pan_scaling", -64, 63, 0)
+// fine tune key follow scaling sensitivity (-64..+63; 0 none, +63 acts as +64): scales fine tune by key about key 60
+X(FineKeyFollow, "fine_keyfollow", -64, 63, 0)

@@ -152,6 +152,7 @@ private:
         else if (p == kSwitch1 || p == kSwitch2) core_->setControl(c, 16 + int(p - kSwitch1), value_[c][p]);
         else if (isDest(p)) core_->setOffset(c, int(destIndex(p)), value_[c][p] + mod_[c][destIndex(p)]);
         else if (p >= kElement1 && p <= kElementLast) core_->setElementOffset(c, p - kElement1, value_[c][p]);
+        else if (p >= kPartCutoff && p <= kPartOffsetLast) core_->setPartOffset(c, int(p - kPartCutoff), int32_t(std::lround(value_[c][p])));
     }
     struct Staged {  // triple buffer: the writer owns `back`, the reader `front`, `middle` is exchanged
         Entry buf[3];
