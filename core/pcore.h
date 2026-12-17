@@ -188,6 +188,7 @@ struct Compiled {
     PlanDesc plan[kMaxRegions];       // each region's (the interpolator is the core's choice)
     Element element[kMaxKitKeys];
     float bendUp = 2, bendDown = -2;  // semitones at full bend
+    float detuneCents = 0;            // part detune in cents (PartDetune)
     int16_t velDepth = 64, velOffset = 64;  // the part's velocity sensitivity (raw)
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)
@@ -209,6 +210,7 @@ struct Compiled {
         bool box1 = false;            // a box moves slot 1's depth (destination 57): its amplitude at every control step
         uint8_t depth1 = 0;           // slot 1's raw depth
         uint8_t wave = 0, reset = 2, cycle = 16, slope = 0;
+        uint8_t randomSpeed = 0;      // random speed depth (0..127, free-running only)
         float hz = 0, phase = 0;      // cycles a second (the free rate); the start phase in cycles
         float syncRate = 0;           // cycles a beat while tempo synced (0: the free rate)
         float delay = 0, fadeIn = 0, hold = -1, fadeOut = 0;  // the envelope's seconds (hold < 0: for ever)
@@ -281,6 +283,10 @@ public:
     // One element's level, in the element level destination's raw steps (toward zero, within +-128) added to the sound's offset and the boxes
     // before the clamp; it moves sounding voices at every control step.
     void setElementOffset(uint32_t sound, uint32_t element, float steps);
+    // Part-level offsets (-64..+63): cutoff (8 index steps/unit, live and at note-on), AEG attack/decay/sustain/release
+    // (2 steps/unit; attack/decay at note-on, sustain at note-on and live, release at note-off).
+    enum PartOffset : uint8_t { PartOffCutoff, PartOffAegAttack, PartOffAegDecay, PartOffAegSustain, PartOffAegRelease, kPartOffsets };
+    void setPartOffset(uint32_t sound, int which, int32_t value);
     void reset();                                     // every voice off, controllers to rest
     // The host's tempo, in beats a minute (clap_process_t::transport): the tempo-synced part LFOs read it. Audio thread.
     void setTempo(double bpm);
@@ -335,9 +341,11 @@ private:
                   bool monoHeld = false;   // a mono part's held key whose voice was cut: the slot stays on, silent, until the key is up
                   uint64_t serial = 0;  // the note-on serial: the newest held key of a mono part (restart)
                   double startBeat = 0;  // the host's beat clock at the note (the tempo-synced part LFO's each-on start)
+                  double lfoPhase = 0; int64_t lfoClock = -1; float lfoSpeedMul = 1.0f; uint32_t lfoRand = 1;
                   ModelConfig model{}; };  // latched from model_[sound] at note-on
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
+    void stealLayer_(Pool&);
     void startLayer(uint32_t slot, const Compiled&, uint32_t region, int key, int velocity, int32_t velocity2048, int channel, int altSide);
     void control(Pool&, uint32_t i, bool grid);
     float partLfo(Pool&, uint32_t i);
@@ -364,9 +372,16 @@ private:
     float control_[kMaxSounds][kControls];   // the sounds' own box sources (setControl), 0..1
     int32_t offset_[kMaxSounds][kOffsets];   // the destinations' outside steps (setOffset), toward zero
     int16_t elementOffset_[kMaxSounds][kMaxElements] = {};  // each element's level steps (setElementOffset)
+    int16_t partOffset_[kMaxSounds][kPartOffsets] = {};     // part offsets (-64..+63; setPartOffset)
     bool offsetOn_[kMaxSounds] = {};  // any offset or element offset is not zero
     int64_t lfoStart_[kMaxSounds] = {};      // the engine clock the sound's part LFO last started (reset) at
     double lfoBeat_[kMaxSounds] = {};        // the host's beat clock at that start (the tempo-synced part LFO)
+    double lfoPhase_[kMaxSounds] = {};       // integrated phase when random speed is active (reset != 1)
+    int64_t lfoClock_[kMaxSounds] = {};
+    float lfoSpeedMul_[kMaxSounds] = {};
+    uint32_t lfoRand_[kMaxSounds] = {};
+    float stealBuf_[kOutputs][2][kSub] = {}; // 16-frame fade-out tail for voices stolen from a full pool
+    uint8_t stealLeft_ = 0;
     uint8_t cycle_[kMaxSounds][8] = {};      // each element group's next cycle position (an element index)
     uint32_t draw_[kMaxSounds] = {};         // the random elements' generator
     uint8_t altSide_[kMaxSounds] = {};     // each sound's alternate pan side, flipped at each note-on

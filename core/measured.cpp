@@ -431,9 +431,18 @@ float partLfoTempoRate(int raw) noexcept
 {
     // One cycle a note length, the reference's list (values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
     // 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4, 4thX5, 4thX6, 4thX7, 4thX8, 4thX16, 4thX32, 4thX64, in beats
-    // (quarter notes). Below 5 (not in the list) reads as 5. The note lengths are the list's; not measured on the reference.
+    // (quarter notes). Below 5 reads as 5. Verified on the reference at 120 BPM (5, 8, 11, 14, 17, and 0/4 clamping to 5).
     static const float beats[20] = {0.25f, 1.0f / 3, 0.375f, 0.5f, 2.0f / 3, 0.75f, 1, 4.0f / 3, 1.5f, 2, 8.0f / 3, 3, 4, 5, 6, 7, 8, 16, 32, 64};
     return 1.0f / beats[std::max(5, std::min(24, raw)) - 5];
+}
+
+float partLfoRandomSpeedMul(int depth, uint32_t& state) noexcept
+{
+    if (depth <= 0) return 1.0f;
+    state = state * 1664525u + 1013904223u;
+    const float u = float((state >> 8) & 0xffffu) * (2.0f / 65535.0f) - 1.0f;
+    const float d = std::min(127, depth) / 127.0f;
+    return std::max(0.05f, 1.0f + u * d);
 }
 
 float partLfoTime(int raw) noexcept
@@ -549,6 +558,28 @@ int portamentoIndex(int time, int timeMode, double cents) noexcept {
 }
 
 double portamentoCentsPerSecond(int index) noexcept { return kGlideRate[std::max(0, std::min(127, index))] / 1.2775; }
+
+int scalingPanSteps(int depth, int key) noexcept
+{
+    if (!depth || key == 60) return 0;
+    const int d = depth >= 63 ? 64 : depth;
+    return (d * (key - 60)) / (key > 60 ? 36 : 32);
+}
+
+float detuneCents(int raw) noexcept
+{
+    if (!raw) return 0.0f;
+    const int d = raw >= 127 ? 128 : raw;
+    return float((d * 50) / 128);
+}
+
+float fineKeyFollowCents(int fineRaw, int sens, int key) noexcept
+{
+    if (!fineRaw || !sens || key == 60) return 0.0f;
+    const int s = sens >= 63 ? 64 : sens;
+    const int f = (fineRaw * 100) / 64;  // element fine tune in cents, truncated toward zero
+    return float((f * s * (key - 60)) / 4096);
+}
 
 }  // namespace laws
 }  // namespace pcm

@@ -145,6 +145,8 @@ To write this format instead of SFZ for element parts:
   note-on, the parameter's sign the first note after the sound is installed or reset, in raw pan steps (+63: 64)
   added to the element's pan and the key bank's before the balance law; key-off elements keep their own side,
   flipped at each key-off start; measured, acceptance (v));
+  `pan_scaling` (scaling pan depth, -64..+63, 0 none, +63 acts as +64: raw pan steps shifted from key 60, added before clamp);
+  `fine_keyfollow` (fine tune key follow scaling sensitivity, -64..+63, 0 none, +63 acts as +64: scales fine tune about key 60);
   `vel_xfade` (the element's velocity cross fade, raw 0-127, 0 none: the element's velocity limits
   widened by it for the selection, and a straight line in amplitude across the widened band, K55; in
   version 0 the converter writes the regions widened and the element's `vel_lo` / `vel_hi`, which the

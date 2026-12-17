@@ -308,7 +308,7 @@ TEST(parameters_md_matches_the_plugin_parameters) {
         std::string which;
         for (uint32_t i = 0; i < count; ++i) {
             if (info[i].id == 26 || info[i].id == 65) continue;
-            const uint32_t k = info[i].id > 26 ? info[i].id - 1 : info[i].id;
+            const uint32_t k = (info[i].id > 65 ? info[i].id - 2 : info[i].id > 26 ? info[i].id - 1 : info[i].id);
             if (k >= keys.size()) {
                 which = "parameter " + std::to_string(info[i].id) + " (" + info[i].name + ")";
                 break;
@@ -354,7 +354,7 @@ TEST(parameters_md_matches_the_plugin_parameters) {
             if (row->cells[2] != "model")
                 fail(name + ": key: plugin 'model' vs doc '" + row->cells[2] + "'");
         } else {
-            const uint32_t k = p.id > 26 ? p.id - 1 : p.id;
+            const uint32_t k = p.id > 65 ? p.id - 2 : p.id > 26 ? p.id - 1 : p.id;
             if (k >= keys.size())
                 fail(name + ": key: no patch-text key in the source");
             else if (rowKey(*row, p.id) != keys[k])
