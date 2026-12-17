@@ -21,16 +21,17 @@ is written as version 0. A reader refuses a later version.
 | | samples: u8 length, then the reference's bytes (no NUL): in version 0 a relative path (no `..` segment, no leading `/`); in version 1 `sample:` and the sample's id as 64 lowercase hex digits |
 | | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default; at most 32, or 73 in a drum kit |
 | | regions, 32 bytes each: u8 lokey, hikey, lovel, hivel, root; i8 transpose; u8 loop (0 none, 1 forward); u8 0; u16 element; u16 sample; i32 tune (1/100 cent); i32 level (1/100 dB); i16 pan (1/100 of -100..100); u16 0; u32 loop start; u32 loop end (exclusive) |
-| | version 1 only: u16 W (0 to 32), then W waveform ids, 32 bytes each |
+| | version 1 only: u16 W (0 to 32, or 0 to 73 in a drum kit), then W waveform ids, 32 bytes each |
 
 Element parameters added with version 1 (at the end of `params.inc`; their defaults are version 0's
-behaviour): `waveform` (0 to 32: 0 none, else 1 + the index of the element's waveform id), `key_lo`,
+behaviour): `waveform` (0 to 73: 0 none, else 1 + the index of the element's waveform id; at most 32 in
+a sound that is not a drum kit), `key_lo`,
 `key_hi` (0 to 127; 0 and 127), `vel_lo`, `vel_hi` (1 to 127; 1 and 127), `coarse` (-48 to +48
 semitones; 0) and `fine` (-64 to +63, raw; 0). The element's level and pan stay `amp_level` and
 `amp_pan`.
 
 Validation refuses: a wrong magic, version, flags or size, a CRC mismatch, counts above the limits
-(1024 samples, 32 elements, 1024 regions, 32 waveforms; 73 elements in a drum kit), no element, a part
+(1024 samples, 32 elements, 1024 regions, 32 waveforms; 73 elements and 73 waveforms in a drum kit), no element, a part
 or element value outside its range, element indices out of order or unknown, a bad reference, a region
 with a bad range, root, tune (±12,000 cents), level (-144 to +48 dB), pan, element or sample index, a
 loop with start not below end, loop points without a loop, non-zero reserved bytes, trailing bytes; an
@@ -52,28 +53,35 @@ sound). Its elements are drum keys, one per key: an element's key is `key_lo` = 
 96, the reference's 73 keys C0..C6 (research/YamahaMODXRevEng `docs/params/drum-key.md`: key number 00-48,
 C0-C6; `docs/pfm-format.md`: the drum part is `[73] key` blocks). A kit has at most 73 elements; a key
 that is off (the reference's Drum Key Switch) is not written, as the converter drops an element that is
-off. A key plays what any element plays: its regions or its waveform, under the same limits and checks
-(at most 32 waveforms). A sound that is not a kit keeps at most 32 elements.
+off. A key plays what any element plays: its regions or its waveform, with up to 73 waveforms in a drum
+kit (one per key when every key carries its own waveform). A sound that is not a kit keeps at most 32
+elements and 32 waveforms.
 
-How a drum key pitches its sample (and how `coarse` and `fine` move it) belongs to playback, which is not
-built; this form stores no rule for it.
+A waveform-backed drum key always sounds as if its waveform were struck at MIDI note 60 (C3), regardless
+of which key (24 to 96) holds it: `expand()` picks the key banks that cover note 60 (after applying
+`coarse`), maps each resulting region to `[key, key]` with `root = key`, and folds `60 - b.root` into
+`transpose` alongside `coarse` (so `coarse` and `fine` shift from the C3 pitch). Explicit regions on a
+drum key are unchanged.
 
 The drum key parameters no element parameter expressed are appended at the end of `params.inc`, with
 defaults that leave every existing sound unchanged: `receive_note_off` (0 or 1; 0), `alternate_group`
-(0 to 127; 0) and `key_output` (0 to 95, the reference's Drum Key Output Select; 0). The other drum key
-parameters are element parameters already (`amp_level`, `amp_pan`, `pan_random`, `pan_alternate`,
-`element_connection`, `amp_velsens`, `ampeg_*`, `coarse`, `fine`, `pitch_velsens`, `fil_*`, `eq_*`). The
-reference's Key Assign Mode is per key; the form has only the part's `key_assign`, so a kit whose keys
-differ is not expressed yet. The key's reverb and variation sends have no parameter (the format has no
-sends).
+(0 to 127; 0), `key_output` (0 to 95, the key's output select; 0) and `key_assign` (0 single, 1 multi;
+1). When `receive_note_off` is 0, a drum key ignores note-off and plays until its envelope or sample
+ends; when 1, note-off fades it along a straight line in dB at 25 ms per 60 dB. When `alternate_group`
+is 1 to 127, striking the key fades every sounding note on the same sound in the same group along the
+same 25 ms per 60 dB line (0 does not choke). When `key_assign` is 0 (or the part's `key_assign` is 0),
+re-striking the key fades its earlier sounding notes on the same sound along that same line; when 1,
+they stack. The other drum key parameters are element parameters already (`amp_level`, `amp_pan`,
+`pan_random`, `pan_alternate`, `element_connection`, `amp_velsens`, `ampeg_*`, `coarse`, `fine`,
+`pitch_velsens`, `fil_*`, `eq_*`). The key's reverb and variation sends have no parameter (the format
+has no sends).
 
-A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, an element's key
-limits are not one key or its key is outside 24-96, two elements are on one key, the sound is version 0
-(version 0 has no `drum_kit`), or it fails a check every sound passes. A sound that is not a kit is
-refused with more than 32 elements. `compile()` plays a kit whose keys all play regions; a key on a waveform
-is refused ("a drum kit key on a waveform: its pitch is not measured yet") until its pitch law is measured.
-`notCovered()` reports `drum_kit` for a kit with a key on a waveform, and the three new parameters at any
-value other than their defaults.
+A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, it has more than
+73 waveforms, an element's key limits are not one key or its key is outside 24-96, two elements are on
+one key, the sound is version 0 (version 0 has no `drum_kit`), or it fails a check every sound passes. A
+sound that is not a kit is refused with more than 32 elements or more than 32 waveforms. `compile()`
+plays both region-backed and waveform-backed drum kits. `notCovered()` still reports `key_output` at any
+value other than 0.
 
 ## Text form
 

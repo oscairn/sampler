@@ -92,8 +92,8 @@ const char* checkSound(const SoundData& d) {
     if (!d.elements) return "a sound needs an element";
     if (d.part[PartDrumKit]) {
         if (d.elements > kMaxKitKeys) return "a drum kit has more than 73 keys";
-        // the reference's drum keys are C0..C6 (research/YamahaMODXRevEng docs/params/drum-key.md: kk 00-48), notes
-        // 24-96 as key_lo counts them (C-2 = 0, docs/coverage.md "Note Limit Low")
+        if (d.waveforms > kMaxKitKeys) return "a drum kit has more than 73 waveforms";
+        // a drum kit's keys are C0..C6 (notes 24-96, C-2 = 0), one element per key
         bool key[128] = {};  // a kit's keys, one element a key
         for (uint32_t e = 0; e < d.elements; ++e) {
             const int16_t* v = d.element[e].v;
@@ -102,7 +102,10 @@ const char* checkSound(const SoundData& d) {
             if (key[v[KeyLo]]) return "a drum kit has two elements on one key";
             key[v[KeyLo]] = true;
         }
-    } else if (d.elements > kMaxElements) return "a sound has more than 32 elements";
+    } else {
+        if (d.elements > kMaxElements) return "a sound has more than 32 elements";
+        if (d.waveforms > kMaxWaveforms) return "a sound has more than 32 waveforms";
+    }
     bool plays = d.regions > 0;
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;
@@ -238,7 +241,7 @@ bool readBlob(const uint8_t* blob, size_t size, SoundData& d, char* e, size_t ca
     }
     if (version == 1) {
         d.waveforms = r.u16();
-        if (d.waveforms > kMaxWaveforms) return err(e, cap, "too many waveforms"), false;
+        if (d.waveforms > kMaxKitKeys) return err(e, cap, "too many waveforms"), false;
         for (uint32_t i = 0; i < d.waveforms; ++i) for (int k = 0; k < 32; ++k) d.waveform[i][k] = uint8_t(r.u8());
         if (r.bad) return err(e, cap, "truncated"), false;
     }
@@ -334,7 +337,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
             continue;
         }
         if (kind.is("waveform") && v1) {
-            if (d.waveforms == kMaxWaveforms) return bad("too many waveforms at", kind);
+            if (d.waveforms == kMaxKitKeys) return bad("too many waveforms at", kind);
             if (nt != 2 || tok[1].n != 64) return bad("expected 64 hex digits after", kind);
             if (!hexId(tok[1].p, d.waveform[d.waveforms])) return bad("bad waveform id", tok[1]);
             ++d.waveforms;
@@ -465,6 +468,10 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
         const WaveformData& f = w[v[Waveform] - 1];
         const int c = v[Coarse];
         const int32_t fine = int32_t(v[Fine] * 100 / 64) * 100;  // s x 100 / 64 cents toward zero, in 1/100 cent
+        // a drum key always sounds its waveform as if struck at MIDI note 60 (C3), regardless of which key
+        // (24..96) holds it, with coarse and fine tune shifting from there (measured: docs/coverage.md)
+        const bool kit = d.part[PartDrumKit] != 0;
+        const int limLo = kit ? 60 : int(v[KeyLo]), limHi = kit ? 60 : int(v[KeyHi]);
         int lowest = 127, highest = 0;  // the waveform's ends: every bank there reaches key 0 (127)
         for (uint32_t b = 0; b < f.count; ++b) { lowest = std::min<int>(lowest, f.banks[b].keyLo); highest = std::max<int>(highest, f.banks[b].keyHi); }
         for (uint32_t b = 0; b < f.count; ++b) {
@@ -476,7 +483,7 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
             // above 75, where the element does not play: data/measurements/rd73-level-2026-11-25, issue #19). Banks
             // with the same key range (velocity layers, a left/right pair) and banks whose velocity ranges are disjoint
             // keep their keys.
-            int hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, int(v[KeyHi])});
+            int hi = std::min({k.keyHi == highest ? 127 : k.keyHi - c, 127, limHi});
             // (any later bank, not only the next: a velocity layer of this bank's range may come between)
             for (uint32_t j = b + 1; j < f.count; ++j) {
                 const KeyBank& later = f.banks[j];
@@ -484,7 +491,7 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
                     (later.keyLo != k.keyLo || later.keyHi != k.keyHi))
                     hi = std::min(hi, later.keyLo - c - 1);
             }
-            const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, int(v[KeyLo])});
+            const int lo = std::max({k.keyLo == lowest ? 0 : k.keyLo - c, 0, limLo});
             // the element's velocity limits, widened by its velocity cross fade (the gain across the band: the core)
             const int vlo = std::max<int>(k.velLo, std::max(1, v[VelLo] - v[VelXfade])), vhi = std::min<int>(k.velHi, std::min(127, v[VelHi] + v[VelXfade]));
             if (lo > hi || vlo > vhi) continue;
@@ -502,9 +509,14 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
                 slots[at] = uint16_t(s + 1);
             }
             Region g;
-            g.loKey = uint8_t(lo); g.hiKey = uint8_t(hi); g.loVel = uint8_t(vlo); g.hiVel = uint8_t(vhi);
-            g.root = k.root;  // the coarse tune joins the transpose: the same pitch as root - c, which may lie outside 0-127
-            const int t = k.transpose + c;
+            if (kit) {
+                g.loKey = g.hiKey = g.root = uint8_t(v[KeyLo]);
+            } else {
+                g.loKey = uint8_t(lo); g.hiKey = uint8_t(hi);
+                g.root = k.root;  // the coarse tune joins the transpose: the same pitch as root - c, which may lie outside 0-127
+            }
+            g.loVel = uint8_t(vlo); g.hiVel = uint8_t(vhi);
+            const int t = k.transpose + c + (kit ? 60 - int(k.root) : 0);
             g.element = uint16_t(el); g.sample = uint16_t(s);
             g.tune = k.tune + fine; g.level = k.level; g.pan = k.pan;
             // loop points from the region's start; a file passed samplepack's checks has start <= loop start < loop end <= end
@@ -525,12 +537,6 @@ bool expand(const SoundData& in, const WaveformData* w, SoundData& d, char* e, s
 uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     uint32_t n = 0;
     auto add = [&](uint16_t el, int16_t param, const char* why, bool part = false) { if (n < cap && out) out[n] = {el, param, why, part}; ++n; };
-    // a kit whose keys all play regions is played; a key on a waveform is refused until its pitch law is measured
-    if (d.part[PartDrumKit]) {
-        bool wave = false;
-        for (uint32_t e = 0; e < d.elements; ++e) wave |= d.element[e].v[Waveform] != 0;
-        if (wave) add(0, PartDrumKit, "a drum kit key on a waveform (its pitch is not measured yet)", true);
-    }
     // a note starts at most kMaxLayers regions (overlapping key banks of a waveform each start one)
     uint32_t most = 0;
     for (int key = 0; key < 128 && most <= kMaxLayers; ++key)
@@ -573,8 +579,6 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     }
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;
-        if (v[ReceiveNoteOff]) add(uint16_t(e), ReceiveNoteOff, "a drum key's receive note off is not built");
-        if (v[AlternateGroup]) add(uint16_t(e), AlternateGroup, "a drum key's alternate group is not built");
         if (v[KeyOutput]) add(uint16_t(e), KeyOutput, "a drum key's output select is not built");
         const int type = v[FilType];
         if (type != 9 && type != 18 && type != 21 && filterOf(type) == Filter::Thru)

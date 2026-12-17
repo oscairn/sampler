@@ -162,7 +162,7 @@ X(PitchVelSens, "pitch_velsens", -64, 63, 0)
 X(PitchRandom, "pitch_random", 0, 127, 0)
 // sound format v1: the element's waveform (0 none, else 1 + its index in the sound's waveform ids), its key and
 // velocity limits, coarse tune (semitones) and fine tune (raw) as the expansion applies them (docs/sound-format.md)
-X(Waveform, "waveform", 0, 32, 0)
+X(Waveform, "waveform", 0, 73, 0)
 X(KeyLo, "key_lo", 0, 127, 0)
 X(KeyHi, "key_hi", 0, 127, 127)
 X(VelLo, "vel_lo", 1, 127, 1)
@@ -188,3 +188,6 @@ X(KeyOutput, "key_output", 0, 95, 0)
 X(PanScaling, "pan_scaling", -64, 63, 0)
 // fine tune key follow scaling sensitivity (-64..+63; 0 none, +63 acts as +64): scales fine tune by key about key 60
 X(FineKeyFollow, "fine_keyfollow", -64, 63, 0)
+// sound format v1 drum kits: per-key assign mode (0 single: re-striking the key fades its earlier note at
+// 25 ms/60 dB; 1 multi, the default: notes stack). Default 1 leaves every existing sound unchanged
+X(KeyAssign, "key_assign", 0, 1, 1)

@@ -134,11 +134,8 @@ Cost estimateCost(const PlanDesc& p) {
 bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* error, size_t cap) {
     auto fail = [&](const char* fmt, unsigned a, unsigned b) { if (error && cap) std::snprintf(error, cap, fmt, a, b); out.loaded = false; return false; };
     out.loaded = false;
-    // a drum kit's elements are drum keys, one per key (docs/sound-format.md, "Drum kits"): a key plays its
-    // regions as any element does, but a key on a waveform is refused until its pitch law is measured
-    for (uint32_t e = 0; e < d.elements; ++e)
-        if (d.part[PartDrumKit] && d.element[e].v[Waveform])
-            return fail("a drum kit key on a waveform: its pitch is not measured yet", 0, 0);
+    // a drum kit's elements are drum keys, one per key (docs/sound-format.md, "Drum kits"); waveform-backed keys
+    // expand in expand() as if struck at MIDI note 60 (C3) and play their regions like any element
     if (d.elements > kMaxElements && !d.part[PartDrumKit]) return fail("a sound with more than 32 elements: playback is not built", unsigned(d.elements), 0);
     out.kit = d.part[PartDrumKit] != 0;
     out.regions = d.regions;
@@ -1137,6 +1134,31 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     // first note after the sound is installed or reset, flipped at every note-on (a note-off does not flip it)
     sl.altSide = altSide_[sound];
     altSide_[sound] ^= 1u;
+    if (s->kit) {
+        // drum kit: alternate-group choke (1..127) and per-key single assign fade earlier notes on the same
+        // sound along the measured 25 ms/60 dB line (chokeRelease)
+        const int16_t* kev = nullptr;
+        for (uint32_t i = 0; i < s->regions; ++i) {
+            const Region& r = s->region[i];
+            if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel && vel <= r.hiVel) { kev = s->element[r.element].v; break; }
+        }
+        if (kev) {
+            const uint8_t ag = uint8_t(kev[AlternateGroup]);
+            const bool single = kev[KeyAssign] == 0 || !s->multi;
+            sl.altGroup = ag;
+            sl.rcvNoteOff = kev[ReceiveNoteOff] != 0;
+            if (ag || single) {
+                for (uint32_t k = 0; k < kMaxVoices; ++k) {
+                    Slot& o = slot_[k];
+                    if (k == voice || !o.on || o.choked || o.sound != sound) continue;
+                    if ((ag && o.altGroup == ag) || (single && o.key == key)) {
+                        o.choked = true;
+                        chokeRelease(k);
+                    }
+                }
+            }
+        }
+    }
     for (uint32_t i = 0; i < s->regions; ++i) {
         const Region& r = s->region[i];
         if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || (!s->kit && !(plays >> r.element & 1))) continue;
@@ -1629,6 +1651,17 @@ void Core::noteOff(uint32_t voice) {
     Slot& sl = slot_[voice];
     const uint8_t layers = sl.layers;
     const uint8_t sound = sl.sound;
+    if (sound_[sound] && sound_[sound]->kit) {
+        // drum keys ignore note-off unless receive_note_off is on; when on, they fade on the measured
+        // 25 ms/60 dB line (chokeRelease)
+        if (sl.rcvNoteOff && !sl.choked) {
+            sl.choked = true;
+            chokeRelease(voice);
+        }
+        sl.keyUp = true;
+        if (!sl.layers && !sl.pending) sl.on = false;
+        return;
+    }
     startKeyOff(voice);  // key-off elements sound when the note ends, under the pedal at its release (measured)
     sl.keyUp = true;
     dropPending(sl);
