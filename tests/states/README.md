@@ -1,9 +1,9 @@
 # Saved test states
 
 What each published version of the Sampler saved, kept so that the current build can be tested against it
-(`tests/test_saved_states.cpp`, in the `abi` test). One folder a version, 0.9.5 to 0.9.17, 0.10.1, 0.10.3 and 0.10.4 (0.9.16 and 0.10.0 were not published).
+(`tests/test_saved_states.cpp`, in the `abi` test). One folder a version, 0.9.5 to 0.9.17, 0.10.1, 0.10.3, 0.10.4 and 0.11.0 (0.9.16 and 0.10.0 were not published).
 Their saved format is the sound-contexts snapshot the host stores for a sound: `oscairn-sampler-contexts/3` from 0.9.5 to
-0.9.15, `oscairn-sampler-contexts/4` for 0.9.17, `oscairn-sampler-contexts/6` for 0.10.1, 0.10.3 and 0.10.4. The current build reads both (and the older plain `oscairn-sampler-state`
+0.9.15, `oscairn-sampler-contexts/4` for 0.9.17, `oscairn-sampler-contexts/6` for 0.10.1, 0.10.3, 0.10.4 and 0.11.0. The current build reads both (and the older plain `oscairn-sampler-state`
 forms 1 to 4; it refuses contexts/2 and /1). The plain CLAP state files are not kept here.
 
 Each folder holds three files, all with the published Init sound (the one in the `org.oscairn.sampler.init` package of the
