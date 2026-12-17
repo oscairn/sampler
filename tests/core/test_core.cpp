@@ -179,7 +179,7 @@ static void coverage() {
     CHECK(readText(kPad, *d, err, sizeof err));
     Gap g[16];
     CHECK(notCovered(*d, g, 16) == 0);  // the pads use only what the core covers
-    d->element[0].v[FilType] = 12;  // two notch sections: not covered
+    d->element[0].v[FilType] = 12;  // two notch sections: now covered
     d->element[0].v[ElfoMode] = 1;
     d->region[1].loop = 0; d->region[1].loopStart = d->region[1].loopEnd = 0;  // a one-shot region: covered
     d->element[0].v[TriggerMode] = 2;   // key off: covered
@@ -187,18 +187,37 @@ static void coverage() {
     d->element[0].v[HalfDamper] = 1;
     d->element[0].v[ElementConnection] = 2;  // to insertion B: the thru level (measured), covered
     uint32_t n = notCovered(*d, g, 16);
-    CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);
+    CHECK(n == 1 && g[0].param == ElfoMode);
     d->element[0].v[TriggerMode] = 1;   // legato: covered in a poly part (it never plays) and in a mono one
     d->element[0].v[EqType] = 0; d->element[0].v[EqGain2] = 70;  // a 2-band EQ with gain: covered
     n = notCovered(*d, g, 16);
-    CHECK(n == 2);
+    CHECK(n == 1);
     d->part[PartMono] = 1;
     n = notCovered(*d, g, 16);
-    CHECK(n == 2 && g[0].param == FilType && g[1].param == ElfoMode);  // mono mode is covered
-    d->element[0].v[FilType] = 16;  // type 16 is built at Distance 0; another Distance moves the reference's second section
-    CHECK(notCovered(*d, g, 16) == 1 && g[0].param == ElfoMode);
-    d->element[0].v[FilDistance] = -1;
-    CHECK(notCovered(*d, g, 16) == 2 && g[0].param == FilDistance && g[1].param == ElfoMode);
+    CHECK(n == 1 && g[0].param == ElfoMode);  // mono mode is covered
+    for (int ft = 0; ft <= 21; ++ft) {  // all filter types 0-21 covered (including dual Distance)
+        d->element[0].v[FilType] = int16_t(ft);
+        d->element[0].v[FilDistance] = 32;
+        CHECK(notCovered(*d, g, 16) == 1 && g[0].param == ElfoMode);
+    }
+    d->element[0].v[ElfoMode] = 0;
+    // Part LFO synth-internal destinations 64-69 and depth ratios are covered; host-owned insertion FX (e.g. 0) stay reported
+    for (int dst = 64; dst <= 69; ++dst) {
+        d->part[PartLfoDst1] = int16_t(dst); d->part[PartLfoDepth1] = 32;
+        d->element[0].v[PlfoRatio1] = 64;
+        CHECK(notCovered(*d, g, 16) == 0);
+    }
+    d->part[PartLfoDst1] = 0; d->part[PartLfoDepth1] = 32;
+    CHECK(notCovered(*d, g, 16) == 1 && g[0].part && g[0].param == PartLfoDst1);
+    d->part[PartLfoDst1] = d->part[PartLfoDst2] = d->part[PartLfoDst3] = 65;
+    d->part[PartLfoDepth1] = 0;
+    // Controller box destinations 52, 53, 54, 56, 57, 58, 59, 61, 63, 66 are covered; source 18 (sequenced) stays reported
+    for (int dst : {52, 53, 54, 56, 57, 58, 59, 61, 63, 66}) {
+        d->part[PartBox1Src] = 1; d->part[PartBox1Dst] = int16_t(dst); d->part[PartBox1Ratio] = 32;
+        CHECK(notCovered(*d, g, 16) == 0);
+    }
+    d->part[PartBox1Src] = 18;
+    CHECK(notCovered(*d, g, 16) == 1 && g[0].part && g[0].param == PartBox1Src);
 }
 
 // docs/coverage.md agrees with notCovered(): every parameter id is named in a row of the element or
@@ -2579,6 +2598,131 @@ static void batch1Laws() {
     CHECK(std::fabs(okn[512] - okt[512]) < 1e-4f);
 }
 
+static void batch2Filters() {
+    auto toneRms = [](int type, int cutoff, int res, int dist, double hz, double sr = 44100.0) {
+        const size_t n = size_t(sr * 0.25);
+        std::vector<int16_t> s(n);
+        for (size_t i = 0; i < n; ++i) s[i] = int16_t(std::lround(16000.0 * std::sin(2.0 * 3.141592653589793 * hz * double(i) / sr)));
+        char txt[256];
+        std::snprintf(txt, sizeof txt,
+            "oscairn-sampler-sound/0\nsample s\nelement fil_type=%d fil_cutoff=%d fil_resonance=%d fil_distance=%d fil_keyfollow=64 fileg_depth=0 ampeg_attack=0\nregion key=0-127 root=60 element=0 sample=0\n",
+            type, cutoff, res, dist);
+        Rig r(txt, s, float(sr), sr);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o = r.run(uint32_t(n));
+        double sum = 0;
+        const size_t a = n / 2;
+        for (size_t i = a; i < n; ++i) {
+            CHECK(std::isfinite(o[i]));
+            sum += double(o[i]) * double(o[i]);
+        }
+        return std::sqrt(sum / double(n - a));
+    };
+    // Type 9 is exact bypass thru (matches type 18)
+    CHECK(std::fabs(toneRms(9, 256, 64, 0, 440.0) - toneRms(18, 256, 64, 0, 440.0)) < 1e-6);
+    // Type 11 (single BPF) is half the amplitude of type 16 (dual BPF) at distance 0
+    const double b1 = toneRms(11, 512, 0, 0, 445.9);
+    const double b2 = toneRms(16, 512, 0, 0, 445.9);
+    CHECK(b1 > 0 && std::fabs(b2 / b1 - 2.0) < 0.02);
+    // Type 12 (BEF12) cuts deeper than type 13 (BEF6) on the skirt (334 Hz), and both null at cutoff (445.9 Hz)
+    const double n1 = toneRms(13, 512, 0, 0, 445.9);
+    const double n2 = toneRms(12, 512, 0, 0, 445.9);
+    const double nPass = toneRms(13, 512, 0, 0, 4000.0);
+    CHECK(n1 < nPass * 0.01 && n2 < nPass * 0.01);
+    CHECK(toneRms(12, 512, 0, 0, 334.0) < toneRms(13, 512, 0, 0, 334.0) * 0.6);
+    // Type 16 with distance +32 (+2400 cents -> ~1784 Hz) boosts 1784 Hz relative to distance 0
+    CHECK(toneRms(16, 512, 32, 32, 1784.0) > toneRms(16, 512, 32, 0, 1784.0) * 1.8);
+    // Type 14 (DualLPF) at distance +32 boosts 1784 Hz; type 15 (DualHPF) at distance -32 boosts 111 Hz
+    CHECK(toneRms(14, 512, 32, 32, 1784.0) > toneRms(14, 512, 32, 0, 1784.0) * 3.0);
+    CHECK(toneRms(15, 512, 32, -32, 111.0) > toneRms(15, 512, 32, 0, 111.0) * 3.0);
+    // Type 17 (DualBEF) at distance 0 matches type 12; at distance +32 notches 1784 Hz too
+    CHECK(std::fabs(toneRms(17, 512, 0, 0, 445.9) - n2) < 1e-5);
+    CHECK(toneRms(17, 512, 32, 32, 1784.0) < toneRms(17, 512, 32, 0, 1784.0) * 0.2);
+    // Types 19 and 20 (LPF12+BPF6) match each other and pass DC/low + shifted band
+    CHECK(std::fabs(toneRms(19, 512, 0, 0, 445.9) - toneRms(20, 512, 0, 0, 445.9)) < 1e-6);
+    CHECK(toneRms(19, 512, 32, 32, 1784.0) > toneRms(19, 512, 32, 0, 1784.0) * 2.0);
+    // 96 kHz stability across all newly added types
+    for (int ft : {11, 12, 13, 14, 15, 16, 17, 19, 20}) {
+        const double v = toneRms(ft, 512, 64, 16, 445.9, 96000.0);
+        CHECK(std::isfinite(v) && v < 64.0);
+    }
+}
+
+static void batch2Mod() {
+    // 1. Law values
+    CHECK(laws::lfoDest(67) == laws::LfoResonance);
+    CHECK(laws::lfoDest(69) == laws::LfoElfoSpeed);
+    CHECK(laws::lfoDest(0) < 0);  // host-owned insertion FX
+    CHECK(std::fabs(laws::partLfoDepth(laws::LfoResonance, 32) - 16.0f) < 1e-5f);
+    CHECK(std::fabs(laws::partLfoDepth(laws::LfoElfoSpeed, 64) - 64.0f) < 1e-5f);
+    CHECK(laws::elfoSpeedHz(4.848f, -64.0f) == 0.0f);
+    CHECK(std::fabs(laws::elfoSpeedHz(4.848f, 0.0f) - 4.848f) < 1e-5f);
+    CHECK(laws::elfoSpeedHz(4.848f, 63.0f) > 20.0f);
+    CHECK(laws::boxDest(54) == laws::BoxPartPitch && laws::kBoxSpan[laws::BoxPartPitch] == 8192);
+    CHECK(laws::boxDest(56) == laws::BoxLfoSpeed && laws::kBoxSpan[laws::BoxLfoSpeed] == 64);
+    CHECK(laws::boxDest(61) == laws::BoxPan && laws::kBoxSpan[laws::BoxPan] == 128);
+    CHECK(laws::boxDest(63) == laws::BoxElfoSpeed && laws::kBoxSpan[laws::BoxElfoSpeed] == 128);
+    CHECK(laws::boxDest(66) == laws::BoxElfoFilter && laws::kBoxSpan[laws::BoxElfoFilter] == 128);
+
+    // 2. Box 61 (Element Pan) moves stereo balance live
+    const char* panSnd = "oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=61 box1_ratio=127\nelement fil_type=18 amp_pan=64 ampeg_attack=0\nregion key=0-127 root=60 element=0 sample=0\n";
+    Rig rpan(panSnd, constant(48000, 16384), 48000.f, 48000);
+    rpan.core->noteOn(0, 0, 0, 60, 1.0f);
+    rpan.core->setModWheel(0, 1.0f);
+    std::vector<float> L(512), R(512);
+    rpan.core->render(L.data(), R.data(), 512, 0);
+    CHECK(R[400] > 0.05f && L[400] < R[400] * 0.01f);
+
+    // 3. Box 53 (Mono/Poly) switches poly -> mono on negative ratio
+    const char* mpSnd = "oscairn-sampler-sound/0\nsample s\npart mono=0 box1_src=1 box1_dst=53 box1_ratio=-64\nelement fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 element=0 sample=0\n";
+    Rig rmp(mpSnd, constant(48000, 16384), 48000.f, 48000);
+    rmp.core->setModWheel(0, 1.0f);
+    rmp.core->noteOn(0, 0, 0, 60, 1.0f);
+    rmp.run(256);
+    rmp.core->noteOn(1, 0, 0, 67, 1.0f);
+    rmp.run(1024);
+    CHECK(rmp.core->voice(0).level < 1e-4f && rmp.core->voice(1).sounding);
+
+    // 4. Box 54 (Part Pitch) shifts pitch by ~2016 cents at ratio +63, wheel 32/127
+    const size_t sn = 48000;
+    std::vector<int16_t> sine(sn);
+    for (size_t i = 0; i < sn; ++i) sine[i] = int16_t(std::lround(16000.0 * std::sin(2.0 * 3.141592653589793 * 261.6256 * double(i) / 48000.0)));
+    const char* ppSnd = "oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=54 box1_ratio=63\nelement fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+    Rig rpp(ppSnd, sine, 48000.f, 48000);
+    rpp.core->setModWheel(0, 32.0f / 127.0f);
+    rpp.core->noteOn(0, 0, 0, 60, 1.0f);
+    const auto opp = rpp.run(8192);
+    int zc = 0;
+    for (size_t i = 2000; i < 6800; i += 2) if (opp[i] <= 0 && opp[i + 2] > 0) ++zc;
+    const double hz = double(zc) * 20.0;  // 2400 stereo frames = 0.05s window
+    const double cents = 1200.0 * std::log2(hz / 261.6256);
+    CHECK(std::fabs(cents - 2016.0) < 35.0);
+
+    // 5. Part LFO destination 67 (Resonance) with depth ratio 0 is inert vs ratio 127
+    auto plfoResSwing = [&](int ratio) {
+        char txt[512];
+        std::snprintf(txt, sizeof txt,
+            "oscairn-sampler-sound/0\nsample s\npart plfo_wave=6 plfo_speed=40 plfo_dst1=67 plfo_depth1=32\nelement fil_type=0 fil_cutoff=512 fil_resonance=32 fil_keyfollow=64 fileg_depth=0 plfo_ratio1=%d amp_level=60 ampeg_attack=0\nregion key=0-127 root=69 loop=0-44100 element=0 sample=0\n",
+            ratio);
+        std::vector<int16_t> s440(44100);
+        for (size_t i = 0; i < 44100; ++i) s440[i] = int16_t(std::lround(16000.0 * std::sin(2.0 * 3.141592653589793 * 440.0 * double(i) / 44100.0)));
+        Rig r(txt, s440, 44100.f, 44100);
+        r.core->noteOn(0, 0, 0, 69, 1.0f);
+        const auto o = r.run(44100);
+        double lo = 1e9, hi = 0;
+        for (size_t i = 8000; i + 2000 < 44100; i += 2000) {
+            double e = 0;
+            for (size_t k = 0; k < 2000; ++k) e += double(o[i + k]) * double(o[i + k]);
+            e = std::sqrt(e / 2000.0);
+            lo = std::min(lo, e); hi = std::max(hi, e);
+        }
+        return hi / std::max(lo, 1e-9);
+    };
+    CHECK(plfoResSwing(0) < 1.05);
+    CHECK(plfoResSwing(127) > 6.0);
+    CHECK(plfoResSwing(64) > 2.0 && plfoResSwing(64) < plfoResSwing(127) * 0.7);
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2590,7 +2734,7 @@ int main() {
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
-        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws},
+        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod},
     };
     for (auto& t : tests) {
         const int before = failures;
