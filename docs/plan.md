@@ -64,57 +64,56 @@ converter writes no drum-kit form yet, so all 701 drum-kit parts of the stock se
 In the personal library, the sampled parts' mod-wheel controller boxes: 113 carried (56 in the engine's sound, 57 as
 host controls), 57 dropped (destinations the engine does not move yet, or host targets that do not exist yet).
 
-### Count at the current version (2026-12-14, issue #14)
+### Count at the current version (2026-12-19, issue #3)
 
 The factory set of 3631 Performances was converted again with the engine's own coverage report (`pcbench coverage`, built
-from main at 41da539, Version 0.10.0) read through the converter. The converter still writes
-sound format 4 and the 0.9.17 pin, and it still leaves out the element values the format has no place for (random,
-alternate and scaling pan depth, velocity cross fade, detune, fine tune key follow scaling), so a feature the engine plays
-but the converter does not yet carry still counts as a reason below. "Fully covered" is as defined above.
+from the v0.11.2 tag, read through the converter's `pcm-coverage`, converter main at 9849837). 0 of the 3631 Performances
+were refused. "Fully covered" is as defined above. The count includes the drum-kit parts, which the converter now writes
+as a form the engine plays, and 2 parts muted because no element can play.
 
-| Stock set: sampled parts | Total | Fully covered | Share |
+| Stock set | Total | Fully covered | Share |
 |---|---|---|---|
-| 0.9.10 (last count) | 5371 | 1933 | 36.0 % |
-| main at 41da539 (this count) | 5371 | 2606 | 48.5 % |
+| Sampled parts, 0.9.10 (count of 2026-11-17) | 5371 | 1933 | 36.0 % |
+| Sampled parts, 0.10.0 (count of 2026-12-14) | 5371 | 2606 | 48.5 % |
+| Sampled parts, 0.11.2 (this count) | 5371 | 4468 | 83.2 % |
+| Drum-kit parts, 0.11.2 (this count) | 701 | 700 | 99.9 % |
 
-Of the 5371 parts, 5228 were converted. The other 143 parts (72 Performances) were refused: the engine does not take an
-element EQ with filter type 21, and they are counted as not covered. Of the 5228, 201 are switched off and 2 muted. The drum-kit
-parts (673 of the converted ones) are muted and are not in the table.
+Of the 5371 sampled parts, 201 are switched off (not converted, counted as not covered) and 2 are muted; the other 5168
+are converted, 4468 of them fully covered (the count includes the 2 muted). The drum-kit part that is not covered carries an Element
+Pan Switch. 57 reasons remain in all.
 
-The 20 commonest remaining reasons (parts that carry the reason; "Alone" is the parts for which
-it is the only reason). 88 reasons remain in all. The sub-issue is in the last column.
+The 20 commonest remaining reasons (parts, drum-kit parts included, that carry the reason; "Alone" is the parts for which
+it is the only reason). The issue is in the last column.
 
 | # | Reason | Parts | Alone | Issue |
 |---|---|---|---|---|
-| 1 | drum kit: no drum-kit form in the converter | 673 | 673 | #15 |
-| 2 | Random Pan Depth | 468 | 47 | #5, #44 |
-| 3 | Alternate Pan Depth (played by the engine since #7; the converter does not carry it) | 360 | 12 | #7 (closed), converter |
-| 4 | Velocity Cross Fade | 301 | 132 | #9 |
-| 5 | part LFO slot 1 destination (`plfo_dst1`) | 258 | 46 | #11 |
-| 6 | controller box destination 63 | 200 | 37 | none |
-| 7 | controller box destination 52 | 184 | 102 | none |
-| 8 | Scaling Pan Depth | 178 | 63 | none |
-| 9 | controller box destination 54 | 170 | 53 | none |
-| 10 | controller box source 18 | 156 | 48 | none |
-| 11 | controller box destination 58 | 140 | 42 | none |
-| 12 | controller box destination 56 | 139 | 18 | none |
-| 13 | part LFO slot 2 depth ratio (`plfo_ratio2`) | 136 | 18 | none |
-| 14 | part LFO slot 1 depth ratio (`plfo_ratio1`) | 135 | 12 | none |
-| 15 | Detune | 134 | 39 | none |
-| 16 | controller box destination 53 | 132 | 64 | none |
-| 17 | part LFO random speed (`plfo_random_speed`) | 123 | 37 | none |
-| 18 | part LFO slot 2 destination (`plfo_dst2`) | 123 | 7 | none (as #11, slot 2) |
-| 19 | controller box destination 66 | 108 | 29 | none |
-| 20 | controller box destination 61 | 89 | 26 | none |
+| 1 | controller box source 18 (foot switch, sequenced, envelope followers: not built) | 187 | 108 | #85 |
+| 2 | part LFO slot 1 destination (`plfo_dst1`) | 153 | 97 | #86 |
+| 3 | controller box source 19 | 73 | 11 | #85 |
+| 4 | part LFO slot 2 destination (`plfo_dst2`) | 62 | 11 | #86 |
+| 5 | Key Controller Set 1 (not in the sound format) | 53 | 22 | #89 |
+| 6 | Controller Set 17-32 (the format holds boxes 1-16) | 52 | 19 | #89 |
+| 7 | controller box curve type 2 (not measured) | 49 | 23 | #88 |
+| 8 | controller box destination 71 | 42 | 20 | #87 |
+| 9 | key-on delay of a note length | 39 | 35 | #90 |
+| 10 | part LFO slot 3 destination (`plfo_dst3`) | 31 | 7 | #86 |
+| 11 | controller box curve type 3 | 28 | 12 | #88 |
+| 12 | controller box source 20 | 28 | 5 | #85 |
+| 13 | negative box ratio on the element LFO's amplitude depth | 27 | 26 | #90 |
+| 14 | controller box curve type 19 | 21 | 12 | #88 |
+| 15 | controller box source 22 | 18 | 12 | #85 |
+| 16 | controller box destination 377 | 17 | 1 | #87 |
+| 17 | Key Controller Set 2 | 17 | 0 | #89 |
+| 18 | controller box source 21 | 15 | 0 | #85 |
+| 19 | controller box destination 379 | 14 | 2 | #87 |
+| 20 | controller box curve type 1 | 11 | 9 | #88 |
 
-The filter types still reported are 12 (49 parts), 19 (46), 11 (43), 14 (33), 15 (23), 17 (9) and 13 (4), and the filter
-distance of type 16 (80): #13. Other open reasons with parts: element EQ with filter type 21 (the 143 refused parts, no
-issue), key-on delay note length (39, no issue), part cutoff offset (1, #16).
+Other open reasons with parts: Element Pan Switch 11 (#89), controller box destination 74 (10) and 70 (9) (#87), regions or
+samples past 1024 (10) and elements past 32 (6) (#89), micro tuning 3 and pitch bend down below the range 6 (#90).
 
-Reasons of the 0.9.5 count that no part carries any more: mono mode (#4), part LFO tempo sync (#6), controller box
-destinations 75, 78, 81 and 82 (#8) and 76, 77, 83 and 84 (#61), controller box source 2 (#12), portamento (#10), and the
-filter types 8, 16 and 21 as types. Alternate pan depth (#7) is played by the engine but still counted until the converter
-carries it.
+Reasons of the 0.10.0 count that no part carries any more: drum kit (#15), Random, Alternate and Scaling Pan Depth, Velocity
+Cross Fade, Detune, the filter types and the filter distance (#13), the element EQ with filter type 21, the box destinations
+52 to 66, the part LFO depth ratios and random speed.
 
 ### Gaps
 
