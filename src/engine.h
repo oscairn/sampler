@@ -187,6 +187,8 @@ public:
     virtual void setPitchBend(int16_t channel, double value) = 0;   // -1..1 of the sound's range
     virtual void setModWheel(int16_t channel, double value) = 0;    // 0..1
     virtual void setSource(int16_t channel, int source, double value) = 0;  // a box source, 0..1: 2 pressure, 3 CC 11, 7 CC 2
+    virtual void setKeyPressure(int16_t channel, int16_t key, double value) = 0;
+    virtual void setVoicePressure(uint32_t voice, double value) = 0;
     // Adds the sound of every voice of every context into left/right; `from` is the frame of the
     // host's block the segment starts at (control steps keep to the block's grid).
     // left[k], right[k]: output bus k, pcm::kOutputs of them (the same buffers as bus 0 when that port is absent:
