@@ -198,6 +198,7 @@ struct Compiled {
     Element element[kMaxKitKeys];
     float bendUp = 2, bendDown = -2;  // semitones at full bend
     float detuneCents = 0;            // part detune in cents (PartDetune)
+    uint8_t tuningScale = 0, tuningRoot = 0;  // micro tuning scale (0-12 preset) and root (0-11, C-B)
     int16_t velDepth = 64, velOffset = 64;  // the part's velocity sensitivity (raw)
     bool splitOutputs = false;        // elements to their output buses (else all on bus 0)
     bool multi = true;                // key assign multi: notes on one key stack (else a note ends the earlier ones)

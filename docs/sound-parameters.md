@@ -180,8 +180,8 @@ row must match the `.inc` tables; the meaning column is not checked.
 
 | index | id | range | default | meaning |
 |---|---|---|---|---|
-| 0 | `bend_up` | 0..24 | 2 | Pitch Bend Range Upper / Lower |
-| 1 | `bend_down` | -48..0 | -2 | Pitch Bend Range Upper / Lower |
+| 0 | `bend_up` | -48..24 | 2 | Pitch Bend Range Upper / Lower |
+| 1 | `bend_down` | -48..24 | -2 | Pitch Bend Range Upper / Lower |
 | 2 | `mono` | 0..1 | 0 | Mono/Poly Mode |
 | 3 | `portamento` | 0..127 | 0 | Portamento Switch, Time, Mode, Time Mode |
 | 4 | `vel_depth` | 0..127 | 64 | Velocity Sensitivity Depth / Offset |
@@ -494,3 +494,5 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 311 | `box32_curve` | 0..31 | 0 | Controller box 32 |
 | 312 | `box32_p1` | 0..127 | 5 | Controller box 32 |
 | 313 | `box32_p2` | 0..127 | 0 | Controller box 32 |
+| 314 | `tuning_scale` | 0..212 | 0 | Micro Tuning Scale |
+| 315 | `tuning_root` | 0..11 | 0 | Micro Tuning Root |
