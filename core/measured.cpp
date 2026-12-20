@@ -438,6 +438,24 @@ int boxDest(int ref) noexcept
     }
 }
 
+int keyBoxDest(int ref) noexcept
+{
+    switch (ref) {
+    case 1: return BoxPartPitch;
+    case 2: return BoxLevel;
+    case 3: return BoxPan;
+    case 4: return BoxElfoSpeed;
+    case 5: return BoxElfoPitch;
+    case 6: return BoxElfoAmp;
+    case 7: return BoxElfoFilter;
+    case 8: return BoxFine;
+    case 9: return BoxCutoff;
+    case 10: return BoxResonance;
+    case 11: return BoxHpf;
+    default: return -1;
+    }
+}
+
 // ---- the part LFO (docs/acceptance.md (p)) ----
 int lfoDest(int ref) noexcept
 {

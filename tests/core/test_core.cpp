@@ -3100,6 +3100,174 @@ static void issue90SmallGaps() {
     }
 }
 
+void elementPanSwitch() {
+    std::unique_ptr<SoundData> d(new SoundData);
+    char err[128];
+    Gap g[8];
+    CHECK(readText("oscairn-sampler-sound/0\nsample s\npart el_pan_sw=0\nelement amp_pan=127\nregion element=0 sample=0\n", *d, err, sizeof err));
+    CHECK(notCovered(*d, g, 8) == 0);
+
+    auto measureLR = [](const char* snd, int key) {
+        Rig r(snd, constant(48000, 16384), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, key, 1.0f);
+        const auto o = r.run(2048);
+        return std::pair<float, float>(std::fabs(o[2 * 1024]), std::fabs(o[2 * 1024 + 1]));
+    };
+    // Default (el_pan_sw=1): amp_pan=127 pans hard right
+    const auto [onL, onR] = measureLR(
+        "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 amp_pan=127\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", 60);
+    CHECK(onR > 0.05f && onL < 0.01f * onR);
+    // el_pan_sw=0: ignores amp_pan, pan_random, pan_alternate, pan_scaling -> centred
+    const auto [offL, offR] = measureLR(
+        "oscairn-sampler-sound/0\nsample s\npart el_pan_sw=0\nelement fil_type=18 ampeg_attack=0 amp_pan=127 pan_random=64 pan_alternate=63 pan_scaling=63\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", 84);
+    CHECK(offL > 0.05f && std::fabs(offL - offR) < 1e-4f * offL);
+    // el_pan_sw=0 still preserves key-bank (region) pan
+    const auto [bankL, bankR] = measureLR(
+        "oscairn-sampler-sound/0\nsample s\npart el_pan_sw=0\nelement fil_type=18 ampeg_attack=0 amp_pan=127\nregion key=0-127 root=60 pan=-100 loop=0-48000 element=0 sample=0\n", 60);
+    CHECK(bankL > 0.05f && bankR < 0.01f * bankL);
+}
+
+void keyControllerSets() {
+    std::unique_ptr<SoundData> d(new SoundData);
+    char err[128];
+    Gap g[8];
+
+    // 1. Coverage: all 11 AWM2 key controller destinations (1-11) are covered; non-AWM2 (12) and unmeasured curves are reported
+    for (int dst = 1; dst <= 11; ++dst) {
+        char txt[256];
+        std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart key_box1_dst=%d key_box1_ratio=32\nelement\nregion element=0 sample=0\n", dst);
+        CHECK(readText(txt, *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+    }
+    CHECK(readText("oscairn-sampler-sound/0\nsample s\npart key_box1_dst=12 key_box1_ratio=32\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+    CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartKeyBox1Dst);
+    CHECK(readText("oscairn-sampler-sound/0\nsample s\npart key_box1_dst=1 key_box1_ratio=32 key_box1_bank=1\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+    CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartKeyBox1Curve);
+
+    auto measureHz = [](const std::vector<float>& o, int from, int to) {
+        int first = -1, last = -1, zc = 0;
+        for (int f = from; f < to; ++f)
+            if (o[2 * (f - 1)] <= 0.0f && o[2 * f] > 0.0f) {
+                if (first < 0) first = f;
+                last = f;
+                ++zc;
+            }
+        return zc > 2 ? 48000.0 * double(zc - 1) / double(last - first) : 0.0;
+    };
+
+    // 2. Part Pitch (dest 1, ratio +16): poly AT 0, 1, 32, 64, 96, 127 -> 0, +16, +512, +1024, +1544, +2048 cents;
+    //    channel pressure (setSource 2) must not drive key controller sets
+    {
+        const char* snd = "oscairn-sampler-sound/0\nsample s\npart key_box1_dst=1 key_box1_ratio=16\n"
+                          "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        const int paVals[6] = {0, 1, 32, 64, 96, 127};
+        const double expected[6] = {0.0, 16.0, 512.0, 1024.0, 1544.0, 2048.0};
+        Rig r(snd, sine(48000, 440.0, 48000.0, 16384.0), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.run(1024);
+        for (int k = 0; k < 6; ++k) {
+            r.core->setKeyPressure(0, 60, float(paVals[k]) / 127.0f);
+            const auto o = r.run(8192);
+            const double c = 1200.0 * std::log2(measureHz(o, 1024, 7168) / 440.0);
+            CHECK(std::fabs(c - expected[k]) < 2.0);
+        }
+        // Reset poly AT to 0, raise channel pressure to 1.0 -> must stay at 0 cents
+        r.core->setKeyPressure(0, 60, 0.0f);
+        r.core->setSource(0, 2, 1.0f);
+        const auto o = r.run(8192);
+        const double c = 1200.0 * std::log2(measureHz(o, 1024, 7168) / 440.0);
+        CHECK(std::fabs(c) < 2.0);
+    }
+
+    // 3. Bipolar polarity (dest 1, ratio +8, pol=1): -512, 0, +512 cents at 0, 64, 127
+    {
+        const char* snd = "oscairn-sampler-sound/0\nsample s\npart key_box1_dst=1 key_box1_ratio=8 key_box1_pol=1\n"
+                          "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(snd, sine(48000, 440.0, 48000.0, 16384.0), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const int paVals[3] = {0, 64, 127};
+        const double expected[3] = {-512.0, 0.0, 512.0};
+        for (int k = 0; k < 3; ++k) {
+            r.core->setKeyPressure(0, 60, float(paVals[k]) / 127.0f);
+            const auto o = r.run(8192);
+            const double c = 1200.0 * std::log2(measureHz(o, 1024, 7168) / 440.0);
+            CHECK(std::fabs(c - expected[k]) < 2.0);
+        }
+    }
+
+    // 4. Per-key isolation (notes 60 and 72) + per-element switch (key_box_sw1=0 suppresses element dest 2)
+    {
+        const char* snd = "oscairn-sampler-sound/0\nsample s\npart key_box1_dst=2 key_box1_ratio=-64\n"
+                          "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(snd, constant(48000, 16384), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.core->noteOn(1, 0, 0, 72, 1.0f);
+        const auto o0 = r.run(1024);
+        const float both = std::fabs(o0[2 * 512]);
+        // Mute only key 60 via poly AT -> level drops by half (key 72 untouched)
+        r.core->setKeyPressure(0, 60, 1.0f);
+        const auto o1 = r.run(1024);
+        const float one = std::fabs(o1[2 * 512]);
+        CHECK(both > 0.1f && std::fabs(one / both - 0.5f) < 0.02f);
+        // Reset on note-on: re-trigger slot 0 on key 60 -> pressure resets to 0, both full again
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o2 = r.run(1024);
+        CHECK(std::fabs(std::fabs(o2[2 * 512]) / both - 1.0f) < 0.02f);
+    }
+    {
+        // key_box_sw1=0 suppresses per-element destination (dest 2 Element Level)
+        const char* snd = "oscairn-sampler-sound/0\nsample s\npart key_box1_dst=2 key_box1_ratio=-64\n"
+                          "element fil_type=18 ampeg_attack=0 key_box_sw1=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(snd, constant(48000, 16384), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o0 = r.run(1024);
+        r.core->setKeyPressure(0, 60, 1.0f);
+        const auto o1 = r.run(1024);
+        CHECK(std::fabs(o0[2 * 512]) > 0.05f && std::fabs(o1[2 * 512] - o0[2 * 512]) < 1e-4f);
+    }
+
+    // 5. Element Pan (dest 3), Element Fine Tune (dest 8), Element Cutoff (dest 9), stacking (key_box1 + key_box2 + box1)
+    {
+        const char* panSnd = "oscairn-sampler-sound/0\nsample s\npart key_box2_dst=3 key_box2_ratio=63\n"
+                             "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(panSnd, constant(48000, 16384), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o0 = r.run(1024);
+        CHECK(std::fabs(o0[2 * 512] - o0[2 * 512 + 1]) < 1e-4f);
+        r.core->setKeyPressure(0, 60, 1.0f);
+        const auto o1 = r.run(1024);
+        CHECK(std::fabs(o1[2 * 512 + 1]) > 0.05f && std::fabs(o1[2 * 512]) < 0.01f * std::fabs(o1[2 * 512 + 1]));
+    }
+    {
+        // Stacking: key_box1 (dest 8, +32 -> +50c) + key_box3 (dest 8, +32 -> +50c) = +100c at full pressure
+        // (box1_dst=68 on mod wheel +16 adds +25c -> +125c clamped to +100c span)
+        const char* fineSnd = "oscairn-sampler-sound/0\nsample s\n"
+                              "part key_box1_dst=8 key_box1_ratio=32 key_box3_dst=8 key_box3_ratio=32\n"
+                              "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(fineSnd, sine(48000, 440.0, 48000.0, 16384.0), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        r.core->setKeyPressure(0, 60, 1.0f);
+        const auto o = r.run(8192);
+        const double c = 1200.0 * std::log2(measureHz(o, 1024, 7168) / 440.0);
+        CHECK(std::fabs(c - 100.0) < 2.0);
+    }
+    {
+        // Element Cutoff (dest 9, ratio -64) attenuates a 4 kHz sine through LPF24 when pressed
+        const char* cutSnd = "oscairn-sampler-sound/0\nsample s\npart key_box4_dst=9 key_box4_ratio=-64\n"
+                             "element fil_type=0 fil_cutoff=1023 fil_resonance=0 ampeg_attack=0\n"
+                             "region key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        Rig r(cutSnd, sine(48000, 4000.0, 48000.0, 16384.0), 48000.f, 48000);
+        r.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o0 = r.run(4096);
+        float p0 = 0, p1 = 0;
+        for (int f = 2048; f < 4096; ++f) p0 = std::max(p0, std::fabs(o0[2 * f]));
+        r.core->setKeyPressure(0, 60, 1.0f);
+        const auto o1 = r.run(4096);
+        for (int f = 2048; f < 4096; ++f) p1 = std::max(p1, std::fabs(o1[2 * f]));
+        CHECK(p0 > 0.05f && p1 < 0.05f * p0);
+    }
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -3112,6 +3280,7 @@ int main() {
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
         {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod}, {"sweep_mod_and_boxes", sweepModAndBoxes}, {"issue90_small_gaps", issue90SmallGaps},
+        {"element_pan_switch", elementPanSwitch}, {"key_controller_sets", keyControllerSets},
     };
     for (auto& t : tests) {
         const int before = failures;

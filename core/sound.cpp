@@ -556,6 +556,13 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         else if (!((b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17))) add(0, int16_t(base), "a controller box source not built (foot switch, sequenced, envelope followers)", true);
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
     }
+    for (int k = 0; k < kMaxKeyBoxes; ++k) {
+        const int base = keyBoxPartParam(k);
+        const int16_t* b = d.part + base;
+        if (!b[0] || !b[1]) continue;
+        if (laws::keyBoxDest(b[0]) < 0) add(0, int16_t(base), "a key controller set destination this engine does not move", true);
+        else if (laws::boxCurve(b[3], b[4], b[5], b[6]) < 0) add(0, int16_t(base + 4), "a key controller set curve not measured", true);
+    }
     if (d.part[PartTuningScale] > 12) add(0, PartTuningScale, "user and library micro tuning tables are not built", true);
     // the part LFO: built for all six synth-internal destinations (64-69: level, pitch, cutoff, resonance, pan,
     // element LFO speed), every wave, the speeds (free, tempo synced and random speed), start phases, key-on resets,
