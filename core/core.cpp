@@ -167,7 +167,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
         const int dest = laws::boxDest(b[1]), curve = laws::boxCurve(b[4], b[5], b[6], b[7]);
         const bool src = (b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17);  // controllers, ribbon, knobs, switches
         if (dest < 0 || curve < 0 || !src || b[2] == 0) continue;
-        out.box[out.boxes++] = {uint8_t(k), uint8_t(b[0]), uint8_t(dest), int8_t(curve), b[2] == 127 ? 128.f : float(b[2]), b[3] ? 512.f : 1024.f};
+        out.box[out.boxes++] = {uint8_t(k), uint8_t(b[0]), uint8_t(dest), uint8_t(curve), b[2] == 127 ? 128.f : float(b[2]), b[3] ? 512.f : 1024.f};
     }
     // key controller sets 1-4 (driven by per-key polyphonic aftertouch; same curve/ratio/polarity law as boxes)
     out.keyBoxes = 0;
@@ -175,7 +175,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
         const int16_t* b = d.part + keyBoxPartParam(k);
         const int dest = laws::keyBoxDest(b[0]), curve = laws::boxCurve(b[3], b[4], b[5], b[6]);
         if (dest < 0 || curve < 0 || b[1] == 0) continue;
-        out.keyBox[out.keyBoxes++] = {uint8_t(k), uint8_t(dest), int8_t(curve), b[1] == 127 ? 128.f : float(b[1]), b[2] ? 512.f : 1024.f};
+        out.keyBox[out.keyBoxes++] = {uint8_t(k), uint8_t(dest), uint8_t(curve), b[1] == 127 ? 128.f : float(b[1]), b[2] ? 512.f : 1024.f};
     }
     out.select = false;
     for (uint32_t e = 0; e < d.elements; ++e) out.select |= d.element[e].v[TriggerMode] == 1 || d.element[e].v[TriggerMode] >= 3;
