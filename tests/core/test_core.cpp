@@ -1465,8 +1465,31 @@ static void boxCurves() {
     CHECK(laws::boxCurveAt(i, 516) == (laws::boxCurveAt(i, 512) + laws::boxCurveAt(i, 520)) / 2);
     CHECK(laws::boxCurve(0, 0, 5, 0) == 0 && laws::boxCurveAt(0, 516.5f) == 516.5f && laws::boxCurveAt(0, 1024) == 1024);  // linear
     const int c50 = laws::boxCurve(0, 5, 0, 0);
-    CHECK(c50 > 0 && laws::boxCurveAt(c50, 0) == 512 && laws::boxCurveAt(c50, laws::boxSource(32)) == 1024 && laws::boxCurveAt(c50, laws::boxSource(96)) == 0 && laws::boxCurveAt(c50, 1024) == 512);
-    CHECK(laws::boxCurve(0, 5, 1, 0) < 0 && laws::boxCurve(0, 2, 1, 1) < 0 && laws::boxCurve(1, 0, 8, 0) < 0);  // not measured
+    CHECK(c50 == 82 && laws::boxCurveAt(c50, 0) == 512 && laws::boxCurveAt(c50, laws::boxSource(32)) == 1024 && laws::boxCurveAt(c50, laws::boxSource(96)) == 0 && laws::boxCurveAt(c50, 1024) == 512);
+    // 63 additional bank-0 curves used across the stock sample parts (issue #88)
+    const struct { int type, p1, p2; long sum; } stockAdded[] = {
+        {1, 1, 0, 79181}, {1, 5, 0, 65249}, {1, 9, 0, 51501}, {1, 10, 0, 48731}, {2, 0, 0, 130048}, {2, 0, 1, 121820},
+        {2, 1, 0, 116736}, {2, 1, 1, 115387}, {2, 1, 3, 98931}, {2, 1, 4, 90702}, {2, 2, 4, 84280}, {2, 3, 0, 91136},
+        {2, 3, 2, 90992}, {2, 3, 3, 86062}, {2, 4, 0, 78848}, {2, 4, 2, 78193}, {2, 5, 0, 65536}, {2, 5, 3, 65321},
+        {2, 7, 0, 39936}, {2, 7, 1, 39860}, {2, 7, 4, 52774}, {2, 8, 0, 27648}, {2, 9, 0, 14336}, {2, 10, 0, 2045},
+        {3, 0, 0, 7772}, {3, 3, 0, 22291}, {3, 8, 0, 34739}, {3, 9, 0, 34528}, {3, 10, 0, 34432}, {4, 10, 0, 119761},
+        {5, 1, 0, 52052}, {5, 3, 0, 48046}, {5, 6, 0, 51795}, {5, 7, 0, 59826}, {6, 1, 0, 52529}, {6, 10, 0, 78770},
+        {8, 0, 0, 67802}, {8, 4, 0, 66609}, {11, 0, 0, 11264}, {11, 2, 0, 10240}, {11, 3, 0, 11264}, {11, 4, 0, 11264},
+        {11, 5, 0, 10240}, {11, 6, 0, 11264}, {11, 7, 0, 11264}, {11, 9, 0, 11264}, {12, 1, 0, 124011}, {12, 2, 0, 118084},
+        {12, 4, 0, 105837}, {13, 0, 0, 67762}, {13, 2, 0, 67694}, {13, 3, 0, 67592}, {13, 7, 0, 67445}, {13, 8, 0, 67458},
+        {13, 9, 0, 67358}, {14, 1, 0, 85943}, {15, 1, 0, 69997}, {15, 4, 0, 70179}, {16, 0, 0, 13181}, {16, 5, 0, 33449},
+        {18, 1, 0, 112254}, {18, 5, 0, 69191}, {19, 3, 0, 65230}};
+    for (size_t k = 0; k < sizeof stockAdded / sizeof stockAdded[0]; ++k) {
+        const auto& c = stockAdded[k];
+        const int id = laws::boxCurve(0, c.type, c.p1, c.p2);
+        long sum = 0;
+        for (int v = 0; v < 128 && id > 0; ++v) sum += long(laws::boxCurveAt(id, laws::boxSource(v)));
+        if (id != 83 + int(k) || sum != c.sum) { ++failures; std::printf("  curve (%d, %d, %d): id %d, sum %ld\n", c.type, c.p1, c.p2, id, sum); }
+    }
+    CHECK(at(3, 8, 0, 0) == 1024 && at(3, 8, 0, 32) == 588 && at(3, 8, 0, 127) == 0);
+    CHECK(at(19, 3, 0, 0) == 0 && at(19, 3, 0, 64) == 512 && at(19, 3, 0, 127) == 1024);
+    CHECK(laws::boxCurve(0, 19, 3, 0) == 145);  // >127: must not sign-overflow in Compiled::Box::curve
+    CHECK(laws::boxCurve(0, 5, 2, 0) < 0 && laws::boxCurve(0, 2, 0, 5) < 0 && laws::boxCurve(1, 0, 8, 0) < 0);  // not measured
     std::unique_ptr<SoundData> d(new SoundData);
     char err[256];
     CHECK(readText(kPad, *d, err, sizeof err));
@@ -1476,6 +1499,10 @@ static void boxCurves() {
     d->part[PartBox1Curve] = 5; d->part[PartBox1P1] = 0;
     CHECK(notCovered(*d, g, 16) == 0);
     d->part[PartBox1Curve] = 5; d->part[PartBox1P1] = 1;
+    CHECK(notCovered(*d, g, 16) == 0);
+    d->part[PartBox1Curve] = 19; d->part[PartBox1P1] = 3;
+    CHECK(notCovered(*d, g, 16) == 0);
+    d->part[PartBox1Curve] = 5; d->part[PartBox1P1] = 2;
     CHECK(notCovered(*d, g, 16) == 1 && g[0].param == PartBox1Curve && g[0].part);
 }
 

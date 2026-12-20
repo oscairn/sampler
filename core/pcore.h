@@ -210,11 +210,11 @@ struct Compiled {
     double noteCost = 0;              // estimated instructions a block of the costliest note (all its layers)
     // the controller boxes the core moves (laws::boxDest), in the part's order: number (0-31), source, destination,
     // curve; ratio (raw +127 as +128) and offset (1024 unipolar, 512 bipolar)
-    struct Box { uint8_t number, src, dest; int8_t curve; float ratio, off; };
+    struct Box { uint8_t number, src, dest, curve; float ratio, off; };
     uint8_t boxes = 0;
     Box box[kMaxBoxes];
     // key controller sets 1-4 (driven by per-key polyphonic aftertouch; same curve/ratio/polarity law as boxes)
-    struct KeyBox { uint8_t number, dest; int8_t curve; float ratio, off; };
+    struct KeyBox { uint8_t number, dest, curve; float ratio, off; };
     uint8_t keyBoxes = 0;
     KeyBox keyBox[kMaxKeyBoxes];
     bool elementPanSw = true;         // element pan switch (0: elements pan centred)
