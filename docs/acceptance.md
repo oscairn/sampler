@@ -551,7 +551,9 @@ read in cents against the take with the source at 0), the source a knob's stored
   16), and K30's amplitude points sit 0.3 dB below these at large depths and far below at small ones; both replaced. Hold-
   outs (batch A, ratio 32, knob 256 / 512 / 768 / 1023): 9.30 / 18.56 / 36.17 / 72.39 cents against the knots' 9.22 /
   18.44 / 35.97 / 71.95 (within 0.9 %); amplitude 5.14 and 12.14 dB against 5.14 and 12.13. Between the knots
-  interpolated (unverified). Negative amplitude ratios: not measured (reported).
+  interpolated (unverified). Negative amplitude ratios (measured on a sine wave): ratios -32 and -64 alone give no
+  amplitude modulation (0 dB swing); a -32 box cancels a +32 box linearly at mod wheel 0 / 64 / 127 (11.70 / 4.97 /
+  0.00 dB swing, matching net box outputs 4096 / 2048 / 0).
 - Per-box truncation, checked again on static knob values (`b_tr_*`): two, three or four boxes on the fine tune, each
   a fraction of a cent (knob 512 or 1023, ratio +1 or +2). Three boxes of 0.781 cent play 0.00 cents (summed then
   truncated: 2), three of 1.561 play 2.96 (4), two of 1.561 play 2.04 (3), three of 1.562 play 2.96 (4); single boxes

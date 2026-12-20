@@ -3,8 +3,8 @@
 // research repository's docs/params (from the instrument's published parameter list); the ids are the
 // sample-engine fork's oscairn_* opcode stems.
 // The part (sound-wide) parameters, X(enum, id, low, high, default), as params.inc.
-X(PartBendUp, "bend_up", 0, 24, 2)
-X(PartBendDown, "bend_down", -48, 0, -2)
+X(PartBendUp, "bend_up", -48, 24, 2)
+X(PartBendDown, "bend_down", -48, 24, -2)
 X(PartMono, "mono", 0, 1, 0)
 X(PartPortamento, "portamento", 0, 127, 0)   // the portamento time, 0 off (the converter writes the reference's time when both switches are on)
 X(PartVelDepth, "vel_depth", 0, 127, 64)     // the part's velocity sensitivity depth (64: as played)
@@ -337,3 +337,7 @@ X(PartBox32Bank, "box32_bank", 0, 25, 0)
 X(PartBox32Curve, "box32_curve", 0, 31, 0)
 X(PartBox32P1, "box32_p1", 0, 127, 5)
 X(PartBox32P2, "box32_p2", 0, 127, 0)
+// micro tuning: preset scales 0-12 (0 equal temperament, 1-5 pure/well temperaments, 6 quarter-tone shift,
+// 7 1/4 tone, 8 1/8 tone, 9 Indian, 10-12 Arabic 1-3) and root 0-11 (C-B); user/library tables 13-212 reported
+X(PartTuningScale, "tuning_scale", 0, 212, 0)
+X(PartTuningRoot, "tuning_root", 0, 11, 0)

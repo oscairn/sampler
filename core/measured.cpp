@@ -456,13 +456,18 @@ float partLfoHz(int speed) noexcept
     return std::exp2(-4.26258f + 0.124591f * float(speed));
 }
 
-float partLfoTempoRate(int raw) noexcept
+float tempoNoteBeats(int raw) noexcept
 {
-    // One cycle a note length, the reference's list (values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
+    // The reference's tempo-sync note-length list (values 5-24): 16th, 8th/3, 16th., 8th, 4th/3,
     // 8th., 4th, 2nd/3, 4th., 2nd, Whole/3, 2nd., 4thX4, 4thX5, 4thX6, 4thX7, 4thX8, 4thX16, 4thX32, 4thX64, in beats
     // (quarter notes). Below 5 reads as 5. Verified on the reference at 120 BPM (5, 8, 11, 14, 17, and 0/4 clamping to 5).
     static const float beats[20] = {0.25f, 1.0f / 3, 0.375f, 0.5f, 2.0f / 3, 0.75f, 1, 4.0f / 3, 1.5f, 2, 8.0f / 3, 3, 4, 5, 6, 7, 8, 16, 32, 64};
-    return 1.0f / beats[std::max(5, std::min(24, raw)) - 5];
+    return beats[std::max(5, std::min(24, raw)) - 5];
+}
+
+float partLfoTempoRate(int raw) noexcept
+{
+    return 1.0f / tempoNoteBeats(raw);
 }
 
 float partLfoRandomSpeedMul(int depth, uint32_t& state) noexcept
@@ -610,6 +615,42 @@ float fineKeyFollowCents(int fineRaw, int sens, int key) noexcept
     const int s = sens >= 63 ? 64 : sens;
     const int f = (fineRaw * 100) / 64;  // element fine tune in cents, truncated toward zero
     return float((f * s * (key - 60)) / 4096);
+}
+
+float microTuningCents(int scale, int root, int key) noexcept
+{
+    if (scale <= 0 || scale > 12) return 0.0f;
+    // Preset micro tuning scales 1-5 (Pure Major, Pure Minor, Werckmeister, Kirnberger, Valloti & Young) with
+    // root C: cents off equal temperament for each pitch class, A kept at 0 (measured on the reference, within 1 cent;
+    // a root rotates the table while keeping A at 0).
+    static const float kTuning[5][12] = {
+        {15.7f, -13.1f, 19.4f, 31.4f, 2.6f, 13.8f, -14.9f, 17.4f, -11.1f, 0.0f, 33.6f, 4.5f},
+        {15.6f, 49.0f, 19.4f, 31.5f, 2.5f, 13.5f, 47.1f, 17.3f, 29.2f, 0.0f, 33.6f, 4.3f},
+        {11.5f, 1.5f, 3.8f, 5.8f, 1.8f, 9.8f, -0.2f, 7.9f, 3.8f, 0.0f, 7.9f, 3.8f},
+        {10.5f, 0.5f, 3.8f, 4.6f, -4.0f, 8.3f, -0.1f, 6.7f, 2.7f, 0.0f, 6.8f, -2.1f},
+        {5.8f, -0.2f, 1.9f, 3.9f, -0.9f, 7.5f, -2.1f, 4.9f, 1.6f, 0.0f, 5.8f, -4.0f},
+    };
+    // Scale 9 (Indian): root-free cents off equal temperament for each pitch class.
+    static const float kIndian[12] = {
+        0.0f, -99.7f, -16.9f, -116.6f, -58.6f, 33.8f, -65.8f, -14.5f, -114.8f, -28.7f, -128.9f, -25.8f,
+    };
+    const int r = std::max(0, std::min(11, root));
+    auto rel = [r](int k) { int m = (k - r) % 12; return m < 0 ? m + 12 : m; };
+    if (scale >= 1 && scale <= 5) {
+        const float* t = kTuning[scale - 1];
+        return t[rel(key)] - t[rel(69)];
+    }
+    if (scale == 6) return 50.0f;
+    if (scale == 7) return 50.0f * float(72 - key);
+    if (scale == 8) return 75.0f * float(64 - key);
+    if (scale == 9) { int m = key % 12; return kIndian[m < 0 ? m + 12 : m]; }
+    // Scales 10-12 (Arabic 1-3): quarter-tone flat pitch classes relative to root, A kept at 0.
+    auto arabic = [scale](int c) {
+        if (scale == 10) return (c == 6 || c == 11) ? -50.0f : 0.0f;
+        if (scale == 11) return (c == 4 || c == 11) ? -50.0f : 0.0f;
+        return (c == 6) ? -50.0f : 0.0f;
+    };
+    return arabic(rel(key)) - arabic(rel(69));
 }
 
 }  // namespace laws

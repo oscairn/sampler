@@ -150,6 +150,8 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.bendUp = float(d.part[PartBendUp]);
     out.bendDown = float(d.part[PartBendDown]);
     out.detuneCents = laws::detuneCents(d.part[PartDetune]);
+    out.tuningScale = uint8_t(std::max(0, std::min(212, int(d.part[PartTuningScale]))));
+    out.tuningRoot = uint8_t(std::max(0, std::min(11, int(d.part[PartTuningRoot]))));
     out.velDepth = d.part[PartVelDepth]; out.velOffset = d.part[PartVelOffset];
     out.splitOutputs = d.part[PartSplitOutputs] != 0;
     out.multi = d.part[PartKeyAssign] != 0;
@@ -1165,9 +1167,14 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
         if (sl.layers >= kMaxLayers) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); continue; }  // the note's layer limit
         const int16_t* ev = s->element[r.element].v;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
-        // a key-on delay holds the layer back (time lengths only: a note length at the tempo is reported)
-        const int kod = std::max(0, std::min(127, int(ev[KeyOnDelay]) + noteOnSteps(*s, ev, sound, channel, laws::BoxKeyOnDelay)));
-        const int64_t delay = kod && !ev[KeyOnDelayNote] ? std::llround(laws::keyOnDelaySeconds(kod) * sr_) : 0;
+        // a key-on delay holds the layer back (note length at the host tempo when tempo sync is on, else time length)
+        int64_t delay = 0;
+        if (ev[KeyOnDelayNote]) {
+            delay = std::llround(double(laws::tempoNoteBeats(ev[KeyOnDelayNote])) * (60.0 / tempo_) * sr_);
+        } else {
+            const int kod = std::max(0, std::min(127, int(ev[KeyOnDelay]) + noteOnSteps(*s, ev, sound, channel, laws::BoxKeyOnDelay)));
+            if (kod) delay = std::llround(laws::keyOnDelaySeconds(kod) * sr_);
+        }
         if (delay > 0) {
             if (sl.layers + sl.pending < kMaxLayers) { sl.pendRegion[sl.pending] = uint16_t(i); sl.pendAt[sl.pending] = clock_ + delay; ++sl.pending; }
             continue;
@@ -1261,6 +1268,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
         : 100.0f * float(e[PitchKeyFollowCenter] - r.root) + laws::pitchKeyFollowCents(e[PitchKeyFollow]) * float(key - e[PitchKeyFollowCenter]);
     const float cents = pitchKey + float(r.tune) / 100.0f + 100.0f * float(r.transpose) + laws::pitchVelocityCents(e[PitchVelSens], vel)
                       + s.detuneCents + laws::fineKeyFollowCents(e[Fine], e[FineKeyFollow], key)
+                      + (s.kit || !s.tuningScale ? 0.0f : laws::microTuningCents(s.tuningScale, s.tuningRoot, key))
                       + (e[PitchRandom] ? laws::randomPitchCents(e[PitchRandom], (rand_ = rand_ * 1664525u + 1013904223u) >> 8) : 0.0f);
     const float ratio = std::pow(2.0f, cents / 1200.0f) * float(double(sv.rate) / sr_);
     v.baseStep = std::min<double>(ratio, kMaxStep);
@@ -2139,7 +2147,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
             const float w = ph < 0.25f ? -4.0f * ph : (ph < 0.75f ? 4.0f * ph - 2.0f : 4.0f - 4.0f * ph);
             if (oP > 32) lfoCents += 0.5f * laws::elfoPitchDepthCents(oP) * w;
             if (oA > 0) {
-                const float amp = laws::elfoAmpDepthDb(oA);  // shortcut: a negative amplitude depth plays none (not measured; reported)
+                const float amp = laws::elfoAmpDepthDb(oA);  // measured: negative net oA plays no modulation (and cancels positive boxes)
                 lfoGain = std::pow(10.0f, -amp * 2.0f * std::min(ph, 1.0f - ph) / 20.0f);
             }
             if (oF != 0 && p.plan.filter != Filter::Thru) {
