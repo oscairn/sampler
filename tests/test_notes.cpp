@@ -353,6 +353,56 @@ TEST(channel_pressure_moves_a_box) {
     if (!(std::fabs(lo) < 0.6 && std::fabs(hi - 98) < 0.6)) { ++g_failures; std::printf("  pressure: %.2f then %.2f cents, wanted 0 and 98\n", lo, hi); }
 }
 
+// MIDI polyphonic aftertouch (0xA0) and targeted CLAP CLAP_NOTE_EXPRESSION_PRESSURE drive key controller sets
+// per-key / per-voice, isolated from other held notes and separate from channel pressure (0xD0).
+TEST(poly_aftertouch_drives_key_controller_sets) {
+    auto cents = [](const std::vector<float>& v) {
+        const size_t from = v.size() - 24000;
+        size_t first = 0, last = 0;
+        unsigned n = 0;
+        for (size_t i = from + 1; i < v.size(); ++i)
+            if (v[i - 1] < 0 && v[i] >= 0) { if (!n++) first = i; last = i; }
+        if (n < 2) return 0.0;
+        return 1200 * std::log2((kRate * double(n - 1) / double(last - first)) / 261.625565);
+    };
+    // 1. MIDI 0xA0 moves key_box1 (dest 1 Part Pitch, ratio +16 -> +1024 cents at pressure 64); 0xD0 does not.
+    const std::string pitchSnd = "oscairn-sampler-sound/0\npart key_box1_dst=1 key_box1_ratio=16\nsample sine.osp\n"
+                                 "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\nregion key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    {
+        Inst a;
+        CHECK(a.load(stateWith(pitchSnd)));
+        a.block(128, {on(0, 1, 0, 60, 1.0)});
+        a.run(24000);
+        CHECK(std::fabs(cents(a.L)) < 1.0);
+        // Channel pressure 0xD0 must not move key controller sets
+        a.block(128, {midi(0, 0xd0, 127, 0)});
+        a.run(24000);
+        CHECK(std::fabs(cents(a.L)) < 1.0);
+        // Polyphonic aftertouch 0xA0 on key 60 at value 64 -> +1024 cents
+        a.block(128, {midi(0, 0xa0, 60, 64)});
+        a.run(24000);
+        CHECK(std::fabs(cents(a.L) - 1024.0) < 2.0);
+    }
+    // 2. Targeted CLAP_NOTE_EXPRESSION_PRESSURE drives key_box1 per-voice (isolated between notes 1 and 2).
+    const std::string lvlSnd = "oscairn-sampler-sound/0\npart key_box1_dst=2 key_box1_ratio=-64\nsample sine.osp\n"
+                               "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\nregion key=0-127 root=57 element=0 sample=0 loop=0-44100\n";
+    {
+        Inst a;
+        CHECK(a.load(stateWith(lvlSnd)));
+        a.block(128, {on(0, 1, 0, 60, 1.0), on(0, 2, 0, 72, 1.0)});
+        a.run(4800);
+        const float both = peak(a.L, a.L.size() - 1000);
+        clap_event_note_expression_t e{};
+        e.header = {sizeof e, 0, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_NOTE_EXPRESSION, 0};
+        e.expression_id = CLAP_NOTE_EXPRESSION_PRESSURE; e.note_id = 1; e.port_index = 0; e.channel = 0; e.key = 60; e.value = 1.0;
+        a.block(128, {bytes(e)});
+        a.run(4800);
+        const float one = peak(a.L, a.L.size() - 1000);
+        // Note 1 muted, note 2 still sounding (~half peak of two equal-amplitude sines)
+        CHECK(both > 0.01f && one > 0.35f * both && one < 0.70f * both);
+    }
+}
+
 // Pitch bend moves the pitch by the part's bend range (default +2 / -2 semitones): the played 220 Hz sine, measured from
 // its positive-going zero crossings over the last half second, is two semitones up at full bend up and two down at full
 // bend down; the mod wheel with no box assigned changes nothing.

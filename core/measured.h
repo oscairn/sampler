@@ -123,6 +123,7 @@ enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, 
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built
+int keyBoxDest(int reference) noexcept;  // key controller set destination (1-11 -> BoxDest; -1: not built)
 extern const int16_t kBoxSpan[kBoxDests];
 
 // ---- the part LFO ----

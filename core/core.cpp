@@ -159,6 +159,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.portaTime = uint8_t(d.part[PartPortamento]);
     out.portaFull = d.part[PartPortamentoMode] != 0;
     out.portaTimeMode = uint8_t(d.part[PartPortamentoTimeMode]);
+    out.elementPanSw = d.part[PartElementPanSw] != 0;
     // the controller boxes the core moves (the others are reported by notCovered)
     out.boxes = 0;
     for (int k = 0; k < kMaxBoxes; ++k) {
@@ -167,6 +168,14 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
         const bool src = (b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17);  // controllers, ribbon, knobs, switches
         if (dest < 0 || curve < 0 || !src || b[2] == 0) continue;
         out.box[out.boxes++] = {uint8_t(k), uint8_t(b[0]), uint8_t(dest), int8_t(curve), b[2] == 127 ? 128.f : float(b[2]), b[3] ? 512.f : 1024.f};
+    }
+    // key controller sets 1-4 (driven by per-key polyphonic aftertouch; same curve/ratio/polarity law as boxes)
+    out.keyBoxes = 0;
+    for (int k = 0; k < kMaxKeyBoxes; ++k) {
+        const int16_t* b = d.part + keyBoxPartParam(k);
+        const int dest = laws::keyBoxDest(b[0]), curve = laws::boxCurve(b[3], b[4], b[5], b[6]);
+        if (dest < 0 || curve < 0 || b[1] == 0) continue;
+        out.keyBox[out.keyBoxes++] = {uint8_t(k), uint8_t(dest), int8_t(curve), b[1] == 127 ? 128.f : float(b[1]), b[2] ? 512.f : 1024.f};
     }
     out.select = false;
     for (uint32_t e = 0; e < d.elements; ++e) out.select |= d.element[e].v[TriggerMode] == 1 || d.element[e].v[TriggerMode] >= 3;
@@ -187,6 +196,14 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
         else if (dst == laws::BoxLfoDepth2) lf.boxMask |= 2u;
         else if (dst == laws::BoxLfoDepth3) lf.boxMask |= 4u;
         lf.speedBox |= dst == laws::BoxLfoSpeed;
+    }
+    for (uint32_t b = 0; b < out.keyBoxes; ++b) {
+        const uint8_t dst = out.keyBox[b].dest;
+        out.elfoBoxes |= dst == laws::BoxElfoPitch || dst == laws::BoxElfoAmp;
+        out.partPitchBox |= dst == laws::BoxPartPitch;
+        out.panBox |= dst == laws::BoxPan;
+        out.elfoSpeedBox |= dst == laws::BoxElfoSpeed;
+        out.elfoFilterBox |= dst == laws::BoxElfoFilter;
     }
     const bool sync = d.part[PartLfoTempoSync] != 0;
     const float hz = sync ? 0.0f : laws::partLfoHz(d.part[PartLfoSpeed]);
@@ -1319,7 +1336,8 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     // alternate pan depth (measured, docs/acceptance.md (v)): the note's side, in raw steps in the same sum, one clamp
     const int alt = e[PanAlternate] ? laws::alternatePanSteps(e[PanAlternate], altSide) : 0;
     const int pscale = e[PanScaling] ? laws::scalingPanSteps(e[PanScaling], key) : 0;
-    v.panRaw = int16_t(std::max(1, std::min(127, e[AmpPan] + bankPan + panDraw + alt + pscale)));
+    const int elPan = s.elementPanSw ? (e[AmpPan] + panDraw + alt + pscale) : 64;
+    v.panRaw = int16_t(std::max(1, std::min(127, elPan + bankPan)));
     laws::balanceGains(v.panRaw, v.panL, v.panR);
     // the part LFO's slots here: the element's switch and depth ratio for each (the ratio measured to act on the cutoff only)
     for (int j = 0; j < s.lfo.slots; ++j) {
@@ -1405,7 +1423,7 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     for (int k = ES0; k < ES0 + 4; ++k) p.f[k][i] = 0;
     // the element LFO in reference mode, through the mod wheel's controller sets
     if (e[ElfoMode] == 0) { v.lfoPitchRatio = e[ElfoPitchRatio]; v.lfoAmpRatio = e[ElfoAmpRatio]; }
-    v.mods = s.boxes || v.lfoPitchRatio != 0 || v.lfoAmpRatio != 0 || offsetOn_[sl.sound];
+    v.mods = s.boxes || s.keyBoxes || v.lfoPitchRatio != 0 || v.lfoAmpRatio != 0 || offsetOn_[sl.sound];
     v.fresh = true;
     v.curCents = 1e30f; v.curPitch = 0;
     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
@@ -1418,13 +1436,22 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
 // envelopes enter theirs the first time.
 // A destination read when the note starts: its boxes (the element's switch for each) and the sound's offset, each
 // toward zero, the sum within +-span.
-int32_t Core::noteOnSteps(const Compiled& s, const int16_t* e, uint32_t sound, int ch, int dest) const {
+int32_t Core::noteOnSteps(const Compiled& s, const int16_t* e, uint32_t sound, int ch, int dest, float keyPressure) const {
     int32_t step = offset_[sound][dest];
     for (uint32_t b = 0; b < s.boxes; ++b) {
         const Compiled::Box& x = s.box[b];
         if (x.dest != dest || (e && !e[boxSwParam(x.number)])) continue;
         const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(sound, ch, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
         step += int32_t(o * float(laws::kBoxSpan[dest]) / 8192.0f);
+    }
+    if (keyPressure >= 0.0f && s.keyBoxes) {
+        const float kp = laws::boxSource(int(std::lround(keyPressure * 127.0f)));
+        for (uint32_t b = 0; b < s.keyBoxes; ++b) {
+            const Compiled::KeyBox& x = s.keyBox[b];
+            if (x.dest != dest || (e && !e[KeyBoxSw1 + x.number])) continue;
+            const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, kp) + x.off - 1024.0f) * x.ratio * 0.125f));
+            step += int32_t(o * float(laws::kBoxSpan[dest]) / 8192.0f);
+        }
     }
     return std::max<int32_t>(-laws::kBoxSpan[dest], std::min<int32_t>(laws::kBoxSpan[dest], step));
 }
@@ -1810,6 +1837,20 @@ void Core::setSource(int ch, int src, float x) {
     if (src == 2) pressure_[ch] = x; else if (src == 3) foot_[ch] = x; else if (src == 7) breath_[ch] = x; else return;
     for (auto& p : pool_) for (uint32_t i = 0; i < p.n; ++i) if (p.v[i].channel == ch) p.v[i].dirty = true;
 }
+void Core::setVoicePressure(uint32_t voice, float x) {
+    if (voice >= kMaxVoices || !slot_[voice].on || !std::isfinite(x)) return;
+    Slot& sl = slot_[voice];
+    sl.keyPressure = std::max(0.0f, std::min(1.0f, x));
+    for (int k = 0; k < sl.layers; ++k) {
+        Pool& p = pool_[sl.pool[k]];
+        for (uint32_t i = 0; i < p.n; ++i) if (p.v[i].id == sl.id[k]) { p.v[i].dirty = true; break; }
+    }
+}
+void Core::setKeyPressure(int ch, int key, float x) {
+    if (ch < 0 || ch >= 16 || key < 0 || key > 127 || !std::isfinite(x)) return;
+    for (uint32_t s = 0; s < kMaxVoices; ++s)
+        if (slot_[s].on && slot_[s].channel == ch && slot_[s].key == key) setVoicePressure(s, x);
+}
 void Core::setControl(uint32_t s, int src, float x) {
     if (s >= kMaxSounds || src < 0 || src >= kControls || !(x == x)) return;
     control_[s][src] = std::max(0.0f, std::min(1.0f, x));
@@ -2075,6 +2116,16 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
                 o = std::max(-8192.0f, std::min(8192.0f, o));
                 step[x.dest] += int32_t(o * float(laws::kBoxSpan[x.dest]) / 8192.0f);  // each box toward zero
             }
+            if (snd->keyBoxes) {
+                const float kp = laws::boxSource(int(std::lround(slot_[v.slot].keyPressure * 127.0f)));
+                for (uint32_t b = 0; b < snd->keyBoxes; ++b) {
+                    const Compiled::KeyBox& x = snd->keyBox[b];
+                    if (x.dest >= laws::kLiveDests || !e[KeyBoxSw1 + x.number]) continue;
+                    float o = (laws::boxCurveAt(x.curve, kp) + x.off - 1024.0f) * x.ratio * 0.125f;
+                    o = std::max(-8192.0f, std::min(8192.0f, o));
+                    step[x.dest] += int32_t(o * float(laws::kBoxSpan[x.dest]) / 8192.0f);
+                }
+            }
             bool changed = false;
             for (int k = 0; k < laws::kLiveDests; ++k) {
                 const int16_t m = int16_t(std::max<int32_t>(-laws::kBoxSpan[k], std::min<int32_t>(laws::kBoxSpan[k], step[k])));
@@ -2102,7 +2153,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
                 if (v.releasing) v.quiet = quietLevel(p, i);
             }
             if (snd->panBox || offsetOn_[v.sound]) {
-                panMoved = noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxPan);
+                panMoved = noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxPan, slot_[v.slot].keyPressure);
                 if (!(v.plfo & 1 << laws::LfoPan))
                     laws::balanceGains(std::max(1, std::min(127, int(v.panRaw) + panMoved)), v.panL, v.panR);
             }
@@ -2125,15 +2176,24 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
                 const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, boxSourceOf(v.sound, v.channel, x.src)) + x.off - 1024.0f) * x.ratio * 0.125f));
                 (x.dest == laws::BoxElfoPitch ? oP : oA) += o;
             }
+            if (snd->keyBoxes) {
+                const float kp = laws::boxSource(int(std::lround(slot_[v.slot].keyPressure * 127.0f)));
+                for (uint32_t b = 0; b < snd->keyBoxes; ++b) {
+                    const Compiled::KeyBox& x = snd->keyBox[b];
+                    if ((x.dest != laws::BoxElfoPitch && x.dest != laws::BoxElfoAmp) || !v.element[KeyBoxSw1 + x.number]) continue;
+                    const float o = std::max(-8192.0f, std::min(8192.0f, (laws::boxCurveAt(x.curve, kp) + x.off - 1024.0f) * x.ratio * 0.125f));
+                    (x.dest == laws::BoxElfoPitch ? oP : oA) += o;
+                }
+            }
         }
         if (snd && (snd->elfoFilterBox || offsetOn_[v.sound]))
-            oF = float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoFilter));
+            oF = float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoFilter, slot_[v.slot].keyPressure));
         const bool elfoSpeedMod = (v.plfo & 1 << laws::LfoElfoSpeed) != 0 || (snd && (snd->elfoSpeedBox || offsetOn_[v.sound]));
         if (oP > 32 || oA > 0 || oF != 0) {
             oP = std::min(8192.0f, oP); oA = std::min(8192.0f, oA);
             float ph;
             if (elfoSpeedMod) {
-                const float sp = plfoElfoSpeed + (snd ? float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoSpeed)) : 0.0f);
+                const float sp = plfoElfoSpeed + (snd ? float(noteOnSteps(*snd, v.element, v.sound, v.channel, laws::BoxElfoSpeed, slot_[v.slot].keyPressure)) : 0.0f);
                 const float hz = laws::elfoSpeedHz(mod.elfoHz, sp);
                 if (grid && !fresh && hz > 0.0f) {
                     const float next = p.f[ELFO_PH][i] + float(kSub) * hz / float(sr_);
@@ -2169,7 +2229,7 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         const float bend = bend_[v.channel];
         const Compiled* s = sound_[v.sound];
         const float bendCents = s ? (bend >= 0 ? bend * s->bendUp : -bend * s->bendDown) * 100.0f : 0.0f;
-        const float partPitch = snd && (snd->partPitchBox || offsetOn_[v.sound]) ? float(noteOnSteps(*snd, nullptr, v.sound, v.channel, laws::BoxPartPitch)) : 0.0f;
+        const float partPitch = snd && (snd->partPitchBox || offsetOn_[v.sound]) ? float(noteOnSteps(*snd, nullptr, v.sound, v.channel, laws::BoxPartPitch, slot_[v.slot].keyPressure)) : 0.0f;
         float pitch = pc + lfoCents + bendCents + partPitch + float(v.moved[laws::BoxCoarse] + v.moved[laws::BoxFine]);
         // portamento: the glide's cents less a step at each tick of the engine's glide clock since the voice started
         if (p.f[GLO][i] != 0) {

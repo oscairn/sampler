@@ -337,8 +337,13 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     void applyExpression(const clap_event_note_expression_t& e) {
         Base::applyExpression(e);
         if (e.port_index > 0) return;
-        if (e.expression_id == CLAP_NOTE_EXPRESSION_PRESSURE) {  // the channel's pressure (a box source)
+        if (e.expression_id == CLAP_NOTE_EXPRESSION_PRESSURE) {
+            if (!std::isfinite(e.value)) return;
             if (e.channel >= 0 && e.channel < 16) core->setSource(e.channel, 2, e.value);
+            if (e.note_id >= 0 || e.key >= 0) {
+                for (uint32_t i = 0; i < kVoices; ++i)
+                    if (matches(voices[i], e.note_id, e.key, e.channel)) core->setVoicePressure(i, e.value);
+            }
             return;
         }
         if (e.expression_id != CLAP_NOTE_EXPRESSION_VOLUME) return;
@@ -354,6 +359,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         if (kind == 0xb0 && e.data[1] == 2) core->setSource(int16_t(ch), 7, (e.data[2] & 127) / 127.0);
         if (kind == 0xb0 && e.data[1] == 11) core->setSource(int16_t(ch), 3, (e.data[2] & 127) / 127.0);
         if (kind == 0xd0) core->setSource(int16_t(ch), 2, (e.data[1] & 127) / 127.0);
+        if (kind == 0xa0) core->setKeyPressure(int16_t(ch), int16_t(e.data[1] & 127), (e.data[2] & 127) / 127.0);
         if (kind == 0xb0 && e.data[1] == 64) core->setSustain(int16_t(ch), (e.data[2] & 127) / 127.0);
         pedalHeld();
     }

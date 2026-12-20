@@ -41,8 +41,10 @@ extern const ParamDef kPartParamDefs[kPartParamCount];
 int findParam(const char* id, size_t length);      // -1 if none
 int findPartParam(const char* id, size_t length);  // -1 if none
 constexpr int kMaxBoxes = 32;  // controller boxes 1-32 (17-32 appended to params.inc / partparams.inc)
+constexpr int kMaxKeyBoxes = 4;  // key controller sets 1-4 (per-key polyphonic aftertouch)
 inline int boxSwParam(int k) noexcept { return k < 16 ? BoxSw1 + k : BoxSw17 + (k - 16); }
 inline int boxPartParam(int k) noexcept { return k < 16 ? PartBox1Src + 8 * k : PartBox17Src + 8 * (k - 16); }
+inline int keyBoxPartParam(int k) noexcept { return PartKeyBox1Dst + 7 * k; }
 
 // ---- the sound (format v1; v0 reads unchanged) ---------------------------------------------------
 constexpr uint16_t kFormatVersion = 1;
@@ -211,6 +213,11 @@ struct Compiled {
     struct Box { uint8_t number, src, dest; int8_t curve; float ratio, off; };
     uint8_t boxes = 0;
     Box box[kMaxBoxes];
+    // key controller sets 1-4 (driven by per-key polyphonic aftertouch; same curve/ratio/polarity law as boxes)
+    struct KeyBox { uint8_t number, dest; int8_t curve; float ratio, off; };
+    uint8_t keyBoxes = 0;
+    KeyBox keyBox[kMaxKeyBoxes];
+    bool elementPanSw = true;         // element pan switch (0: elements pan centred)
     bool elfoBoxes = false;           // a box drives the element LFO's pitch/amplitude depth
     bool partPitchBox = false, panBox = false, elfoSpeedBox = false, elfoFilterBox = false;
     bool portaBox = false, monoBox = false;
@@ -289,6 +296,10 @@ public:
     void setModWheel(int channel, float value);       // 0..1
     // A controller box source of the channel, 0..1: 2 channel pressure, 3 foot controller 1 (CC 11), 7 breath (CC 2)
     void setSource(int channel, int source, float value);
+    // Per-key polyphonic aftertouch (MIDI 0xAn), 0..1 (reset to 0 on note-on): drives key controller sets 1-4.
+    void setKeyPressure(int channel, int key, float value);
+    // Per-voice pressure (targeted CLAP note expression), 0..1: drives key controller sets 1-4 on one voice slot.
+    void setVoicePressure(uint32_t voice, float value);
     // A box source of the sound's own (the shell's parameters), 0..1: 6 the ribbon, 8-15 knobs 1-8, 16 and 17 switches 1 and 2
     void setControl(uint32_t sound, int source, float value);
     // A box destination moved from outside the boxes (the shell's parameter plus its modulation) in the destination's raw
@@ -358,6 +369,7 @@ private:
                   double lfoPhase = 0; int64_t lfoClock = -1; float lfoSpeedMul = 1.0f; uint32_t lfoRand = 1;
                   uint8_t altGroup = 0;  // drum kit: alternate (choke) group (0: none, 1..127)
                   bool rcvNoteOff = false, choked = false;  // drum kit: key receives note-off; slot already fading from a choke
+                  float keyPressure = 0;  // per-key polyphonic aftertouch (0..1, reset to 0 on note-on)
                   ModelConfig model{}; };  // latched from model_[sound] at note-on
     Pool& poolOf(const PlanDesc&);
     void free_(Pool&, uint32_t pos);
@@ -368,7 +380,7 @@ private:
     bool isMono_(const Compiled&, uint32_t sound, int channel) const;
     void releaseLayer(Pool&, uint32_t i, int32_t releaseIndex);
     float quietLevel(const Pool&, uint32_t i) const;
-    int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest) const;
+    int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest, float keyPressure = -1.0f) const;
     void noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel, int32_t vel2048, bool restart);
     void restartMono_(uint32_t sound, uint32_t ended);
     uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity, int otherNotesHeld);
