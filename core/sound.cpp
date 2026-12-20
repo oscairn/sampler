@@ -555,8 +555,8 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         if (laws::boxDest(b[1]) < 0) add(0, int16_t(base + 1), "a controller box destination this engine does not move yet", true);
         else if (!((b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17))) add(0, int16_t(base), "a controller box source not built (foot switch, sequenced, envelope followers)", true);
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
-        else if (b[1] == 65 && b[2] < 0) add(0, int16_t(base + 2), "a negative ratio on the element LFO's amplitude depth is not measured", true);
     }
+    if (d.part[PartTuningScale] > 12) add(0, PartTuningScale, "user and library micro tuning tables are not built", true);
     // the part LFO: built for all six synth-internal destinations (64-69: level, pitch, cutoff, resonance, pan,
     // element LFO speed), every wave, the speeds (free, tempo synced and random speed), start phases, key-on resets,
     // delay, fade in, hold, fade out and the slots' element switches; insertion effect destinations are host-owned
@@ -578,8 +578,6 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
         if (type != 9 && type != 18 && type != 21 && filterOf(type) == Filter::Thru)
             add(uint16_t(e), FilType, "an unsupported filter type");
         if (v[ElfoMode] == 1) add(uint16_t(e), ElfoMode, "the element LFO's own settings (settings mode) are not built");
-        if (v[ElfoMode] == 0 && v[ElfoAmpRatio] < 0) add(uint16_t(e), ElfoAmpRatio, "a negative element LFO amplitude ratio is not measured");
-        if (v[KeyOnDelayNote]) add(uint16_t(e), KeyOnDelayNote, "a key-on delay of a note length at the tempo is not built");
     }
     return n;
 }
