@@ -2922,7 +2922,7 @@ static void sweepModAndBoxes() {
         CHECK(boosted32 > base * 1.5 && std::fabs(muted32 - base) < 1e-6);
         std::unique_ptr<SoundData> d(new SoundData);
         char err[256];
-        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box20_src=1 box20_dst=70 box20_ratio=16\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box20_src=1 box20_dst=377 box20_ratio=16\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
         Gap g[8];
         CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartBox20Dst);
         CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box20_src=1 box20_dst=62 box20_ratio=16\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
@@ -3295,6 +3295,119 @@ void keyControllerSets() {
     }
 }
 
+void pegFegTimeBoxDests() {
+    // 1. Mapping and spans for PEG time destinations (70-74) and FEG hold time (80)
+    CHECK(laws::boxDest(70) == laws::BoxPegHold && laws::kBoxSpan[laws::BoxPegHold] == 128);
+    CHECK(laws::boxDest(71) == laws::BoxPegAttack && laws::kBoxSpan[laws::BoxPegAttack] == 128);
+    CHECK(laws::boxDest(72) == laws::BoxPegDecay1 && laws::kBoxSpan[laws::BoxPegDecay1] == 128);
+    CHECK(laws::boxDest(73) == laws::BoxPegDecay2 && laws::kBoxSpan[laws::BoxPegDecay2] == 128);
+    CHECK(laws::boxDest(74) == laws::BoxPegRelease && laws::kBoxSpan[laws::BoxPegRelease] == 128);
+    CHECK(laws::boxDest(80) == laws::BoxFegHold && laws::kBoxSpan[laws::BoxFegHold] == 128);
+
+    // 2. Coverage: 70-74 and 80 clear notCovered(); host-owned VCM Rotary (377-392) and
+    //    host-owned Part LFO insertion effect destinations (0, 32, 41) remain reported;
+    //    all 6 synth-internal Part LFO destinations (64-69) clear notCovered() on slots 1-3.
+    std::unique_ptr<SoundData> d(new SoundData);
+    char err[128];
+    Gap g[8];
+    for (int dst : {70, 71, 72, 73, 74, 80}) {
+        char txt[256];
+        std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart box1_dst=%d box1_ratio=32\nelement\nregion element=0 sample=0\n", dst);
+        CHECK(readText(txt, *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+    }
+    for (int dst : {377, 378, 379, 381, 392}) {
+        char txt[256];
+        std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart box1_dst=%d box1_ratio=32\nelement\nregion element=0 sample=0\n", dst);
+        CHECK(readText(txt, *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartBox1Dst);
+    }
+    for (int slot = 1; slot <= 3; ++slot) {
+        for (int dst = 64; dst <= 69; ++dst) {
+            char txt[256];
+            std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart plfo_dst%d=%d plfo_depth%d=32\nelement\nregion element=0 sample=0\n", slot, dst, slot);
+            CHECK(readText(txt, *d, err, sizeof err));
+            CHECK(notCovered(*d, g, 8) == 0);
+        }
+        for (int dst : {0, 32, 41}) {
+            char txt[256];
+            std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart plfo_dst%d=%d plfo_depth%d=32\nelement\nregion element=0 sample=0\n", slot, dst, slot);
+            CHECK(readText(txt, *d, err, sizeof err));
+            CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartLfoDst1 + 2 * (slot - 1));
+        }
+    }
+
+    auto maxDiff = [](const std::vector<float>& a, const std::vector<float>& b) {
+        float m = 0;
+        for (size_t i = 0; i < std::min(a.size(), b.size()); ++i) m = std::max(m, std::fabs(a[i] - b[i]));
+        return m;
+    };
+
+    // 3. Playback equivalence: each note-on PEG time box (70-73) at base 32, ratio +32, wheel 64 (+32 -> 64)
+    //    matches static 64 sample-for-sample and differs from static 32.
+    const auto tone = sine(48000, 440.0, 48000.0, 16384.0);
+    struct PegCase { int dst; const char* param; const char* rest; };
+    const PegCase pegCases[] = {
+        {70, "pitcheg_hold", "pitcheg_attack=0 pitcheg_decay1=0 pitcheg_decay2=0 pitcheg_release=0 pitcheg_hold_level=192 pitcheg_attack_level=128 pitcheg_decay1_level=128 pitcheg_decay2_level=128 pitcheg_release_level=128"},
+        {71, "pitcheg_attack", "pitcheg_hold=0 pitcheg_decay1=0 pitcheg_decay2=0 pitcheg_release=0 pitcheg_hold_level=128 pitcheg_attack_level=192 pitcheg_decay1_level=192 pitcheg_decay2_level=192 pitcheg_release_level=192"},
+        {72, "pitcheg_decay1", "pitcheg_hold=0 pitcheg_attack=0 pitcheg_decay2=0 pitcheg_release=0 pitcheg_hold_level=128 pitcheg_attack_level=192 pitcheg_decay1_level=128 pitcheg_decay2_level=128 pitcheg_release_level=128"},
+        {73, "pitcheg_decay2", "pitcheg_hold=0 pitcheg_attack=0 pitcheg_decay1=0 pitcheg_release=0 pitcheg_hold_level=192 pitcheg_attack_level=192 pitcheg_decay1_level=192 pitcheg_decay2_level=128 pitcheg_release_level=128"},
+    };
+    for (const auto& c : pegCases) {
+        char s32[512], s64[512], bx[512];
+        std::snprintf(s32, sizeof s32, "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 pitcheg_depth=32 %s=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", c.param, c.rest);
+        std::snprintf(s64, sizeof s64, "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 pitcheg_depth=32 %s=64 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", c.param, c.rest);
+        std::snprintf(bx, sizeof bx, "oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=%d box1_ratio=32\nelement fil_type=18 ampeg_attack=0 pitcheg_depth=32 %s=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", c.dst, c.param, c.rest);
+        Rig r32(s32, tone, 48000.f, 48000), r64(s64, tone, 48000.f, 48000), rbx(bx, tone, 48000.f, 48000);
+        rbx.core->setModWheel(0, 64.0f / 127.0f);
+        r32.core->noteOn(0, 0, 0, 60, 1.0f);
+        r64.core->noteOn(0, 0, 0, 60, 1.0f);
+        rbx.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o32 = r32.run(16384), o64 = r64.run(16384), obx = rbx.run(16384);
+        CHECK(maxDiff(obx, o64) < 1e-6f);
+        CHECK(maxDiff(obx, o32) > 0.05f);
+    }
+
+    // 4. Destination 74 (PEG Release Time): read at note-off (wheel moved from 0 to 64 while note holds -> matches static 64)
+    {
+        const char* rest = "pitcheg_depth=32 pitcheg_hold=0 pitcheg_attack=0 pitcheg_decay1=0 pitcheg_decay2=0 pitcheg_hold_level=192 pitcheg_attack_level=192 pitcheg_decay1_level=192 pitcheg_decay2_level=192 pitcheg_release_level=128";
+        char s32[512], s64[512], bx[512];
+        std::snprintf(s32, sizeof s32, "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 ampeg_release=105 pitcheg_release=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        std::snprintf(s64, sizeof s64, "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 ampeg_release=105 pitcheg_release=64 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        std::snprintf(bx, sizeof bx, "oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=74 box1_ratio=32\nelement fil_type=18 ampeg_attack=0 ampeg_release=105 pitcheg_release=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        Rig r32(s32, tone, 48000.f, 48000), r64(s64, tone, 48000.f, 48000), rbx(bx, tone, 48000.f, 48000);
+        rbx.core->setModWheel(0, 0.0f);  // wheel at 0 on note-on
+        r32.core->noteOn(0, 0, 0, 60, 1.0f);
+        r64.core->noteOn(0, 0, 0, 60, 1.0f);
+        rbx.core->noteOn(0, 0, 0, 60, 1.0f);
+        r32.run(2048); r64.run(2048); rbx.run(2048);
+        rbx.core->setModWheel(0, 64.0f / 127.0f);  // raise wheel before note-off
+        r32.core->noteOff(0); r64.core->noteOff(0); rbx.core->noteOff(0);
+        const auto o32 = r32.run(16384), o64 = r64.run(16384), obx = rbx.run(16384);
+        CHECK(maxDiff(obx, o64) < 1e-6f);
+        CHECK(maxDiff(obx, o32) > 0.05f);
+    }
+
+    // 5. Destination 80 (FEG Hold Time): base 32, ratio +32, wheel 64 (+32 -> 64) matches static 64
+    {
+        std::vector<int16_t> saw(48000);
+        for (int i = 0; i < 48000; ++i) saw[i] = int16_t((((i * 220) % 48000) / 24000.0 - 1.0) * 16384.0);
+        const char* rest = "fil_type=0 fil_cutoff=200 fil_resonance=0 fileg_depth=63 fileg_attack=0 fileg_decay1=0 fileg_decay2=0 fileg_release=0 fileg_hold_level=255 fileg_attack_level=0 fileg_decay1_level=0 fileg_decay2_level=0 fileg_release_level=0";
+        char s32[512], s64[512], bx[512];
+        std::snprintf(s32, sizeof s32, "oscairn-sampler-sound/0\nsample s\nelement ampeg_attack=0 fileg_hold=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        std::snprintf(s64, sizeof s64, "oscairn-sampler-sound/0\nsample s\nelement ampeg_attack=0 fileg_hold=64 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        std::snprintf(bx, sizeof bx, "oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=80 box1_ratio=32\nelement ampeg_attack=0 fileg_hold=32 %s\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", rest);
+        Rig r32(s32, saw, 48000.f, 48000), r64(s64, saw, 48000.f, 48000), rbx(bx, saw, 48000.f, 48000);
+        rbx.core->setModWheel(0, 64.0f / 127.0f);
+        r32.core->noteOn(0, 0, 0, 60, 1.0f);
+        r64.core->noteOn(0, 0, 0, 60, 1.0f);
+        rbx.core->noteOn(0, 0, 0, 60, 1.0f);
+        const auto o32 = r32.run(16384), o64 = r64.run(16384), obx = rbx.run(16384);
+        CHECK(maxDiff(obx, o64) < 1e-6f);
+        CHECK(maxDiff(obx, o32) > 0.01f);
+    }
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -3307,7 +3420,7 @@ int main() {
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
         {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod}, {"sweep_mod_and_boxes", sweepModAndBoxes}, {"issue90_small_gaps", issue90SmallGaps},
-        {"element_pan_switch", elementPanSwitch}, {"key_controller_sets", keyControllerSets},
+        {"element_pan_switch", elementPanSwitch}, {"key_controller_sets", keyControllerSets}, {"peg_feg_time_box_dests", pegFegTimeBoxDests},
     };
     for (auto& t : tests) {
         const int before = failures;

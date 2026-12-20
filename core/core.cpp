@@ -1367,14 +1367,14 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     a.last = clock_ - 1;
     ampEnter(a, AmpEnv::Attack, sr_, mod);
     // the pitch envelope (37.5 cents a step) and the filter envelope (75)
-    // base: the element's hold time; atkBox/dcyBox/dcy2Box: the note-on steps of the boxes on the filter envelope's
-    // attack, decay 1 and decay 2 times (destinations 81, 82 and 83; 0 for the pitch envelope, which has none)
-    auto cenv = [&](CentsEnv& c, int base, int depthValue, int velDepth, int curve, int segs, int vt, int kt, int ktc, float perStep, float& scale, int atkBox, int dcyBox, int dcy2Box) {
+    // base: the element's hold time; holdBox/atkBox/dcyBox/dcy2Box: the note-on steps of the boxes on the envelope's
+    // hold, attack, decay 1 and decay 2 times (FEG: 80-83; PEG: 70-73)
+    auto cenv = [&](CentsEnv& c, int base, int depthValue, int velDepth, int curve, int segs, int vt, int kt, int ktc, float perStep, float& scale, int holdBox, int atkBox, int dcyBox, int dcy2Box) {
         scale = laws::filterDepthVelocityFactor(e[velDepth], e[curve], vel);
         int32_t t[5] = {e[base], e[base + 1], e[base + 2], e[base + 3], e[base + 4]};
         // the boxes' steps, each toward zero and the sum within +-span (noteOnSteps), added to the element's time and
         // clamped before the time scaling, as the reference clamps the element byte plus its box sum
-        t[1] = clampIndex(t[1] + atkBox); t[2] = clampIndex(t[2] + dcyBox); t[3] = clampIndex(t[3] + dcy2Box);
+        t[0] = clampIndex(t[0] + holdBox); t[1] = clampIndex(t[1] + atkBox); t[2] = clampIndex(t[2] + dcyBox); t[3] = clampIndex(t[3] + dcy2Box);
         if (e[vt] != 0 || e[kt] != 0) {
             laws::TimeScaling s2{e[segs], e[vt], e[kt], e[ktc], 127};  // shortcut (the fork's): the release gets the whole key shift
             const laws::TimeShifts h = laws::timeShifts(s2, key, vel);
@@ -1391,10 +1391,14 @@ void Core::startLayer(uint32_t voice, const Compiled& s, uint32_t ri, int key, i
     v.feg.filter = true;
     const int fegDepth = std::max(-64, std::min(63, e[FilEgDepth] + noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDepth)));
     cenv(v.feg, FilEgHold, fegDepth, FilEgVelDepth, FilEgVelDepthCurve, FilEgVelTimeSegments, FilEgVelTime, FilEgKeyTime, FilEgKeyTimeCenter, 75.0f, fs,
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxFegHold),
          noteOnSteps(s, e, sl.sound, channel, laws::BoxFegAttack), noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay1),
-         noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay2));  // the filter envelope's decay 2 time (destination 83)
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxFegDecay2));  // filter envelope hold/attack/decay 1/decay 2 (80-83)
     const int pegDepth = std::max(-64, std::min(63, e[PitchEgDepth] + noteOnSteps(s, e, sl.sound, channel, laws::BoxPegDepth)));
-    cenv(v.peg, PitchEgHold, pegDepth, PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps, 0, 0, 0);
+    cenv(v.peg, PitchEgHold, pegDepth, PitchEgVelDepth, PitchEgVelDepthCurve, PitchEgVelTimeSegments, PitchEgVelTime, PitchEgKeyTime, PitchEgKeyTimeCenter, 37.5f, ps,
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxPegHold),
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxPegAttack), noteOnSteps(s, e, sl.sound, channel, laws::BoxPegDecay1),
+         noteOnSteps(s, e, sl.sound, channel, laws::BoxPegDecay2));  // pitch envelope hold/attack/decay 1/decay 2 (70-73)
     v.pegScale = ps;
     // the filter: cutoff with key follow and velocity
     const float keyCents = float(e[FilKeyFollow] - 64) * 3.125f * float(key - 60) + laws::cutoffVelocityCents(e[FilCutoff], e[FilVelSens], vel);
@@ -1548,11 +1552,13 @@ void Core::releaseLayer(Pool& p, uint32_t i, int32_t index) {
     float* f[5] = {p.f[G], p.f[M], p.f[A], p.f[LO], p.f[HI]};
     ampFields(v.amp, f, int(i));
     if (!v.releasing) {
-        // the filter envelope's release time (destination 84), read now as the amplitude envelope's release is: the
-        // box set's slots sum, are added to the element's byte and clamp to 0..127, at the key-off
+        // the filter and pitch envelopes' release times (destinations 84 and 74), read at the key-off as the
+        // amplitude envelope's release is: the box set's slots sum, are added to the element's byte and clamp to 0..127
         if (const Compiled* s = sound_[v.sound])
-            if (s->boxes || offsetOn_[v.sound])
+            if (s->boxes || offsetOn_[v.sound]) {
                 v.feg.time[4] = std::max(0, std::min(127, v.feg.time[4] + noteOnSteps(*s, v.element, v.sound, v.channel, laws::BoxFegRelease)));
+                v.peg.time[4] = std::max(0, std::min(127, v.peg.time[4] + noteOnSteps(*s, v.element, v.sound, v.channel, laws::BoxPegRelease)));
+            }
         for (CentsEnv* c : {&v.feg, &v.peg}) {
             centsAdvance(*c, clock_ - 1, sr_);
             if (c->stage != CentsEnv::Release && c->stage != CentsEnv::Done) centsEnter(*c, CentsEnv::Release, sr_);

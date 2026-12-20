@@ -115,11 +115,11 @@ float boxCurveAt(int curve, float c) noexcept;
 // mod wheel's element LFO ratios, into elfoPitchDepthCents / elfoAmpDepthDb.
 // The filter envelope's attack and decay 1 times (destinations 81 and 82) take raw index steps (span 128), read at
 // note-on: the box set's slots sum and clamp to -128..127, and the sum is added to the element's time byte.
-// The amplitude envelope's decay 1 and decay 2 times (76 and 77) and the filter envelope's decay 2 time (83) take raw
-// index steps (span 128), read at note-on and added to the element's bytes, each sum clamped to 0..127. The filter
-// envelope's release time (84) takes raw index steps (span 128), read at the note-off, added to the element's byte, the
-// sum clamped to 0..127.
-enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, BoxPortaTime, BoxMonoPoly, BoxPartPitch, BoxLfoSpeed, BoxLfoDepth2, BoxLfoDepth3, BoxPan, BoxElfoSpeed, BoxElfoFilter, BoxKeyOnDelay, BoxPegDepth, kBoxDests };
+// The amplitude envelope's decay 1 and decay 2 times (76 and 77), the pitch envelope's hold, attack, decay 1 and
+// decay 2 times (70-73), and the filter envelope's hold and decay 2 times (80 and 83) take raw index steps (span 128),
+// read at note-on and added to the element's bytes, each sum clamped to 0..127. The pitch and filter envelopes' release
+// times (74 and 84) take raw index steps (span 128), read at the note-off, added to the element's byte, clamped to 0..127.
+enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, BoxHpf, BoxFegDepth, BoxElfoPitch, BoxElfoAmp, BoxAegAttack, BoxAegRelease, BoxLfoDepth1, BoxFegAttack, BoxFegDecay1, BoxAegDecay1, BoxAegDecay2, BoxFegDecay2, BoxFegRelease, BoxPortaTime, BoxMonoPoly, BoxPartPitch, BoxLfoSpeed, BoxLfoDepth2, BoxLfoDepth3, BoxPan, BoxElfoSpeed, BoxElfoFilter, BoxKeyOnDelay, BoxPegDepth, BoxPegHold, BoxPegAttack, BoxPegDecay1, BoxPegDecay2, BoxPegRelease, BoxFegHold, kBoxDests };
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built
