@@ -57,7 +57,7 @@ double eqPeakQ(int raw) noexcept;
 
 // ---- the element LFO's depth (reference mode) ----
 // Peak to peak, from the box output o driving it (o = c x ratio / 8, any source; the mod wheel's elfo_pitch_ratio and
-// elfo_amp_ratio as boxes): the pitch in cents (nothing for o <= 32, and for a negative o), the amplitude in dB.
+// elfo_amp_ratio as boxes): the pitch in cents (nothing for o <= 32, and for a negative o), the amplitude in dB (nothing for o <= 0).
 float elfoPitchDepthCents(float o) noexcept;
 float elfoAmpDepthDb(float o) noexcept;
 // Element LFO rate in Hz at a base rate and raw speed offset steps (box 63 and part LFO destination 69).
@@ -132,6 +132,8 @@ extern const int16_t kBoxSpan[kBoxDests];
 enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, LfoElfoSpeed, kLfoDests };
 int lfoDest(int reference) noexcept;  // -1: not built
 float partLfoHz(int speed) noexcept;  // cycles a second at a speed (0: no motion)
+// Note length in beats (quarter notes) for the reference's tempo-sync list (5-24: 16th ... 4thX64; below 5 reads as 5).
+float tempoNoteBeats(int raw) noexcept;
 // The tempo-synced oscillator's rate, in cycles a beat (a quarter note): one cycle a note length of the reference's list
 // (`plfo_tempo_speed` 5-24: 16th ... 4thX64; 11, the default, a quarter note). Verified on the reference at 120 BPM
 // (values 5, 8, 11, 14, 17, and clamping below 5 to 16th).
@@ -166,6 +168,9 @@ int scalingPanSteps(int depth, int key) noexcept;
 float detuneCents(int raw) noexcept;
 // Fine tune key follow scaling sensitivity (-64..+63; +63 acts as +64): scales the element's fine tune about key 60.
 float fineKeyFollowCents(int fineRaw, int sens, int key) noexcept;
+// Micro tuning (scale 0-212, root 0-11) at a key: cents off equal temperament (0 for equal temperament and
+// user/library tables 13-212; scales 1-5 and 10-12 keep A4/key 69 at 0 cents).
+float microTuningCents(int scale, int root, int key) noexcept;
 
 }  // namespace laws
 }  // namespace pcm

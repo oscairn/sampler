@@ -2970,6 +2970,136 @@ static void sweepModAndBoxes() {
     }
 }
 
+// Issue #90: key-on delay of a note length at tempo, negative element LFO amplitude ratio,
+// micro tuning preset scales 1-12, and pitch bend range -48..+24 (upper and lower).
+static void issue90SmallGaps() {
+    std::unique_ptr<SoundData> d(new SoundData);
+    char err[256];
+    Gap g[8];
+
+    // 1. Key-on delay of a note length at tempo (keyon_delay_note 5-21)
+    {
+        for (int nl : {5, 8, 11, 14, 17, 21}) {
+            char txt[256];
+            std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\nelement keyon_delay_note=%d\nregion element=0 sample=0\n", nl);
+            CHECK(readText(txt, *d, err, sizeof err));
+            CHECK(notCovered(*d, g, 8) == 0);
+        }
+        auto onsetOf = [](int noteLen, double bpm, bool releaseEarly) {
+            char txt[256];
+            std::snprintf(txt, sizeof txt,
+                "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 keyon_delay_note=%d\n"
+                "region key=0-127 root=60 loop=0-48000 element=0 sample=0\n", noteLen);
+            Rig r(txt, constant(48000, 16384), 48000.f, 48000);
+            r.core->setTempo(bpm);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            if (releaseEarly) {
+                r.run(1000);
+                r.core->noteOff(0);
+            }
+            const auto o = r.run(10000);
+            for (size_t f = 0; f < o.size() / 2; ++f)
+                if (std::fabs(o[2 * f]) > 1e-4f) return int(f);
+            return -1;
+        };
+        // 16th note (5) = 0.25 beats: 6000 frames at 120 BPM / 48 kHz, 3000 frames at 240 BPM / 48 kHz
+        CHECK(std::abs(onsetOf(5, 120.0, false) - 6000) <= 2);
+        CHECK(std::abs(onsetOf(5, 240.0, false) - 3000) <= 2);
+        // Releasing before the delay expires cancels the pending layer
+        CHECK(onsetOf(5, 120.0, true) == -1);
+    }
+
+    // 2. Negative element LFO amplitude ratio (elfo_amp_ratio < 0 and box dst 65 ratio < 0)
+    {
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\nelement elfo_amp_ratio=-32\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart box1_src=1 box1_dst=65 box1_ratio=-32\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+
+        auto swingRatio = [](const char* snd, float knob1, float wheel) {
+            Rig r(snd, constant(48000, 16384), 48000.f, 48000);
+            r.core->setControl(0, 8, knob1);
+            r.core->setModWheel(0, wheel);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(24000);  // 0.5 s (> 2 cycles at 4.848 Hz)
+            float hi = 0.0f, lo = 1e9f;
+            for (size_t f = 2000; f < o.size() / 2; ++f) {
+                const float a = std::fabs(o[2 * f]);
+                if (a > hi) hi = a;
+                if (a < lo) lo = a;
+            }
+            return lo > 1e-6f ? hi / lo : 1e9f;
+        };
+        // Standalone negative elfo_amp_ratio gives no amplitude modulation
+        const char* negElfo = "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0 elfo_amp_ratio=-32\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        CHECK(swingRatio(negElfo, 0.5f, 1.0f) < 1.02f);
+        // Negative box on dst 65 cancels positive box on dst 65 linearly
+        const char* cancelBox = "oscairn-sampler-sound/0\nsample s\n"
+            "part knob1=1023 box1_src=8 box1_dst=65 box1_ratio=32 box2_src=1 box2_dst=65 box2_ratio=-32\n"
+            "element fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        CHECK(swingRatio(cancelBox, 1.0f, 0.0f) > 3.0f);
+        CHECK(swingRatio(cancelBox, 1.0f, 1.0f) < 1.02f);
+    }
+
+    // 3. Micro tuning preset scales 1-12 (user/library tables 13-212 reported)
+    {
+        for (int sc = 0; sc <= 12; ++sc) {
+            char txt[256];
+            std::snprintf(txt, sizeof txt, "oscairn-sampler-sound/0\nsample s\npart tuning_scale=%d tuning_root=4\nelement\nregion element=0 sample=0\n", sc);
+            CHECK(readText(txt, *d, err, sizeof err));
+            CHECK(notCovered(*d, g, 8) == 0);
+        }
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart tuning_scale=13\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 1 && g[0].part && g[0].param == PartTuningScale);
+
+        CHECK(std::fabs(laws::microTuningCents(1, 0, 60) - 15.7f) < 0.05f);
+        CHECK(std::fabs(laws::microTuningCents(1, 0, 69)) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(1, 4, 60) - (-24.9f)) < 0.05f);
+        CHECK(std::fabs(laws::microTuningCents(6, 5, 66) - 50.0f) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(7, 0, 60) - 600.0f) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(8, 7, 84) - (-1500.0f)) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(9, 4, 61) - (-99.7f)) < 0.05f);
+        CHECK(std::fabs(laws::microTuningCents(10, 3, 60) - 50.0f) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(10, 3, 69)) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(12, 9, 63) - (-50.0f)) < 0.01f);
+        CHECK(std::fabs(laws::microTuningCents(13, 0, 62)) < 0.01f);
+
+        auto measureHz = [](const char* snd, float bend) {
+            Rig r(snd, sine(48000, 440.0, 48000.0, 16384.0), 48000.f, 48000);
+            r.core->setPitchBend(0, bend);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const auto o = r.run(12000);
+            int first = -1, last = -1, zc = 0;
+            for (int f = 1000; f < 11000; ++f)
+                if (o[2 * (f - 1)] <= 0.0f && o[2 * f] > 0.0f) {
+                    if (first < 0) first = f;
+                    last = f;
+                    ++zc;
+                }
+            return zc > 2 ? 48000.0 * double(zc - 1) / double(last - first) : 0.0;
+        };
+        const double baseHz = measureHz(
+            "oscairn-sampler-sound/0\nsample s\nelement fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", 0.0f);
+        // Scale 7 (1/4 tone) at key 60 shifts +600 cents (sqrt(2) * baseHz)
+        const double qtoneHz = measureHz(
+            "oscairn-sampler-sound/0\nsample s\npart tuning_scale=7\nelement fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n", 0.0f);
+        CHECK(std::fabs(1200.0 * std::log2(qtoneHz / baseHz) - 600.0) < 2.0);
+        // Drum kit ignores micro tuning
+        const std::string kitSnd = "oscairn-sampler-sound/1\nsample sample:" + std::string(64, 'b') + "\npart drum_kit=1 tuning_scale=7\nelement key_lo=60 key_hi=60 fil_type=18 ampeg_attack=0\nregion key=60-60 root=60 loop=0-48000 element=0 sample=0\n";
+        const double kitHz = measureHz(kitSnd.c_str(), 0.0f);
+        CHECK(std::fabs(1200.0 * std::log2(kitHz / baseHz)) < 2.0);
+
+        // 4. Pitch bend range -48..+24 (positive bend_down bends up; negative bend_up bends down)
+        CHECK(readText("oscairn-sampler-sound/0\nsample s\npart bend_up=-12 bend_down=12\nelement\nregion element=0 sample=0\n", *d, err, sizeof err));
+        CHECK(notCovered(*d, g, 8) == 0);
+        const char* invBend = "oscairn-sampler-sound/0\nsample s\npart bend_up=-12 bend_down=12\nelement fil_type=18 ampeg_attack=0\nregion key=0-127 root=60 loop=0-48000 element=0 sample=0\n";
+        const double downHz = measureHz(invBend, -1.0f);
+        const double upHz = measureHz(invBend, 1.0f);
+        CHECK(std::fabs(1200.0 * std::log2(downHz / baseHz) - 1200.0) < 2.0);
+        CHECK(std::fabs(1200.0 * std::log2(upHz / baseHz) - (-1200.0)) < 2.0);
+    }
+}
+
 int main() {
     struct { const char* name; void (*fn)(); } tests[] = {
         {"sound_format", soundFormat}, {"coverage", coverage}, {"coverage_table", coverageTable}, {"sound_parameters_doc", soundParametersDoc}, {"part_velocity", partVelocity}, {"element_number", elementNumber}, {"filter_type_21", filterType21}, {"law_values", lawValues}, {"attack_shape", attackShape},
@@ -2981,7 +3111,7 @@ int main() {
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
-        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod}, {"sweep_mod_and_boxes", sweepModAndBoxes},
+        {"skipped_notes", skippedNotes}, {"batch1_laws", batch1Laws}, {"batch2_filters", batch2Filters}, {"batch2_mod", batch2Mod}, {"sweep_mod_and_boxes", sweepModAndBoxes}, {"issue90_small_gaps", issue90SmallGaps},
     };
     for (auto& t : tests) {
         const int before = failures;
