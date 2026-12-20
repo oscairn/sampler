@@ -400,7 +400,10 @@ float boxCurveAt(int curve, float c) noexcept
 // (raw speed steps into elfoSpeedHz, live), 66 element LFO filter modulation depth 128 (cutoff index steps, live).
 // 62 element key-on delay time 128 (raw time steps 0..127, note-on, unmeasured directly) and 69 element pitch envelope
 // depth 64 (raw depth steps -64..+63, note-on, matching 79 FEG depth, unmeasured directly).
-const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 8192, 64, 128, 128, 128, 128, 128, 128, 64 };
+// Measured on the reference (2026-12-20, docs/acceptance.md (l)): 70-73 element PEG hold/attack/decay 1/decay 2 times
+// and 80 element FEG hold time 128 index steps (read at note-on, clamped 0..127), 74 element PEG release time 128 index
+// steps (read at note-off, clamped 0..127).
+const int16_t kBoxSpan[kBoxDests] = { 1024, 128, 128, 2400, 100, 1024, 64, 8192, 8192, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 128, 8192, 64, 128, 128, 128, 128, 128, 128, 64, 128, 128, 128, 128, 128, 128 };
 
 int boxDest(int ref) noexcept
 {
@@ -422,11 +425,17 @@ int boxDest(int ref) noexcept
     case 67: return BoxCoarse;
     case 68: return BoxFine;
     case 69: return BoxPegDepth;
+    case 70: return BoxPegHold;     // element PEG hold time, index steps (note-on, clamped 0..127)
+    case 71: return BoxPegAttack;   // element PEG attack time, index steps (note-on, clamped 0..127)
+    case 72: return BoxPegDecay1;   // element PEG decay 1 time, index steps (note-on, clamped 0..127)
+    case 73: return BoxPegDecay2;   // element PEG decay 2 time, index steps (note-on, clamped 0..127)
+    case 74: return BoxPegRelease;  // element PEG release time, index steps (note-off, clamped 0..127)
     case 75: return BoxAegAttack;
     case 76: return BoxAegDecay1;   // the amplitude envelope's decay 1 time, index steps (the reference clamps the sum to 0..127)
     case 77: return BoxAegDecay2;   // and its decay 2 time, the same
     case 78: return BoxAegRelease;
     case 79: return BoxFegDepth;
+    case 80: return BoxFegHold;     // element FEG hold time, index steps (note-on, clamped 0..127)
     case 81: return BoxFegAttack;   // the filter envelope's attack time, index steps (the reference clamps the sum to -128..127)
     case 82: return BoxFegDecay1;   // and its decay 1 time, the same
     case 83: return BoxFegDecay2;   // the filter envelope's decay 2 time, the same as 81 and 82

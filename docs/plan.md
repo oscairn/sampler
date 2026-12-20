@@ -132,7 +132,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | Velocity Cross Fade | 238 | 303 | yes | done: `vel_xfade`, the element's limits (not the key banks' splits) widened by the fade for the selection and a straight line in amplitude across the widened band (K55; the shape not measured on the reference); core test `velocity_cross_fade`, ABI test `velocity_cross_fade_switches_elements_gradually` |
 | Overlapping key banks | - | - | yes | done: a key two banks both reach at the same velocity belongs to the later bank (measured, acceptance (y)); core test `overlapping_key_banks` |
 | controller box destination 82 (`boxN_dst=82`) | 227 | 280 | yes | done: the filter envelope's decay 1 time, raw index steps (span 128), read at note-on; measured (acceptance l); core test `controller_boxes`, ABI test `feg_destinations_are_modulatable_offsets`; CLAP parameters 59-60 (`docs/parameters.md`) |
-| part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | open |
+| part LFO slot 1 destination (`plfo_dst1`) | 218 | 258 | yes | host/external: all 6 synth-internal AWM2 destinations (64-69) are built; every remaining stock value is Insertion Effect A (0-23) or B (32-55) parameter |
 | controller box source 2 (`boxN_src=2`) | 194 | 246 | yes | done: channel pressure enters a box through the wheel's map and moves it while the note holds (measured, acceptance (l)); core test `box_source_2_pressure`, ABI test `channel_pressure_moves_a_box` |
 | controller box destination 52 (`boxN_dst=52`) | 173 | 185 | yes | open |
 | controller box destination 63 (`boxN_dst=63`) | 170 | 200 | yes | open |
@@ -145,7 +145,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | part LFO slot 2 depth ratio (`plfo_ratio2`) | 127 | 138 | yes | open |
 | filter type 21 (`fil_type=21`) | 122 | 134 | yes | done: no section, flat at a filter's level, measured (acceptance t); core test `filter_type_21`; with a 2-band or parametric element EQ still reported |
 | controller box source 18 (`boxN_src=18`) | 117 | 155 | yes | open |
-| part LFO slot 2 destination (`plfo_dst2`) | 115 | 123 | yes | open |
+| part LFO slot 2 destination (`plfo_dst2`) | 115 | 123 | yes | host/external: all 6 synth-internal AWM2 destinations (64-69) are built; every remaining stock value is Insertion Effect A (0-23) or B (32-55) parameter |
 | controller box destination 53 (`boxN_dst=53`) | 111 | 133 | yes | open |
 | part LFO random speed (`plfo_random_speed`) | 106 | 124 | yes | open |
 | controller box destination 54 (`boxN_dst=54`) | 104 | 170 | yes | open |
@@ -169,33 +169,33 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | filter type 11 (`fil_type=11`) | 39 | 43 | yes | open |
 | Controller Set 17-32 | 38 | 52 | yes | open |
 | Key Controller Set 1 | 34 | 53 | yes | open |
-| part LFO slot 3 destination (`plfo_dst3`) | 34 | 37 | yes | open |
+| part LFO slot 3 destination (`plfo_dst3`) | 34 | 37 | yes | host/external: all 6 synth-internal AWM2 destinations (64-69) are built; every remaining stock value is Insertion Effect A (0-23) or B (32-55) parameter |
 | Fine Tune Key Follow Scaling Sensitivity | 33 | 42 | yes | open |
 | key-on delay note length, tempo-synced (`keyon_delay_note`) | 33 | 39 | yes | open |
-| controller box destination 71 (`boxN_dst=71`) | 31 | 42 | yes | open |
+| controller box destination 71 (`boxN_dst=71`) | 31 | 42 | yes | done: Element PEG Attack Time, raw index steps (span 128), read at note-on; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
 | filter type 14 (`fil_type=14`) | 30 | 33 | yes | open |
 | controller box destination 59 (`boxN_dst=59`) | 25 | 33 | yes | open |
 | controller box ratio (`boxN_ratio`) | 25 | 27 | yes | open |
 | filter type 15 (`fil_type=15`) | 23 | 23 | yes | open |
 | controller box destination 83 (`boxN_dst=83`) | 22 | 31 | yes | done: the filter envelope's decay 2 time, raw index steps (span 128), read at note-on; not measured on the reference (acceptance l); core test `controller_boxes` |
-| controller box destination 377 (`boxN_dst=377`) | 17 | 17 | yes | open |
+| controller box destination 377 (`boxN_dst=377`) | 17 | 17 | yes | host/external: VCM Rotary Parameter 1 (377-400 are host effect parameters) |
 | controller box source 22 (`boxN_src=22`) | 17 | 17 | yes | open |
 | controller box curve 1 (`boxN_curve=1`) | 14 | 15 | yes | partly done (0.9.11): parameters 0, 2, 3, 4, 6, 7 measured; not counted again |
-| controller box destination 379 (`boxN_dst=379`) | 14 | 14 | yes | open |
+| controller box destination 379 (`boxN_dst=379`) | 14 | 14 | yes | host/external: VCM Rotary Parameter 3 / Speed Control (377-400 are host effect parameters) |
 | controller box source 20 (`boxN_src=20`) | 13 | 20 | yes | open |
 | Key Controller Set 2 | 13 | 17 | yes | open |
 | Regions or samples past 1024 | 10 | 10 | yes | open |
 | controller box curve 19 (`boxN_curve=19`) | 9 | 28 | yes | partly done (0.9.11): parameters 0, 1, 2 measured; not counted again |
 | filter type 17 (`fil_type=17`) | 9 | 9 | yes | open |
-| controller box destination 70 (`boxN_dst=70`) | 8 | 9 | yes | open |
+| controller box destination 70 (`boxN_dst=70`) | 8 | 9 | yes | done: Element PEG Hold Time, raw index steps (span 128), read at note-on; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
 | controller box source 23 (`boxN_src=23`) | 8 | 9 | yes | open |
-| controller box destination 392 (`boxN_dst=392`) | 8 | 8 | yes | open |
+| controller box destination 392 (`boxN_dst=392`) | 8 | 8 | yes | host/external: VCM Rotary Parameter 16 (377-400 are host effect parameters) |
 | controller box source 21 (`boxN_src=21`) | 7 | 12 | yes | open |
-| controller box destination 74 (`boxN_dst=74`) | 7 | 10 | yes | open |
+| controller box destination 74 (`boxN_dst=74`) | 7 | 10 | yes | done: Element PEG Release Time, raw index steps (span 128), read at note-off; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
 | Element Pan Switch | 6 | 10 | yes | open |
 | controller box curve 4 (`boxN_curve=4`) | 6 | 7 | yes | partly done (0.9.11): parameters 0, 2, 6, 7, 8, 9 measured; not counted again |
 | pitch bend range down (`bend_down`) | 6 | 6 | yes | open |
-| controller box destination 378 (`boxN_dst=378`) | 6 | 6 | yes | open |
+| controller box destination 378 (`boxN_dst=378`) | 6 | 6 | yes | host/external: VCM Rotary Parameter 2 (377-400 are host effect parameters) |
 | controller box curve 15 (`boxN_curve=15`) | 5 | 9 | yes | partly done (0.9.11): parameter 0 measured; not counted again |
 | controller box source 25 (`boxN_src=25`) | 4 | 7 | yes | open |
 | Elements past 32 | 4 | 6 | yes | open |

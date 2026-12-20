@@ -515,6 +515,15 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   no envelope time (every onset-to-peak and peak-to-half time reads 0-5 ms, noise, and the static series do not order by
   index), so the span, the sum of two boxes and the read time are as above, not from takes; the core test
   checks each box against the static index it lands on. A probe that shows the times is still to be written.
+- The pitch envelope's hold, attack, decay 1 and decay 2 times (destinations 70-73) and the filter envelope's hold time
+  (80), span 128 index steps, read at note-on, and the pitch envelope's release time (74), span 128 index steps, read at
+  the note-off: measured on the reference (2026-12-20, 45 takes: sines with PEG Depth +32 for 70-74, a saw through LPF24D
+  at cutoff 200 and FEG Depth +63 for 80, base index 32, mod wheel box ratio +-32 at wheel 0/64/127 against static indices
+  16/32/48/64). At ratio +32 and wheel 64 (+32 steps -> index 64), every destination matches static 64: PEG hold 431.0 vs
+  423.0 ms, PEG attack 401.1 vs 401.1 ms, PEG decay 1 399.1 vs 399.1 ms, PEG decay 2 399.1 vs 399.1 ms, PEG release 396.4
+  vs 396.4 ms, FEG hold 429.0 vs 429.0 ms; ratio -32 at wheel 64 (-32 steps -> index 0) collapses each stage to instant;
+  moving the wheel from 0 to 127 after note-on and before note-off on destination 74 matches static-plus-64 (not base 32),
+  proving destination 74 is read at note-off. Core test `peg_feg_time_box_dests`.
 - Not measured or not built: the boxes on the envelope depths (the filter envelope's depth did not move while a note held:
   read at note-on, not verified), the element LFO, pan, the part LFO. The knobs, ribbon and switches: (m).
 - Engine: core test `controller_boxes` (the fine tune at five wheel values, the sum and clamp, a bipolar box, coarse,
