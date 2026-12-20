@@ -175,6 +175,10 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 160 | `box_sw30` | 0..1 | 1 | Controller Set 17-32 Switch |
 | 161 | `box_sw31` | 0..1 | 1 | Controller Set 17-32 Switch |
 | 162 | `box_sw32` | 0..1 | 1 | Controller Set 17-32 Switch |
+| 163 | `key_box_sw1` | 0..1 | 1 | Key Controller Set 1 Switch |
+| 164 | `key_box_sw2` | 0..1 | 1 | Key Controller Set 2 Switch |
+| 165 | `key_box_sw3` | 0..1 | 1 | Key Controller Set 3 Switch |
+| 166 | `key_box_sw4` | 0..1 | 1 | Key Controller Set 4 Switch |
 
 ## Part parameters
 
@@ -496,3 +500,32 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 313 | `box32_p2` | 0..127 | 0 | Controller box 32 |
 | 314 | `tuning_scale` | 0..212 | 0 | Micro Tuning Scale |
 | 315 | `tuning_root` | 0..11 | 0 | Micro Tuning Root |
+| 316 | `el_pan_sw` | 0..1 | 1 | Element Pan Switch (1 on, 0 elements pan centred) |
+| 317 | `key_box1_dst` | 0..58 | 0 | Key Controller Set 1 destination (0 off, 1-11 AWM2) |
+| 318 | `key_box1_ratio` | -128..127 | 0 | Key Controller Set 1 ratio |
+| 319 | `key_box1_pol` | 0..1 | 0 | Key Controller Set 1 polarity (0 unipolar, 1 bipolar) |
+| 320 | `key_box1_bank` | 0..25 | 0 | Key Controller Set 1 curve bank |
+| 321 | `key_box1_curve` | 0..31 | 0 | Key Controller Set 1 curve type |
+| 322 | `key_box1_p1` | 0..127 | 5 | Key Controller Set 1 curve parameter 1 |
+| 323 | `key_box1_p2` | 0..127 | 0 | Key Controller Set 1 curve parameter 2 |
+| 324 | `key_box2_dst` | 0..58 | 0 | Key Controller Set 2 destination (0 off, 1-11 AWM2) |
+| 325 | `key_box2_ratio` | -128..127 | 0 | Key Controller Set 2 ratio |
+| 326 | `key_box2_pol` | 0..1 | 0 | Key Controller Set 2 polarity (0 unipolar, 1 bipolar) |
+| 327 | `key_box2_bank` | 0..25 | 0 | Key Controller Set 2 curve bank |
+| 328 | `key_box2_curve` | 0..31 | 0 | Key Controller Set 2 curve type |
+| 329 | `key_box2_p1` | 0..127 | 5 | Key Controller Set 2 curve parameter 1 |
+| 330 | `key_box2_p2` | 0..127 | 0 | Key Controller Set 2 curve parameter 2 |
+| 331 | `key_box3_dst` | 0..58 | 0 | Key Controller Set 3 destination (0 off, 1-11 AWM2) |
+| 332 | `key_box3_ratio` | -128..127 | 0 | Key Controller Set 3 ratio |
+| 333 | `key_box3_pol` | 0..1 | 0 | Key Controller Set 3 polarity (0 unipolar, 1 bipolar) |
+| 334 | `key_box3_bank` | 0..25 | 0 | Key Controller Set 3 curve bank |
+| 335 | `key_box3_curve` | 0..31 | 0 | Key Controller Set 3 curve type |
+| 336 | `key_box3_p1` | 0..127 | 5 | Key Controller Set 3 curve parameter 1 |
+| 337 | `key_box3_p2` | 0..127 | 0 | Key Controller Set 3 curve parameter 2 |
+| 338 | `key_box4_dst` | 0..58 | 0 | Key Controller Set 4 destination (0 off, 1-11 AWM2) |
+| 339 | `key_box4_ratio` | -128..127 | 0 | Key Controller Set 4 ratio |
+| 340 | `key_box4_pol` | 0..1 | 0 | Key Controller Set 4 polarity (0 unipolar, 1 bipolar) |
+| 341 | `key_box4_bank` | 0..25 | 0 | Key Controller Set 4 curve bank |
+| 342 | `key_box4_curve` | 0..31 | 0 | Key Controller Set 4 curve type |
+| 343 | `key_box4_p1` | 0..127 | 5 | Key Controller Set 4 curve parameter 1 |
+| 344 | `key_box4_p2` | 0..127 | 0 | Key Controller Set 4 curve parameter 2 |
