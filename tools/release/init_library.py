@@ -46,6 +46,8 @@ TYPES = {f'Types/org.oscairn.sample-types/{kind}.json': (
     f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
     for kind, folder, ext in (('sample', 'Samples', 'osp'), ('waveform', 'Waveforms', 'owf'))}
+# The item type this plugin's package declares (RFC 0052).
+MODEL_TYPE_FILE = 'Types/org.oscairn.sampler/model.json'
 
 
 def compact(doc):
@@ -212,11 +214,11 @@ def build(clap, samplepack, c):
             'plugin': {'format': 'clap', 'id': c['PACKAGE_ID'], 'version': version, 'pathHint': c['NAME'] + '.clap'},
             'engine': 'node-1', 'inputs': [], 'outputs': outputs, 'noteInputs': 1, 'noteOutputs': 0, 'assets': [],
             'enabled': True, 'sound': None}
-    doc = {'format': 'oscairn.sound', 'version': 8,
+    doc = {'format': 'oscairn.sound', 'version': 9,
            'info': {'id': item_id, 'name': SOUND_NAME, 'description': 'A generated tone on one waveform.',
                     'tags': [c['PACKAGE_ID']], 'color': '', 'revision': sha256(f'{item_id}\0revision'.encode())[:16],
                     'parent': '', 'hash': '', 'origin': None},
-           'libraries': [], 'nodes': [node], 'wires': [], 'part': {'chain': ['node-1'], 'splits': []},
+           'libraries': [], 'dependencies': {'items': []}, 'nodes': [node], 'wires': [], 'part': {'chain': ['node-1'], 'splits': []},
            'mappings': [], 'controls': [], 'assignments': [], 'lock': {'plugins': []}}
     # info.hash: SHA-256 over the document without its info, a blank line, then "<path> <sha256>" of each node file.
     summary = compact({**doc, 'info': None}).replace(',"info":null', ',"info":', 1) + '\n\n'
@@ -228,6 +230,8 @@ def build(clap, samplepack, c):
     files.update({f'{folder}/nodes/node-1/{p}': d for p, d in sorted(node_files.items())})
     files[f'{folder}/sound.json'] = (compact(doc) + '\n').encode()
     files.update(TYPES)
+    with open(os.path.join(REPO, MODEL_TYPE_FILE), 'rb') as f:
+        files[MODEL_TYPE_FILE] = f.read()
     manifest = {'format': 'oscairn.library', 'version': 3, 'id': c['INIT_LIBRARY_ID'], 'name': c['INIT_LIBRARY_NAME'],
                 'kind': 'library', 'license': c['INIT_LICENSE'],
                 'source': {'url': c['SOURCE_URL'], 'revision': revision},  # the plugin's own: this script makes the content
@@ -243,7 +247,7 @@ def archive(files):
         for name, data in files.items():
             entry = zipfile.ZipInfo(name, EPOCH)
             entry.create_system = 3
-            entry.external_attr = (0o100644 if name.startswith(('Samples/', 'Waveforms/', 'Sounds/')) else 0o600) << 16
+            entry.external_attr = (0o100644 if name.startswith(('Samples/', 'Waveforms/', 'Sounds/', 'Types/')) else 0o600) << 16
             z.writestr(entry, data, zipfile.ZIP_DEFLATED)
     return out.getvalue()
 

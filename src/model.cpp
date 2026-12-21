@@ -236,11 +236,9 @@ private:
 };
 
 constexpr const char* kAllowedFields[] = {
-    "kind",
+    "format",
     "version",
-    "id",
-    "name",
-    "notes",
+    "info",
     "output_gain_db",
     "polarity",
     "thru_element_db",
@@ -258,8 +256,26 @@ constexpr const char* kAllowedFields[] = {
     "glide_tick_seconds",
 };
 
+constexpr const char* kAllowedInfoFields[] = {
+    "id",
+    "name",
+    "description",
+    "tags",
+    "color",
+    "revision",
+    "parent",
+    "hash",
+    "origin",
+};
+
 bool isAllowedField(const std::string& key) {
     for (const char* f : kAllowedFields)
+        if (key == f) return true;
+    return false;
+}
+
+bool isAllowedInfoField(const std::string& key) {
+    for (const char* f : kAllowedInfoFields)
         if (key == f) return true;
     return false;
 }
@@ -292,12 +308,26 @@ bool hasControlChar(const std::string& s) {
 }  // namespace
 
 bool isValidModelId(const std::string& id) {
-    if (id.empty() || id.size() > 128) return false;
+    if (id.empty() || id.size() > 64) return false;
     for (unsigned char c : id) {
         const bool ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '.' || c == '-' || c == '_';
         if (!ok) return false;
     }
     return true;
+}
+
+bool isSha256Hex(const std::string& s) {
+    if (s.size() != 64) return false;
+    for (unsigned char c : s) {
+        const bool ok = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+bool isBuiltInModelToken(const std::string& token) {
+    return token.empty() || token == "0" || token == "neutral" || token == pcm::kNeutralModelId ||
+           token == "oscairn" || token == pcm::kBuiltInModelId;
 }
 
 bool parseModelJson(const std::string& text, ModelEntry& out, std::string& error) {
@@ -323,13 +353,13 @@ bool parseModelJson(const std::string& text, ModelEntry& out, std::string& error
         }
     }
 
-    auto kindIt = obj.find("kind");
-    if (kindIt == obj.end()) {
-        error = std::string("no `kind`: a sampler model says \"kind\": \"") + pcm::kModelKind + "\"";
+    auto fmtIt = obj.find("format");
+    if (fmtIt == obj.end()) {
+        error = std::string("no `format`: a sampler model says \"format\": \"") + pcm::kModelFormat + "\"";
         return false;
     }
-    if (kindIt->second.type != JsonValue::String || kindIt->second.s != pcm::kModelKind) {
-        error = std::string("`kind` is not \"") + pcm::kModelKind + "\": not a sampler model";
+    if (fmtIt->second.type != JsonValue::String || fmtIt->second.s != pcm::kModelFormat) {
+        error = std::string("`format` is not \"") + pcm::kModelFormat + "\": not a sampler model";
         return false;
     }
 
@@ -343,27 +373,55 @@ bool parseModelJson(const std::string& text, ModelEntry& out, std::string& error
         return false;
     }
 
-    auto idIt = obj.find("id");
-    if (idIt == obj.end()) { error = "no `id`"; return false; }
-    if (idIt->second.type != JsonValue::String) { error = "`id` is not a string"; return false; }
+    auto infoIt = obj.find("info");
+    if (infoIt == obj.end() || infoIt->second.type != JsonValue::Object) {
+        error = "missing or invalid `info` object";
+        return false;
+    }
+    const auto& info = infoIt->second.obj;
+    for (const auto& kv : info) {
+        if (!isAllowedInfoField(kv.first)) {
+            error = "unknown field `info." + kv.first + "`";
+            return false;
+        }
+    }
+
+    auto idIt = info.find("id");
+    if (idIt == info.end()) { error = "no `info.id`"; return false; }
+    if (idIt->second.type != JsonValue::String) { error = "`info.id` is not a string"; return false; }
     const std::string& id = idIt->second.s;
-    if (id.empty() || id.size() > 128) { error = "`id` must be 1 to 128 bytes"; return false; }
+    if (id.empty() || id.size() > 64) { error = "`info.id` must be 1 to 64 bytes"; return false; }
     if (!isValidModelId(id)) {
-        error = "`id` \"" + id + "\" has a character other than A-Z, a-z, 0-9, '.', '-' and '_'";
+        error = "`info.id` \"" + id + "\" has a character other than A-Z, a-z, 0-9, '.', '-' and '_'";
         return false;
     }
 
-    auto nameIt = obj.find("name");
-    if (nameIt == obj.end()) { error = "no `name`"; return false; }
-    if (nameIt->second.type != JsonValue::String) { error = "`name` is not a string"; return false; }
+    auto nameIt = info.find("name");
+    if (nameIt == info.end()) { error = "no `info.name`"; return false; }
+    if (nameIt->second.type != JsonValue::String) { error = "`info.name` is not a string"; return false; }
     const std::string& name = nameIt->second.s;
-    if (name.empty() || name.size() > 64) { error = "`name` must be 1 to 64 bytes"; return false; }
-    if (hasControlChar(name)) { error = "`name` has a control character"; return false; }
+    if (name.empty() || name.size() > 256) { error = "`info.name` must be 1 to 256 bytes"; return false; }
+    if (hasControlChar(name)) { error = "`info.name` has a control character"; return false; }
 
-    auto notesIt = obj.find("notes");
-    if (notesIt != obj.end()) {
-        if (notesIt->second.type != JsonValue::String) { error = "`notes` is not a string"; return false; }
-        if (notesIt->second.s.empty() || notesIt->second.s.size() > 4096) { error = "`notes` must be 1 to 4096 bytes"; return false; }
+    if (auto it = info.find("description"); it != info.end() && it->second.type != JsonValue::String) {
+        error = "`info.description` is not a string";
+        return false;
+    }
+    if (auto it = info.find("tags"); it != info.end()) {
+        if (it->second.type != JsonValue::Array) { error = "`info.tags` is not an array"; return false; }
+        for (const auto& tag : it->second.arr) {
+            if (tag.type != JsonValue::String) { error = "`info.tags` entry is not a string"; return false; }
+        }
+    }
+    for (const char* k : {"color", "revision", "parent", "hash"}) {
+        if (auto it = info.find(k); it != info.end() && it->second.type != JsonValue::String) {
+            error = std::string("`info.") + k + "` is not a string";
+            return false;
+        }
+    }
+    if (auto it = info.find("origin"); it != info.end() && it->second.type != JsonValue::Null && it->second.type != JsonValue::Object) {
+        error = "`info.origin` must be null or an object";
+        return false;
     }
 
     pcm::ModelConfig cfg = pcm::ModelConfig::neutral();
@@ -391,6 +449,7 @@ bool parseModelJson(const std::string& text, ModelEntry& out, std::string& error
 
     out.id = id;
     out.name = name;
+    out.sha256.clear();
     out.config = cfg;
     return true;
 }
@@ -426,18 +485,22 @@ bool readModelFile(const std::string& path, ModelEntry& out, std::string& error)
 std::vector<ModelEntry> discoverModels(const std::vector<std::string>& folders, std::vector<std::string>& refused) {
     namespace fs = std::filesystem;
     std::vector<ModelEntry> out;
-    out.push_back(ModelEntry::neutral());
+    out.push_back(ModelEntry::oscairn());
+    const std::string suffix = pcm::kModelFolderSuffix;
     for (const std::string& folder : folders) {
         std::error_code ec;
         if (!fs::is_directory(folder, ec)) continue;
-        std::vector<fs::path> files;
+        std::vector<fs::path> itemDocs;
         for (const auto& entry : fs::directory_iterator(folder, ec)) {
             if (ec) break;
-            if (!entry.is_regular_file(ec)) continue;
-            if (entry.path().extension() == ".json") files.push_back(entry.path());
+            if (!entry.is_directory(ec)) continue;
+            const std::string name = entry.path().filename().string();
+            if (name.size() <= suffix.size() || name.compare(name.size() - suffix.size(), suffix.size(), suffix) != 0) continue;
+            const fs::path doc = entry.path() / pcm::kModelDocName;
+            if (fs::is_regular_file(doc, ec)) itemDocs.push_back(doc);
         }
-        std::sort(files.begin(), files.end());
-        for (const auto& file : files) {
+        std::sort(itemDocs.begin(), itemDocs.end());
+        for (const auto& file : itemDocs) {
             if (out.size() >= kMaxModels) {
                 refused.push_back(file.string() + ": more than " + std::to_string(kMaxModels) + " models; this one and any after it are left out");
                 std::sort(out.begin() + 1, out.end(), [](const ModelEntry& a, const ModelEntry& b) { return a.id < b.id; });
@@ -449,7 +512,8 @@ std::vector<ModelEntry> discoverModels(const std::vector<std::string>& folders, 
                 refused.push_back(err);
                 continue;
             }
-            const bool dup = std::any_of(out.begin(), out.end(), [&](const ModelEntry& e) { return e.id == m.id; });
+            const bool dup = isBuiltInModelToken(m.id) ||
+                             std::any_of(out.begin(), out.end(), [&](const ModelEntry& e) { return e.id == m.id; });
             if (dup) {
                 refused.push_back(file.string() + ": id " + m.id + " is already another model's; the first one is kept");
                 continue;

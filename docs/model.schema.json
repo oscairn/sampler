@@ -2,38 +2,52 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://oscairn.org/schemas/sampler/model-v1.schema.json",
   "title": "Oscairn Sampler model",
-  "description": "An asset-based DSP model for Oscairn Sampler (org.oscairn.sampler/model, version 1).",
+  "description": "A library-item DSP model for Oscairn Sampler (org.oscairn.sampler.model, version 1, RFC 0052).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["kind", "version", "id", "name"],
+  "required": ["format", "version", "info"],
   "properties": {
-    "kind": {
-      "const": "org.oscairn.sampler/model",
-      "description": "Identifies this file as an Oscairn Sampler model."
+    "format": {
+      "const": "org.oscairn.sampler.model",
+      "description": "Identifies this document as an Oscairn Sampler model item."
     },
     "version": {
       "const": 1,
       "description": "Model format version."
     },
-    "id": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9._-]+$",
-      "description": "Stable reverse-DNS identifier saved in plugin states."
-    },
-    "name": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 64,
-      "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
-      "description": "Human-readable name shown by the Model parameter."
-    },
-    "notes": {
-      "type": "string",
-      "minLength": 1,
-      "maxLength": 4096,
-      "description": "Optional free-text notes describing the model's provenance. Not read by the DSP."
+    "info": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[A-Za-z0-9._-]+$",
+          "description": "Stable reverse-DNS identifier saved in plugin states."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256,
+          "pattern": "^[^\\u0000-\\u001F\\u007F]+$",
+          "description": "Human-readable name shown by the Model picker."
+        },
+        "description": {
+          "type": "string",
+          "description": "Optional free-text description of the model's provenance. Not read by the DSP."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "color": { "type": "string" },
+        "revision": { "type": "string" },
+        "parent": { "type": "string" },
+        "hash": { "type": "string" },
+        "origin": { "type": ["object", "null"] }
+      }
     },
     "output_gain_db": {
       "type": "number",

@@ -35,6 +35,7 @@ public:
             if (dropping_[c]) for (auto& e : staged_[c].buf) e.sound.reset();
         maxBlock_ = maxBlock ? maxBlock : 128;
         for (auto& s : staged_) s.middle.store(1, std::memory_order_relaxed), s.back = 0, s.front = 2;
+        for (auto& ms : stagedModel_) ms.middle.store(1, std::memory_order_relaxed), ms.back = 0, ms.front = 2;
     }
     // the core is preallocated with the instance (the stream pool is in the core). A context holds its own sound, which is
     // never shared with another context; only the decoded buffers it points to are (and are counted as assets by the shell).
@@ -90,10 +91,14 @@ public:
         value_[c][p] = float(x);
         apply(c, p);
     }
+    // Main thread, also while processing: lock-free to the audio thread via triple buffer;
+    // sounding notes keep the model they latched at note-on, new notes use `m`.
     void setModel(uint32_t c, const pcm::ModelConfig& m) override {
         if (c >= kContexts) return;
-        sync();
-        core_->setModel(c, m);
+        std::lock_guard<std::mutex> g(write_);
+        ModelStaged& ms = stagedModel_[c];
+        ms.buf[ms.back] = m;
+        ms.back = ms.middle.exchange(ms.back | kDirty, std::memory_order_acq_rel) & 3;
     }
     void modParam(uint32_t c, Param p, double a) override {
         if (c >= kContexts || !isDest(p)) return;
@@ -144,6 +149,9 @@ private:
         cost_[c].voice.store(voice * kNanosPerInstruction * 1e-3 * maxBlock_ / 128, std::memory_order_relaxed);
         cost_[c].rest.store(rest * kNanosPerInstruction * 1e-3 * maxBlock_ / 128, std::memory_order_relaxed);
         s.back = s.middle.exchange(s.back | kDirty, std::memory_order_acq_rel) & 3;
+        ModelStaged& ms = stagedModel_[c];
+        ms.buf[ms.back] = p.model;
+        ms.back = ms.middle.exchange(ms.back | kDirty, std::memory_order_acq_rel) & 3;
     }
 
     struct Entry { std::shared_ptr<const Sound> sound; pcm::ModelConfig model{}; float value[kParamCount] = {}; };
@@ -162,21 +170,33 @@ private:
         std::atomic<uint32_t> middle{1};
         uint32_t back = 0, front = 2;
     };
-    // audio thread: install every sound the main thread published since the last call
+    struct ModelStaged {  // triple buffer for lock-free main-thread model swaps without interrupting voices
+        pcm::ModelConfig buf[3];
+        std::atomic<uint32_t> middle{1};
+        uint32_t back = 0, front = 2;
+    };
+    // audio thread: install every sound or model the main thread published since the last call
     void sync() {
         for (uint32_t c = 0; c < kContexts; ++c) {
             Staged& s = staged_[c];
-            if (!(s.middle.load(std::memory_order_acquire) & kDirty)) continue;
-            s.front = s.middle.exchange(s.front, std::memory_order_acq_rel) & 3;
-            const Entry& e = s.buf[s.front];
-            installed_[c] = e.sound && e.sound->compiled && e.sound->compiled->loaded ? e.sound->compiled.get() : nullptr;
-            core_->install(c, installed_[c]);
-            core_->setModel(c, e.model);
-            for (uint32_t i = 0; i < kParamCount; ++i) { value_[c][i] = e.value[i]; apply(c, Param(i)); }
+            if (s.middle.load(std::memory_order_acquire) & kDirty) {
+                s.front = s.middle.exchange(s.front, std::memory_order_acq_rel) & 3;
+                const Entry& e = s.buf[s.front];
+                installed_[c] = e.sound && e.sound->compiled && e.sound->compiled->loaded ? e.sound->compiled.get() : nullptr;
+                core_->install(c, installed_[c]);
+                core_->setModel(c, e.model);
+                for (uint32_t i = 0; i < kParamCount; ++i) { value_[c][i] = e.value[i]; apply(c, Param(i)); }
+            }
+            ModelStaged& ms = stagedModel_[c];
+            if (ms.middle.load(std::memory_order_acquire) & kDirty) {
+                ms.front = ms.middle.exchange(ms.front, std::memory_order_acq_rel) & 3;
+                core_->setModel(c, ms.buf[ms.front]);
+            }
         }
     }
     std::unique_ptr<pcm::Core> core_;
     Staged staged_[kContexts];
+    ModelStaged stagedModel_[kContexts];
     const pcm::Compiled* installed_[kContexts] = {};
     struct { std::atomic<double> voice{0}, rest{0}; } cost_[kContexts];
     float value_[kContexts][kParamCount] = {};

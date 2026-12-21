@@ -407,14 +407,16 @@ TEST(layout_names_real_parameters) {
         if (p.flags & CLAP_PARAM_IS_READONLY) readOnly.insert(p.id);
     }
     if (ids.empty()) fail("the plugin reports no parameters");
-    std::istringstream in(readAll(PCM_SOURCE_DIR "/Layouts/sampler.json"));
+    const std::string layoutText = readAll(PCM_SOURCE_DIR "/Layouts/sampler.json");
+    std::istringstream in(layoutText);
     std::string line;
-    int header = 0, pages = 0;
+    int header = 0, pages = 0, pickers = 0;
     while (std::getline(in, line)) {
         line = trim(line);
         if (line == "\"format\": \"oscairn.layout\"," || line == "\"version\": 1,") ++header;
-        if (line.rfind("\"id\": \"", 0) == 0) ++pages;
-        else if (line.rfind("\"id\": ", 0) == 0) {
+        if (line == "\"element\": \"item-picker\",") ++pickers;
+        if (line.rfind("\"title\": \"", 0) == 0) ++pages;
+        else if (line.rfind("\"id\": ", 0) == 0 && line.rfind("\"id\": \"", 0) != 0) {
             const uint32_t id = uint32_t(std::strtoul(line.c_str() + 6, nullptr, 10));
             if (!ids.count(id)) fail("Layouts/sampler.json names parameter " + std::to_string(id) + ", which the plugin lacks");
             if (readOnly.count(id)) fail("Layouts/sampler.json names the read-only parameter " + std::to_string(id));
@@ -422,4 +424,7 @@ TEST(layout_names_real_parameters) {
     }
     if (header != 2) fail("Layouts/sampler.json: format oscairn.layout, version 1");
     if (pages != 5) fail("Layouts/sampler.json has " + std::to_string(pages) + " pages, expected 5");
+    if (pickers != 1) fail("Layouts/sampler.json has " + std::to_string(pickers) + " item-picker, expected 1");
+    if (layoutText.find("\"type\": \"org.oscairn.sampler.model\"") == std::string::npos)
+        fail("Layouts/sampler.json item-picker does not name org.oscairn.sampler.model");
 }
