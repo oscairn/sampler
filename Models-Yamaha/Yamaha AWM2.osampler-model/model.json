@@ -1,0 +1,30 @@
+{
+  "format": "org.oscairn.sampler.model",
+  "version": 1,
+  "info": {
+    "id": "org.oscairn.sampler.yamaha-awm2",
+    "name": "Yamaha AWM2",
+    "description": "Measured Yamaha AWM2 element voice laws: -90 dB decay floor, -96.45 dB release end, 25 ms/60 dB single-key retrigger fade, -5.625 dB thru attenuation for elements 2 and above, 7290 Hz filter section ceiling, 4.848 Hz element LFO, 10 ms part LFO start lag, and 440/44100 s portamento glide tick.",
+    "tags": [],
+    "color": "",
+    "revision": "",
+    "parent": "",
+    "hash": "",
+    "origin": null
+  },
+  "output_gain_db": 0.0,
+  "polarity": "normal",
+  "thru_element_db": -5.625,
+  "amp_floor_db": -90.0,
+  "release_end_db": -96.45,
+  "single_retrigger_seconds_per_60db": 0.025,
+  "attack_scale": 1.0,
+  "decay_scale": 1.0,
+  "release_scale": 1.0,
+  "filter_top_hz": 7290.0,
+  "cutoff_offset_cents": 0.0,
+  "resonance_scale": 1.0,
+  "elfo_hz": 4.848,
+  "part_lfo_lag_seconds": 0.01,
+  "glide_tick_seconds": 0.009977324263038548
+}
