@@ -11,8 +11,13 @@
 
 namespace pcm {
 
-inline constexpr const char* kModelKind = "org.oscairn.sampler/model";
+inline constexpr const char* kModelFormat = "org.oscairn.sampler.model";
+inline constexpr const char* kModelFolderSuffix = ".osampler-model";
+inline constexpr const char* kModelDocName = "model.json";
+inline constexpr const char* kModelPickerId = "model";
 inline constexpr int kModelVersion = 1;
+inline constexpr const char* kBuiltInModelId = "org.oscairn.sampler.oscairn";
+inline constexpr const char* kBuiltInModelName = "Oscairn";
 inline constexpr const char* kNeutralModelId = "org.oscairn.sampler.neutral";
 inline constexpr const char* kNeutralModelName = "Neutral";
 

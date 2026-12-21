@@ -12,6 +12,7 @@
 // (a library and a folder in it) naming a one-record pack file. The loader (loader.h) reads what the core needs from
 // the records when the sound is prepared or loaded; the state stores the blob and the base, never a local path.
 #include <clap/ext/log.h>
+#include <clap/ext/state.h>
 #include <oscairn-clap/memory.h>
 #include <oscairn-clap/sound-contexts-plugin.hpp>
 #include <oscairn-clap/ui.h>
@@ -50,10 +51,28 @@ constexpr clap_id kShedsParam = kShedsId;  // read-only: voices shed for late st
 constexpr clap_id kModelParam = kModelId;  // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models)
 constexpr const char* kBlobHeader = "oscairn-sampler-blob/0";         // patch text: a blob in base64
 
-// The plugin file's path from clap_entry.init, used to locate Models/*.json beside the bundle
-// when running under a host without oscairn.assets.
+// The plugin file's path from clap_entry.init, used to locate Models/<Name>.osampler-model/model.json
+// beside the bundle when running under a host without oscairn.assets/draft-5.
 std::mutex g_pluginPathMu;
 std::string g_pluginPath;
+
+// Copy `text` into a C buffer of `cap` bytes, NUL-terminated and truncated at a UTF-8 boundary.
+void writeCStr(char* dst, uint32_t cap, const std::string& text) {
+    if (!dst || cap == 0) return;
+    size_t n = std::min<size_t>(text.size(), size_t(cap - 1));
+    while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xC0u) == 0x80u) --n;
+    if (n > 0) std::memcpy(dst, text.data(), n);
+    dst[n] = '\0';
+}
+
+// Read a NUL-terminated string from a fixed-size C buffer (returns false if not NUL-terminated).
+template <size_t N>
+bool readFixedCStr(const char (&buf)[N], std::string& out) {
+    const void* nul = std::memchr(buf, 0, N);
+    if (!nul) return false;
+    out.assign(buf, static_cast<const char*>(nul) - buf);
+    return true;
+}
 constexpr size_t kMaxStateBytes = 1 << 22;  // eight sounds' blobs in base64
 constexpr uint32_t kMaxDeviceVoices = kVoices, kMaxDeviceVoicesPerSound = kVoices;
 
@@ -117,8 +136,10 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     const clap_host_t* host;
     const oscairn_host_assets_t* assets = nullptr;
     const clap_host_log_t* hostLog = nullptr;
-    bool assets4 = false;  // the host answered draft 4 (resolve_sample)
-    std::vector<ModelEntry> models = {ModelEntry::neutral()};  // index 0 is always Neutral; immutable after init()
+    const clap_host_state_t* hostState = nullptr;
+    bool assets4 = false;  // the host answered draft 4 or later (resolve_sample)
+    bool assets5 = false;  // the host answered draft 5 (item_count / item_get)
+    std::vector<ModelEntry> models = {ModelEntry::oscairn()};  // index 0 is always Oscairn
     std::unique_ptr<pcmshell::Engine> core = makeEngine();
     std::array<std::atomic<float>, kParamCount> values{};  // what get_value shows: the sound on channel 0
     std::atomic<uint32_t> shownModel{0};                   // what get_value shows for Model (id 65)
@@ -150,26 +171,52 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         core->setHermite(interp && !std::strcmp(interp, "hermite"));
     }
 
-    // ---- models (main thread discovery, read-only on audio thread after init) ------------
+    // ---- models (main thread discovery & oscairn.item-choice/draft-1) -------------------
     void logMsg(clap_log_severity severity, const std::string& msg) const {
         if (hostLog && hostLog->log) hostLog->log(host, severity, msg.c_str());
         else std::fprintf(stderr, "Oscairn Sampler: %s\n", msg.c_str());
     }
-    std::vector<std::string> modelFolders() const {
-        std::vector<std::string> out;
-        if (assets) {
-            if (!assets->library_root) return out;
-            const std::pair<const char*, const char*> libs[2] = {
-                {kModelsLibraryId, kModelsLibraryMinVersion},
-                {kUserModelsLibraryId, ""},
-            };
-            for (const auto& lib : libs) {
-                char root[4096] = {};
-                if (assets->library_root(host, lib.first, lib.second, root, sizeof root) && root[0])
-                    out.push_back((std::filesystem::path(root) / "Models").string());
+    void markDirty() const {
+        if (hostState && hostState->mark_dirty) hostState->mark_dirty(host);
+    }
+    std::vector<ModelEntry> discoverModelsFromHost(std::vector<std::string>& refused) const {
+        if (assets5 && assets && assets->item_count && assets->item_get) {
+            std::vector<ModelEntry> out;
+            out.push_back(ModelEntry::oscairn());
+            const uint32_t count = std::min<uint32_t>(
+                assets->item_count(host, pcm::kModelFormat, uint32_t(pcm::kModelVersion)), OSCAIRN_ITEMS_MAX);
+            for (uint32_t i = 0; i < count; ++i) {
+                if (out.size() >= kMaxModels) break;
+                oscairn_item_t item{};
+                if (!assets->item_get(host, i, &item)) break;
+                std::string itemId, itemSha, itemPath;
+                if (!readFixedCStr(item.id, itemId) || itemId.empty() || isBuiltInModelToken(itemId)) continue;
+                if (!readFixedCStr(item.sha256, itemSha)) continue;
+                if (!readFixedCStr(item.path, itemPath) || itemPath.empty()) continue;
+                if (item.version > uint32_t(pcm::kModelVersion)) continue;
+                ModelEntry m;
+                std::string err;
+                if (!readModelFile(itemPath, m, err)) {
+                    refused.push_back(err);
+                    continue;
+                }
+                if (m.id != itemId) {
+                    refused.push_back(itemPath + ": its id is " + m.id + ", expected " + itemId);
+                    continue;
+                }
+                m.sha256 = itemSha;
+                const bool dup = std::any_of(out.begin(), out.end(), [&](const ModelEntry& e) {
+                    return e.id == m.id && e.sha256 == m.sha256;
+                });
+                if (!dup) out.push_back(std::move(m));
             }
+            std::sort(out.begin() + 1, out.end(), [](const ModelEntry& a, const ModelEntry& b) {
+                if (a.id != b.id) return a.id < b.id;
+                return a.sha256 < b.sha256;
+            });
             return out;
         }
+        std::vector<std::string> folders;
         std::string pluginPath;
         {
             std::lock_guard<std::mutex> g(g_pluginPathMu);
@@ -177,14 +224,33 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         if (!pluginPath.empty()) {
             const auto dir = std::filesystem::path(pluginPath).parent_path();
-            if (!dir.empty()) out.push_back((dir / "Models").string());
+            if (!dir.empty()) folders.push_back((dir / "Models").string());
         }
-        return out;
+        return discoverModels(folders, refused);
     }
-    int findModelById(const std::string& id) const {
-        for (size_t i = 0; i < models.size(); ++i)
+    int findModelById(const std::string& id, const std::string& sha256 = {}) const {
+        if (isBuiltInModelToken(id)) return 0;
+        if (!sha256.empty()) {
+            for (size_t i = 1; i < models.size(); ++i)
+                if (models[i].id == id && models[i].sha256 == sha256) return int(i);
+        }
+        for (size_t i = 1; i < models.size(); ++i)
             if (models[i].id == id) return int(i);
         return -1;
+    }
+    void setPatchModel(Patch& p, uint32_t idx, const std::string& fallbackSha = {}) const {
+        if (idx == 0 || idx >= models.size()) {
+            p.modelIndex.set(0);
+            p.modelId.clear();
+            p.modelSha256.clear();
+            p.model = pcm::ModelConfig::neutral();
+            return;
+        }
+        const auto& m = models[idx];
+        p.modelIndex.set(idx);
+        p.modelId = m.id;
+        p.modelSha256 = !m.sha256.empty() ? m.sha256 : fallbackSha;
+        p.model = m.config;
     }
     static bool eqIgnoreCase(const std::string& a, const std::string& b) {
         if (a.size() != b.size()) return false;
@@ -198,6 +264,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         const size_t a = text.find_first_not_of(" \t\r\n");
         if (a == std::string::npos) return -1;
         text = text.substr(a, text.find_last_not_of(" \t\r\n") - a + 1);
+        if (eqIgnoreCase(text, "Neutral") || text == pcm::kNeutralModelId || eqIgnoreCase(text, "Oscairn") || text == pcm::kBuiltInModelId) return 0;
         for (size_t i = 0; i < models.size(); ++i)
             if (eqIgnoreCase(models[i].name, text) || models[i].id == text) return int(i);
         double num = 0;
@@ -576,18 +643,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         if (h->type != CLAP_EVENT_PARAM_VALUE) return;
         const auto* e = reinterpret_cast<const clap_event_param_value_t*>(h);
-        if (e->param_id == kModelParam) {
-            if (!std::isfinite(e->value)) return;
-            const double clamped = std::min(std::max(e->value, 0.0), double(models.size() - 1));
-            const uint32_t idx = uint32_t(std::lround(clamped));
-            forTargets(e->channel, [&](uint32_t slot) {
-                contexts[slot].patch.modelIndex.set(idx);
-                contexts[slot].patch.model = models[idx].config;
-                core->setModel(slot, models[idx].config);
-                if (slot == selected[0]) shownModel.store(idx, std::memory_order_relaxed);
-            });
-            return;
-        }
+        if (e->param_id == kModelParam) return;  // legacy read-only parameter; model selection uses oscairn.item-choice/draft-1
         if (e->param_id == kShedsId || e->param_id > kLastParamId || !std::isfinite(e->value)) return;
         const auto id = Param(paramIndex(e->param_id)); const float x = clampParam(id, e->value);
         forTargets(e->channel, [&](uint32_t slot) {
@@ -631,13 +687,15 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
 
     // ---- patches and state --------------------------------------------------------------
     // The shell's values, then the base (library and folder, quoted) and the blob in base64 ("-": no sound),
-    // followed by " model=<id>" when the model is not Neutral.
+    // followed by " model=<id>" (and " model_sha256=<sha>" when known) when the model is not built-in Oscairn.
     bool writePatch(std::ostream& out, const Patch& p) {
         for (uint32_t i = 0; i < kSavedParamCount6; ++i) out << ' ' << p.p[i].get();
         if (!p.sound) out << " \"\" \"\" -";
         else out << ' ' << std::quoted(p.sound->library) << ' ' << std::quoted(p.sound->path) << ' ' << base64(p.sound->blob);
-        const uint32_t idx = p.modelIndex.get();
-        if (idx > 0 && idx < models.size()) out << " model=" << models[idx].id;
+        if (!p.modelId.empty()) {
+            out << " model=" << p.modelId;
+            if (!p.modelSha256.empty()) out << " model_sha256=" << p.modelSha256;
+        }
         for (uint32_t i = kPartCutoff; i <= kPartOffsetLast; ++i) {
             const float v = p.p[i].get();
             if (v != 0.0f) out << ' ' << kParams[i].key << '=' << int(std::lround(v));
@@ -655,9 +713,9 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         for (uint32_t i = 0; i < count; ++i) if (!(in >> x[i]) || !validValue(Param(i), x[i])) return false;
         std::string library, path, b64;
         if (!(in >> std::quoted(library) >> std::quoted(path) >> b64)) return false;
-        // Optional trailing tokens on the same line: "model=<id>" (omitted when Neutral) and
-        // "<part_offset_key>=<int>" (omitted when 0).
-        uint32_t modelIdx = 0;
+        // Optional trailing tokens on the same line: "model=<id>", "model_sha256=<64hex>"
+        // (omitted when built-in Oscairn) and "<part_offset_key>=<int>" (omitted when 0).
+        std::string modelIdTok, modelShaTok;
         for (;;) {
             while (in.peek() == ' ' || in.peek() == '\t') in.get();
             const int nextCh = in.peek();
@@ -666,14 +724,14 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
             if (!(in >> tok)) return false;
             if (tok.rfind("model=", 0) == 0) {
                 const std::string id = tok.substr(6);
-                if (!isValidModelId(id)) return false;
-                const int found = findModelById(id);
-                if (found >= 0) {
-                    modelIdx = uint32_t(found);
-                } else {
-                    logMsg(CLAP_LOG_WARNING, "model \"" + id + "\" is not installed; falling back to Neutral");
-                    modelIdx = 0;
-                }
+                if (!isBuiltInModelToken(id) && !isValidModelId(id)) return false;
+                modelIdTok = id;
+                continue;
+            }
+            if (tok.rfind("model_sha256=", 0) == 0) {
+                const std::string sha = tok.substr(13);
+                if (!isSha256Hex(sha)) return false;
+                modelShaTok = sha;
                 continue;
             }
             const auto eq = tok.find('=');
@@ -701,8 +759,17 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
             if (tracing()) { times.total = times.parse + times.expand + times.load.total + times.compile; printTrace(times); }
         }
         for (uint32_t i = 0; i < kParamCount; ++i) p.p[i].set(clampParam(Param(i), x[i]));
-        p.modelIndex.set(modelIdx);
-        p.model = models[modelIdx].config;
+        if (modelIdTok.empty() || isBuiltInModelToken(modelIdTok)) {
+            setPatchModel(p, 0);
+        } else {
+            const int found = findModelById(modelIdTok, modelShaTok);
+            if (found >= 0) {
+                setPatchModel(p, uint32_t(found), modelShaTok);
+            } else {
+                logMsg(CLAP_LOG_WARNING, "model \"" + modelIdTok + "\" is not installed; falling back to Oscairn");
+                setPatchModel(p, 0);
+            }
+        }
         p.sound = sound;
         bool given[kParamCount];
         for (uint32_t i = 0; i < kParamCount; ++i) given[i] = i < count;
@@ -761,6 +828,8 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
             if (s.contexts[0].selected.load() & 1) s.values[i].store(patch.p[i].get(), std::memory_order_relaxed);
         }
         s.contexts[0].patch.modelIndex.set(patch.modelIndex.get());
+        s.contexts[0].patch.modelId = patch.modelId;
+        s.contexts[0].patch.modelSha256 = patch.modelSha256;
         s.contexts[0].patch.model = patch.model;
         if (s.contexts[0].selected.load() & 1) s.shownModel.store(patch.modelIndex.get(), std::memory_order_relaxed);
         s.contexts[0].patch.sound = patch.sound;
@@ -800,8 +869,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
                         }
                     }
                     if (idx < 0) { error = "line " + std::to_string(n) + ": unknown model in '" + tok + "'"; return nullptr; }
-                    patch.modelIndex.set(uint32_t(idx));
-                    patch.model = models[size_t(idx)].config;
+                    setPatchModel(patch, uint32_t(idx));
                     continue;
                 }
                 uint32_t id = kParamCount;
@@ -852,8 +920,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
             if (values[i].id == kModelParam) {
                 if (!std::isfinite(values[i].value) || values[i].value < 0 || values[i].value > double(s.models.size() - 1)) return fail("invalid parameter");
                 const uint32_t idx = uint32_t(std::lround(values[i].value));
-                patch.modelIndex.set(idx);
-                patch.model = s.models[idx].config;
+                s.setPatchModel(patch, idx);
                 continue;
             }
             if (values[i].id == kShedsId || values[i].id > kLastParamId || !validValue(Param(paramIndex(values[i].id)), values[i].value)) return fail("invalid parameter");
@@ -914,13 +981,21 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         auto& s = self(p);
         if (s.host && s.host->get_extension) {
             s.hostLog = static_cast<const clap_host_log_t*>(s.host->get_extension(s.host, CLAP_EXT_LOG));
-            s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS));
-            s.assets4 = s.assets != nullptr;
-            if (!s.assets) s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS_DRAFT_3));
-            if (!s.assets) s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS_DRAFT_2));
+            s.hostState = static_cast<const clap_host_state_t*>(s.host->get_extension(s.host, CLAP_EXT_STATE));
+            const auto* assets5 = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS));
+            if (assets5) {
+                s.assets = assets5;
+                s.assets4 = true;
+                s.assets5 = true;
+            } else {
+                s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS_DRAFT_4));
+                s.assets4 = s.assets != nullptr;
+                if (!s.assets) s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS_DRAFT_3));
+                if (!s.assets) s.assets = static_cast<const oscairn_host_assets_t*>(s.host->get_extension(s.host, OSCAIRN_EXT_ASSETS_DRAFT_2));
+            }
         }
         std::vector<std::string> refused;
-        s.models = discoverModels(s.modelFolders(), refused);
+        s.models = s.discoverModelsFromHost(refused);
         for (const auto& reason : refused) s.logMsg(CLAP_LOG_WARNING, "model refused: " + reason);
         return true;
     }
@@ -980,7 +1055,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         if (i == kModelParam) {
             const auto& s = self(p);
             *info = {};
-            info->id = i; info->flags = CLAP_PARAM_IS_AUTOMATABLE | CLAP_PARAM_IS_STEPPED;
+            info->id = i; info->flags = CLAP_PARAM_IS_HIDDEN | CLAP_PARAM_IS_STEPPED | CLAP_PARAM_IS_READONLY;
             std::snprintf(info->name, sizeof info->name, "Model");
             info->min_value = 0.0;
             info->max_value = double(s.models.size() - 1);
@@ -1096,6 +1171,91 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
     }
     static bool memoryCurrent(const clap_plugin_t* p, oscairn_memory_t* out) { return memoryEstimate(p, self(p).sampleRate, self(p).maxBlock, out); }
 
+    // ---- oscairn.item-choice/draft-1 (RFC 0052) -----------------------------------------
+    static bool itemChoiceSet(const clap_plugin_t* p, const char* picker, const char* type,
+                              const oscairn_item_t* item, char* message, uint32_t message_capacity) {
+        auto refuse = [&](const std::string& why) {
+            writeCStr(message, message_capacity, why);
+            return false;
+        };
+        if (!p) return refuse("null plugin");
+        if (!picker || std::strcmp(picker, pcm::kModelPickerId) != 0)
+            return refuse(picker ? std::string("unknown picker '") + picker + "'" : "missing picker id");
+        if (!type || std::strcmp(type, pcm::kModelFormat) != 0)
+            return refuse(type ? std::string("unsupported item type '") + type + "'" : "missing item type");
+
+        auto& s = self(p);
+        const uint32_t slot = s.shownSlot < kContexts ? s.shownSlot : 0;
+        auto& patch = s.contexts[slot].patch;
+
+        if (!item) {
+            s.setPatchModel(patch, 0);
+            s.shownModel.store(0, std::memory_order_relaxed);
+            s.core->setModel(slot, patch.model);
+            s.markDirty();
+            return true;
+        }
+
+        if (item->type[0] != '\0') {
+            std::string itemType;
+            if (!readFixedCStr(item->type, itemType) || itemType != pcm::kModelFormat)
+                return refuse("item type does not match org.oscairn.sampler.model");
+        }
+        if (item->version > uint32_t(pcm::kModelVersion)) {
+            return refuse("unsupported model version " + std::to_string(item->version) +
+                          ": this sampler reads version " + std::to_string(pcm::kModelVersion));
+        }
+        std::string itemId, itemSha, itemPath;
+        if (!readFixedCStr(item->id, itemId) || itemId.empty() || isBuiltInModelToken(itemId))
+            return refuse("invalid model item id");
+        if (!readFixedCStr(item->sha256, itemSha) || (!itemSha.empty() && !isSha256Hex(itemSha)))
+            return refuse("invalid model item sha256");
+        if (!readFixedCStr(item->path, itemPath) || itemPath.empty())
+            return refuse("empty model item path");
+
+        ModelEntry m;
+        std::string err;
+        if (!readModelFile(itemPath, m, err)) {
+            s.logMsg(CLAP_LOG_ERROR, "model refused: " + err);
+            return refuse(err);
+        }
+        if (m.id != itemId) {
+            const std::string why = itemPath + ": its id is " + m.id + ", expected " + itemId;
+            s.logMsg(CLAP_LOG_ERROR, "model refused: " + why);
+            return refuse(why);
+        }
+        m.sha256 = itemSha;
+
+        int idx = s.findModelById(m.id, m.sha256);
+        if (idx > 0) {
+            s.models[size_t(idx)] = m;
+        } else if (s.models.size() < kMaxModels) {
+            idx = int(s.models.size());
+            s.models.push_back(m);
+        } else {
+            idx = 0;
+        }
+        patch.modelIndex.set(uint32_t(idx));
+        patch.modelId = m.id;
+        patch.modelSha256 = m.sha256;
+        patch.model = m.config;
+        s.shownModel.store(uint32_t(idx), std::memory_order_relaxed);
+        s.core->setModel(slot, patch.model);
+        s.markDirty();
+        return true;
+    }
+
+    static bool itemChoiceGet(const clap_plugin_t* p, const char* picker, char* id, char* sha256) {
+        if (!p || !picker || !id || !sha256 || std::strcmp(picker, pcm::kModelPickerId) != 0) return false;
+        const auto& s = self(p);
+        const uint32_t slot = s.shownSlot < kContexts ? s.shownSlot : 0;
+        const auto& patch = s.contexts[slot].patch;
+        if (patch.modelId.empty()) return false;
+        writeCStr(id, 65, patch.modelId);
+        writeCStr(sha256, 65, patch.modelSha256);
+        return true;
+    }
+
     static const void* getExtension(const clap_plugin_t*, const char* id);
 };
 
@@ -1195,6 +1355,7 @@ const oscairn_plugin_voice_budget_t kVoiceBudget = {Plugin::honorsVolume, Plugin
 const oscairn_plugin_memory_t kMemory = {Plugin::memoryEstimate, Plugin::memoryCurrent};
 const oscairn_plugin_asset_dependencies_t kDependencies = {Plugin::dependencyCount, Plugin::dependencyGet, nullptr};
 const oscairn_plugin_ui_t kUi = {Plugin::paramHint, nullptr, nullptr};
+const oscairn_plugin_item_choice_t kItemChoice = {Plugin::itemChoiceSet, Plugin::itemChoiceGet};
 // CLAP render: offline, a voice waits for its stream rather than being shed; real time (the default) never waits.
 const clap_plugin_render_t kRender = {
     [](const clap_plugin_t*) { return false; },
@@ -1235,6 +1396,7 @@ const void* Plugin::getExtension(const clap_plugin_t*, const char* id) {
     if (!std::strcmp(id, OSCAIRN_EXT_UI) || !std::strcmp(id, OSCAIRN_EXT_UI_DRAFT_5) || !std::strcmp(id, OSCAIRN_EXT_UI_DRAFT_4)) return &kUi;
     if (!std::strcmp(id, kExtStreaming)) return &kStreaming;
     if (!std::strcmp(id, OSCAIRN_EXT_ASSET_DEPENDENCIES) || !std::strcmp(id, OSCAIRN_EXT_ASSET_DEPENDENCIES_DRAFT_1)) return &kDependencies;
+    if (!std::strcmp(id, OSCAIRN_EXT_ITEM_CHOICE)) return &kItemChoice;
     return nullptr;
 }
 

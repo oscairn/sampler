@@ -120,6 +120,20 @@
       "w": 8,
       "h": 1
      }
+    },
+    {
+     "element": "item-picker",
+     "id": "model",
+     "type": "org.oscairn.sampler.model",
+     "label": "Model",
+     "none": "Oscairn",
+     "maxVersion": 1,
+     "place": {
+      "x": 0,
+      "y": 3,
+      "w": 8,
+      "h": 1
+     }
     }
    ]
   },

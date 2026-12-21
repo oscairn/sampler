@@ -137,8 +137,10 @@ struct CellU32 {
 // One sound's values, as the shell holds, saves and loads them: the shell's parameters, its model and the sound.
 struct Patch {
     Cell p[kParamCount];
-    CellU32 modelIndex;                  // runtime index into Plugin::models (0 = Neutral)
-    pcm::ModelConfig model{};            // resolved model config for loadPatch
+    CellU32 modelIndex;                  // runtime index into Plugin::models (0 = Oscairn)
+    std::string modelId;                 // empty for the built-in Oscairn model
+    std::string modelSha256;             // 64 lowercase hex digits when known, else empty
+    pcm::ModelConfig model{};            // resolved model config for loadPatch / setModel
     std::shared_ptr<const Sound> sound;  // none: plays nothing
     Patch() { for (uint32_t i = 0; i < kParamCount; ++i) p[i].set(float(kParams[i].def)); }
 };

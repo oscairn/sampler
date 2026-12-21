@@ -221,13 +221,18 @@ inline const oscairn_host_assets_t* testAssets() {
             std::snprintf(path, cap, "%s", it->second.pack.c_str());
             *at = {it->second.offset, it->second.length, it->second.preload};
             return true;
-        }};
+        },
+        nullptr, nullptr};
     return &a;
 }
 inline std::atomic<int> g_processRequests{0};  // the plugin's request_process calls (a sleeping instrument's wake-ups)
 inline const clap_host_t* testHost() {
     static const clap_host_t h = {CLAP_VERSION, nullptr, "pcm-tests", "oscairn", "", "1",
-                                  [](const clap_host_t*, const char* id) -> const void* { return !std::strcmp(id, OSCAIRN_EXT_ASSETS_DRAFT_3) || !std::strcmp(id, OSCAIRN_EXT_ASSETS) ? testAssets() : nullptr; },
+                                  [](const clap_host_t*, const char* id) -> const void* {
+                                      return !std::strcmp(id, OSCAIRN_EXT_ASSETS_DRAFT_4) ||
+                                             !std::strcmp(id, OSCAIRN_EXT_ASSETS_DRAFT_3) ||
+                                             !std::strcmp(id, OSCAIRN_EXT_ASSETS) ? testAssets() : nullptr;
+                                  },
                                   [](const clap_host_t*) {}, [](const clap_host_t*) { ++g_processRequests; }, [](const clap_host_t*) {}};
     return &h;
 }

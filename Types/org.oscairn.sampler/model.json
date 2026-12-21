@@ -1,0 +1,16 @@
+{
+  "format": "oscairn.type",
+  "version": 1,
+  "id": "org.oscairn.sampler.model",
+  "name": "Sampler Model",
+  "plural": "Sampler Models",
+  "recognize": {
+    "folder": ".osampler-model",
+    "document": "model.json",
+    "format": "org.oscairn.sampler.model"
+  },
+  "storage": "managed",
+  "folder": "Models",
+  "identity": "id",
+  "fields": []
+}
