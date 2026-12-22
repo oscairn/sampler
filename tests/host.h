@@ -129,7 +129,7 @@ inline Bytes volume(uint32_t t, int32_t id, int16_t ch, int16_t key, double v) {
     return bytes(e);
 }
 
-// The plugin's own streaming extension (src/identity.h: kExtStreaming): voices shed for late streams, and test hooks.
+// The plugin's own streaming extension (crates/sampler-clap/src/ffi.rs: Streaming): voices shed for late streams, and test hooks.
 struct StreamingExt {
     uint64_t (*sheds)(const clap_plugin_t*);
     void (*stall)(const clap_plugin_t*, bool);

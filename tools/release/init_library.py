@@ -30,6 +30,8 @@ import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from release_conf import REPO, conf
+sys.path.insert(0, os.path.join(REPO, 'tools'))
+from sound_params import sound_params
 
 RATE, FRAMES, F0 = 44100, 44100, 441
 ROOT_KEY = 69  # A4, 440 Hz
@@ -136,17 +138,6 @@ def read_build(clap, plugin_id):
 
 # The sound's binary form: the ids, their order and their defaults are the plugin's own tables.
 
-def table(name):
-    """[(id, default)] of the X(enum, "id", low, high, default) rows of core/<name>, in order."""
-    rows = []
-    with open(os.path.join(REPO, 'core', name), encoding='utf-8') as f:
-        for line in f:
-            if line.startswith('X('):
-                _, pid, _, _, default = line.split('//')[0].rstrip().rstrip(')').split(', ', 4)
-                rows.append((pid.strip('"'), int(default)))
-    return rows
-
-
 def crc32c(data):
     c = 0xFFFFFFFF
     for b in data:
@@ -158,7 +149,7 @@ def crc32c(data):
 
 def snapshot(waveform_id):
     """The plugin's sound-contexts snapshot as it saves one: the sound in slot 0, the other slots free."""
-    part, elements = table('partparams.inc'), table('params.inc')
+    elements, part = sound_params()
     index = {pid: i for i, (pid, _) in enumerate(elements)}
     values = sorted((index[pid], x) for pid, x in ELEMENT.items() if x != elements[index[pid]][1])
     body = struct.pack('<4H', 0, 1, 0, len(part)) + struct.pack(f'<{len(part)}h', *[d for _, d in part])

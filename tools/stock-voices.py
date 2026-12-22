@@ -7,7 +7,7 @@
 LIBRARY is a converted library folder (its Sounds/ holds <sound>.osound/nodes/node-N/state/state.clap
 nodes). Every node whose state is an `oscairn-sampler-contexts/3` snapshot is read: the sound's blob
 (the base64 after the last space of the state's second line) is parsed as the sound format's binary
-form (core/pcore.h, core/sound.cpp), and for each sound the script reports
+form (crates/sample-voice/src/sound.rs), and for each sound the script reports
 
   * the largest number of regions one note starts (elements x layers): the maximum, over every key and
     velocity, of the regions whose key and velocity ranges contain it (a key-off element's regions do
@@ -15,10 +15,10 @@ form (core/pcore.h, core/sound.cpp), and for each sound the script reports
   * the element voices of one plan a held 10-finger chord plus a sustained pedal of 32 notes needs:
     that many regions (42 notes) of the sound's most demanding plan. A plan is (channels, filter); the
     blob does not name a sample's channels, so the regions are grouped by their element's filter type
-    (the filter types the core builds; type 18 and the types it does not build are thru, core/pcore.h).
+    (the filter types the core builds; type 18 and the types it does not build are thru, crates/sample-voice/src/plan.rs).
 
 It prints the distribution (median, 95th percentile, maximum, the sounds at the maximum), writes the
-20 most demanding sounds as sound texts (the format tools/pcbench.cpp renders) and a list of them, and
+20 most demanding sounds as sound texts (the format pcbench renders) and a list of them, and
 writes the dense event list (a 32-note sustained pedal run plus repeated chords) pcbench plays.
 """
 import base64
@@ -26,28 +26,15 @@ import os
 import struct
 import sys
 
-# The element and part parameter ids and defaults, from the core's tables (core/params.inc,
-# core/partparams.inc): X(enum, id, low, high, default).
-def load_params(path):
-    params = []
-    for line in open(path):
-        line = line.strip()
-        if not line.startswith('X('):
-            continue
-        body = line[2:line.rindex(')')]
-        parts = [p.strip() for p in body.split(',')]
-        params.append((parts[1].strip('"'), int(parts[4].split(')')[0].split('/')[0])))
-    return params
+from sound_params import sound_params
 
-
-ELEMENT = load_params(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'core', 'params.inc'))
-PART = load_params(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'core', 'partparams.inc'))
+ELEMENT, PART = sound_params()
 ELEMENT_ID = {name: i for i, (name, _) in enumerate(ELEMENT)}
 PART_ID = {name: i for i, (name, _) in enumerate(PART)}
 EL_DEFAULT = [d for _, d in ELEMENT]
 PART_DEFAULT = [d for _, d in PART]
 
-# The region record in the blob (core/sound.cpp's writeBlob): 5 bytes (lo key, hi key, lo velocity, hi
+# The region record in the blob (crates/sample-voice/src/sound.rs): 5 bytes (lo key, hi key, lo velocity, hi
 # velocity, root), a transpose byte, a loop byte, an element byte, a sample index, a tune, a level, a pan,
 # a loop start and end, and the sample's start and end.
 REGION = struct.Struct('<5BbBBHHiihHII')
@@ -94,7 +81,7 @@ class Sound:
         self.waveform = [b[o + 32 * k:o + 32 * k + 32].hex() for k in range(nw)]
 
     def text(self):
-        """The sound in the text form (core/sound.cpp's readText)."""
+        """The sound in the text form (crates/sample-voice/src/text.rs)."""
         out = ['oscairn-sampler-sound/1']
         part = ['%s=%d' % (name, value) for name, value in self.part.items() if value != PART_DEFAULT[PART_ID[name]]]
         if part:

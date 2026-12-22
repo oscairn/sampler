@@ -1,22 +1,24 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # Instruction cost of the DSP core with callgrind (the regression gate; docs/cost.md).
-# Runs on aarch64 Linux with g++ and valgrind, e.g. in the device-like container:
-#   docker run --rm -v "$PWD":/src:ro --tmpfs /out:exec IMAGE sh /src/tools/cost/cg.sh /src /out [check]
-# Builds tools/pcbench.cpp at -O3 -mcpu=cortex-a53, runs every case with one callgrind dump per
+# Runs on aarch64 Linux with cargo and valgrind, e.g. in the device-like container:
+#   docker run --rm -v "$PWD":/src:ro -v /tmp/cg:/out IMAGE sh /src/tools/cost/cg.sh /src /out [check]
+# Builds tools/pcbench for the device's core (Cortex-A53), runs every case with one callgrind dump per
 # measured 128-frame block, and prints instructions per block (mean, max). With "check" it runs the
 # gated cases and fails (exit 1) when a case's mean is more than 10 % over tools/cost/baseline.txt or
 # a per-voice gate (docs/cost.md) is broken.
 set -e
 SRC=$1; OUT=$2; MODE=$3
-F="-std=c++17 -O3 -DNDEBUG -mcpu=cortex-a53"
 mkdir -p "$OUT/runs"
-g++ $F "$SRC"/core/*.cpp "$SRC/tools/pcbench.cpp" -o "$OUT/pcbench"
+export CARGO_TARGET_DIR="$OUT/target" RUSTFLAGS="-Ctarget-cpu=cortex-a53"
+(cd "$SRC" && cargo build --release --locked -p pcbench)
+PCBENCH=$OUT/target/release/pcbench
 run() {  # name args...
   n=$1; shift; d="$OUT/runs/$n"; mkdir -p "$d"
-  valgrind --tool=callgrind --dump-line=no --callgrind-out-file="$d/cg.out" "$OUT/pcbench" cg "$@" "$d/v.tsv" > "$d/out.txt" 2> "$d/err.txt"
+  valgrind --tool=callgrind --dump-line=no --callgrind-out-file="$d/cg.out" "$PCBENCH" cg "$@" "$d/v.tsv" > "$d/out.txt" 2> "$d/err.txt"
   # per-block totals (dumps 1..N); the first measured block is dropped (warm caches of the tool itself)
   ls "$d"/cg.out.* | sort -t. -k3 -n | while read -r f; do sed -n "s/^totals: \([0-9]*\).*/\1/p" "$f"; done > "$d/blocks.txt"
+  [ "$(wc -l < "$d/blocks.txt")" -gt 1 ] || { echo "$n: no blocks measured" >&2; ls "$d" >&2; tail -20 "$d/err.txt" >&2; }
   awk -v n="$n" 'NR>1 {s+=$1; c++; if ($1>m) m=$1} END {printf "%-18s blocks %5d  mean %9.0f  max %9.0f\n", n, c, s/c, m}' "$d/blocks.txt"
   case "$n" in shed*) echo "  $n blocks from the shed block on: $(head -4 "$d/blocks.txt" | tr "\n" " ")";; esac
   find "$d" -name 'cg.out.*' -delete

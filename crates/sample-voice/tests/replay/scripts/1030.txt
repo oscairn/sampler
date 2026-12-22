@@ -1,0 +1,253 @@
+rate 44100
+interp herm
+pcm 1 5000 48000 66950 0
+pcm 2 300 48000 86256 0
+pcm 1 5000 22050 75819 0
+sound
+oscairn-sampler-sound/1
+part 
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+sample sample:0000000000000000000000000000000000000000000000000000000000000002
+element fil_type=5 fil_cutoff=444 fil_resonance=8 ampeg_decay2_level=126
+element ampeg_attack=28
+region key=55-127 vel=1-127 root=55 tune=5.81 level=-2.62 pan=100 element=0 sample=0 loop=4753-4760
+region key=55-127 vel=1-80 root=54 tune=-21.45 level=-3.14 pan=0 element=1 sample=2 loop=3517-4445
+region key=0-127 vel=1-80 root=62 tune=-9.12 level=-7.35 pan=100 element=0 sample=2 loop=505-1734
+region key=55-127 vel=60-127 root=76 tune=10.50 level=-1.88 pan=0 element=1 sample=2
+end
+install 0 0
+gain 0 0.651 0.448
+buses shared
+seg 128 0
+block
+seg 128 0
+block
+seg 73 0
+on 8 0 0 83 0.7668
+on 48 0 0 46 0.2916
+seg 55 73
+block
+seg 31 0
+on 9 0 1 91 0.0412
+seg 64 31
+on 27 0 0 89 0.3941
+seg 33 95
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 25 0
+choke 27 552
+seg 103 25
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 64 0
+on 18 0 0 78 0.3442
+seg 62 64
+poff 0 3 33
+kill 18
+seg 2 126
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 37 0
+off 9
+seg 91 37
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 91 0
+on 10 0 1 54 0.0283
+seg 37 91
+block
+seg 128 0
+block
+seg 1 0
+on 34 0 1 85 0.1008
+seg 127 1
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 59 0
+choke 48 22
+seg 69 59
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 23 0
+poff 0 2 7
+seg 19 23
+on 14 0 0 32 0.1591
+seg 86 42
+block
+seg 128 0
+block
+seg 38 0
+on 56 0 0 100 0.8965
+seg 90 38
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 78 0
+choke 34 185
+seg 50 78
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 87 0
+volume 24 0.1275
+seg 41 87
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 101 0
+on 27 0 1 63 0.1379
+seg 5 101
+on 3 0 1 75 0.3614
+seg 22 106
+block
+seg 8 0
+on 33 0 1 36 0.9282
+seg 120 8
+block
+seg 17 0
+on 7 0 1 59 0.1209
+seg 111 17
+block
+seg 128 0
+block
+seg 89 0
+poff 0 3 10
+seg 23 89
+control 0 9 0.5255
+seg 16 112
+block
+seg 64 0
+off 7
+seg 24 64
+on 52 0 1 43 0.9354
+seg 40 88
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 96 0
+on 19 0 1 24 0.4419
+seg 14 96
+on 34 0 1 93 0.7676
+seg 18 110
+block
+seg 83 0
+on 23 0 1 97 0.5377
+seg 45 83
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 29 0
+on 41 0 0 84 0.2207
+seg 99 29
+block
+seg 119 0
+choke 19 853
+seg 9 119
+block
+seg 128 0
+block
+seg 7 0
+on 6 0 1 62 0.0554
+seg 14 7
+on 44 0 1 100 0.1299
+seg 107 21
+block
+seg 128 0
+block
+seg 101 0
+off 34
+seg 27 101
+block
+seg 83 0
+on 5 0 0 49 0.2099
+seg 45 83
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 36 0
+off 6
+seg 92 36
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 116 0
+on 30 0 1 53 0.3191
+seg 12 116
+block
+seg 128 0
+block
+seg 55 0
+on 29 0 0 26 0.5567
+seg 73 55
+block
+seg 128 0
+block
