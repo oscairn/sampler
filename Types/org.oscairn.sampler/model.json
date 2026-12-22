@@ -10,7 +10,7 @@
     "format": "org.oscairn.sampler.model"
   },
   "storage": "managed",
-  "folder": "Models",
+  "folder": "Items/org.oscairn.sampler.model",
   "identity": "id",
   "fields": []
 }
