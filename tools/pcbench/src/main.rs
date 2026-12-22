@@ -644,8 +644,11 @@ fn kernels() -> Result<()> {
          //! a kernel (padded to whole cache lines), one kernel per cutoff 1.00, 0.95, ..., 0.05.\n\
          #![allow(clippy::excessive_precision)]\n\n\
          use crate::interp::{{KERNEL_BANK, KERNEL_FLOATS}};\n\n\
-         /// Aligned to a first-level cache's way, so the rows a voice touches fall in the same sets in every build.\n\
-         #[repr(C, align(8192))]\n\
+         /// Aligned to a first-level cache's way, so the rows a voice touches fall in the same sets in every build (a page on\n\
+         /// Windows, whose linker aligns no section further).\n\
+         #[repr(C)]\n\
+         #[cfg_attr(windows, repr(align(4096)))]\n\
+         #[cfg_attr(not(windows), repr(align(8192)))]\n\
          pub struct Bank(pub [f32; KERNEL_BANK * KERNEL_FLOATS]);\n\n\
          #[rustfmt::skip]\n\
          pub static BANK: Bank = Bank([\n"

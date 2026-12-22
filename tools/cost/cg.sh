@@ -18,6 +18,7 @@ run() {  # name args...
   valgrind --tool=callgrind --dump-line=no --zero-before=pcbench_block --dump-after=pcbench_block --callgrind-out-file="$d/cg.out" "$PCBENCH" cg "$@" "$d/v.tsv" > "$d/out.txt" 2> "$d/err.txt"
   # per-block totals (the dumps after a block, not the one at the end); the first measured block is dropped (warm caches of the tool itself)
   grep -L "^desc: Trigger: Program termination" "$d"/cg.out.* | sort -t. -k3 -n | while read -r f; do sed -n "s/^totals: \([0-9]*\).*/\1/p" "$f"; done > "$d/blocks.txt"
+  [ "$(wc -l < "$d/blocks.txt")" -gt 1 ] || { echo "$n: no blocks measured" >&2; ls "$d" >&2; tail -20 "$d/err.txt" >&2; }
   awk -v n="$n" 'NR>1 {s+=$1; c++; if ($1>m) m=$1} END {printf "%-18s blocks %5d  mean %9.0f  max %9.0f\n", n, c, s/c, m}' "$d/blocks.txt"
   case "$n" in shed*) echo "  $n blocks from the shed block on: $(head -4 "$d/blocks.txt" | tr "\n" " ")";; esac
   find "$d" -name 'cg.out.*' -delete

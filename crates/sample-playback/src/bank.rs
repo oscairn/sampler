@@ -5,8 +5,11 @@
 
 use crate::interp::{KERNEL_BANK, KERNEL_FLOATS};
 
-/// Aligned to a first-level cache's way, so the rows a voice touches fall in the same sets in every build.
-#[repr(C, align(8192))]
+/// Aligned to a first-level cache's way, so the rows a voice touches fall in the same sets in every build (a page on
+/// Windows, whose linker aligns no section further).
+#[repr(C)]
+#[cfg_attr(windows, repr(align(4096)))]
+#[cfg_attr(not(windows), repr(align(8192)))]
 pub struct Bank(pub [f32; KERNEL_BANK * KERNEL_FLOATS]);
 
 #[rustfmt::skip]
