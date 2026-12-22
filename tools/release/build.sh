@@ -1,11 +1,12 @@
 #!/bin/sh
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# Build one platform's single-file .clap from a clean Release configure.
+# Build one platform's single-file .clap (the cdylib, renamed) from a clean release build.
 #
 #   build.sh <platform> <outdir>      e.g. build.sh macos-arm64 dist
 #
-# Writes <outdir>/<NAME>-<platform>.clap; the CMake tree goes under <outdir>/build-<platform>.
-# Must run on a machine of the platform's OS (each release job runs on its own runner).
+# Writes <outdir>/<NAME>-<platform>.clap; the cargo target dir is <outdir>/build-<platform>.
+# Must run on a machine of the platform's OS (each release job runs on its own runner); macos-x86_64 is built for
+# x86_64-apple-darwin on either kind of Mac.
 set -eu
 cd "$(dirname "$0")/../.."
 . tools/release/release.conf
@@ -28,12 +29,15 @@ case $os in MINGW*|MSYS*|CYGWIN*) os=Windows ;; esac
 mkdir -p "$out"
 build=$out/build-$platform
 rm -rf "$build"
-cmake -S . -B "$build" -DCMAKE_BUILD_TYPE=Release \
-  ${CMAKE_CXX_COMPILER_LAUNCHER:+"-DCMAKE_CXX_COMPILER_LAUNCHER=$CMAKE_CXX_COMPILER_LAUNCHER"}
-cmake --build "$build" --parallel --config Release
-clap=$build/$CLAP_TARGET.clap
-[ -f "$clap" ] || clap=$build/Release/$CLAP_TARGET.clap  # multi-config generators (Visual Studio)
-cp "$clap" "$out/$NAME-$platform.clap"
+target=
+[ "$platform" = macos-x86_64 ] && target=x86_64-apple-darwin
+cargo build --locked --release -p "$CARGO_PACKAGE" --target-dir "$build" ${target:+--target "$target"}
+case $want in
+  Darwin) lib=lib$CARGO_LIB.dylib ;;
+  Linux) lib=lib$CARGO_LIB.so ;;
+  Windows) lib=$CARGO_LIB.dll ;;
+esac
+cp "$build/${target:+$target/}release/$lib" "$out/$NAME-$platform.clap"
 # The plugin's layout files go in a Layouts folder beside its build file (oscairn docs/layout-file.md).
 mkdir -p "$out/Layouts"
 cp Layouts/*.json "$out/Layouts/"

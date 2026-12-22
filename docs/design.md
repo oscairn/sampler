@@ -2,16 +2,22 @@
 
 ## Layers
 
-- `core/` is the DSP core: plain C++17, no plugin API, no OS, no threads, no files, no heap. The
-  caller owns every object (`pcm::Core`, `pcm::SoundData`, `pcm::Compiled`) and each region's audio,
-  which it hands in as `SampleView`s; what does not stay in memory reaches the core's fixed pool of
-  `pcm::Stream` rings, handed over with atomics only. The sound format (`sound.cpp`), the coverage report
-  (`notCovered`) and the reference's measured laws (`laws.cpp`, `tables.cpp`, carried over from the
-  sample-engine fork under its BSD licence) live here too.
-- `src/` is the shell: CLAP, parameters, state and snapshot, samples from Oscairn Sample Packs
-  (`packs.cpp`, `loader.cpp`: resolved through the host's `oscairn.assets`, read with the samplepack
-  library), the process's I/O thread (`streamer.cpp`), the Oscairn instrument contract through the
-  SDK's helpers. It talks to the core through `src/engine.h` only.
+Rust crates, each usable without the ones after it, so another instrument can compile in the pieces it needs at a
+pinned version (a path or git dependency):
+
+- `crates/sample-playback`: what a voice reads its source with: a region's audio (`SampleView`), loops, the fixed pool of
+  rings streamed audio comes through (handed over with atomics only), the interpolators and their kernel bank, and the
+  vector types. No standard library, no allocator, no knowledge of an envelope or a sound.
+- `crates/sample-voice`: the voice engine: the sound format (`sound.rs`, `text.rs`), the coverage report
+  (`coverage::gaps`), the reference's measured laws (`laws.rs`, `tables.rs`, carried over from the sample-engine fork
+  under its BSD licence), envelopes, filters, LFOs, controller boxes, and `Engine`, which plays notes. No plugin API, OS,
+  threads or files; without its `std` feature it needs only an allocator, and only when it is made.
+- `crates/sample-io` (needs the standard library): samples from Oscairn Sample Packs (`pack.rs`, over the samplepack
+  library), a sound's audio loaded (`loader.rs`) and the process's I/O thread (`streamer.rs`).
+- `crates/sampler-clap`: the plugin: CLAP, parameters, state and snapshot, references resolved through the host's
+  `oscairn.assets`, and the Oscairn instrument contract.
+
+`tools/pcbench` drives the engine without a plugin.
 
 ## The voice
 
@@ -75,8 +81,8 @@ before it), a note-off enters the releases there, a choke fades in a straight li
 
 An 8-tap Kaiser-windowed sinc (beta 9.5), each phase row scaled so its taps sum to 1, 64 phases with linear
 interpolation between a row and the next, from a bank of 20 kernels at cutoffs 1.0, 0.95, ..., 0.05 of the
-source's Nyquist (`kSinc`, core/kernels.cpp, written by `pcbench kernels` from `kernelTap()`). A voice takes the
-kernel its transposition at 44.1 kHz asks for (`laws::kernelCutoff`): 1.0 at and below the root (its row 0 is the
+source's Nyquist (`crates/sample-playback/src/bank.rs`, written by `pcbench kernels` from `interp::kernel_tap`). A voice takes the
+kernel its transposition at 44.1 kHz asks for (`measured.rs`): 1.0 at and below the root (its row 0 is the
 identity, so a 44.1 kHz source at its root plays unchanged), above the root the cutoff fitted to the reference at
 each measured transposition (0.88 at one semitone, 0.78 at two, 0.495 at five, 0.33 at seven, 0.08 at eleven,
 linear between) and from twelve semitones up 0.05, where an 8-tap kernel is all window. The kernel is picked at
@@ -113,13 +119,13 @@ interpolator). A released voice's output-gain bound (the quiet-release rule) doe
 Hermite-to-kernel difference is up to the signal's own level near the source's Nyquist, so it is below the
 -96 dBFS end only within a few dB of the voice's end. The kernel costs 9,272 instructions a mono voice-block
 against Hermite's 7,466 (docs/cost.md) and 2 KB of table. Hermite stays the core's other interpolator
-(`Core::setInterp`), used to null against the fork; the plugin plays it only when
+(`Engine::set_interpolation`), used to null against the fork; the plugin plays it only when
 `OSCAIRN_SAMPLER_INTERPOLATION=hermite` is set (a measurement switch).
 
 ## Memory and threads
 
-The core is preallocated with the instance (22 pools of 128 element voices, the kernel table, the scratch
-windows, the stream pool: `sizeof(pcm::Core)` 4,356,928 bytes on macOS arm64; the note slots, pool and stream
+The engine is allocated whole with the instance (36 pools of 128 element voices, the scratch windows, the stream
+pool: 5,884,912 bytes on macOS arm64, `pcbench sizes`; the note slots, pool and stream
 sizes and what the stock set needs of them are in [plan.md](plan.md), "Fixed sizes"). A sound's audio in memory (heads and loop
 bodies, below) is loaded on the main thread and counted as asset bytes in `oscairn.memory`. The shell publishes a compiled sound per context through a triple buffer the audio
 thread installs from; installing a context's new sound ends the voices of its old one, and the main
@@ -134,15 +140,15 @@ allocator).
 `oscairn.voice-budget`, drafts 1 and 2 (the same table for both IDs). The unit the shell gives up is a note: a core
 slot starts every layer (region) the note hits and gives them up only together, so the host's limits,
 `active_voices` and the n a lowered limit drops by all count notes. Draft 2's `importance` lists each sound's 16
-least important notes through the SDK's `Importance` helper, from the same description the give-ups use
-(`Plugin::describe`). Weight: the note's layers sounding now. Level: its loudest layer's gain at the output, the
+least important notes from the same description the give-ups use
+(`budget.rs`). Weight: the note's layers sounding now. Level: its loudest layer's gain at the output, the
 amplitude envelope now times the layer's constant gain (velocity, element and region level, output staging), the
-note's volume expression and the sound's level (`pcm::Core::output`, no pass over samples), 0 dB being a
+note's volume expression and the sound's level (no pass over samples), 0 dB being a
 full-scale sample. State: held (key down), pedaled (key up, the sustain pedal holding it) or released; a note below
 -60 dBFS counts as released unless struck in the last 50 ms. Age: the note-on serial, and the time since the note-on
-from the host's `steady_time`. A new note makes room through the SDK's `victim()`; at a block's start, past a limit
-the host lowered, `Importance::next()` gives up the notes the last report listed, in its order, while they still
-sound in their slots, then `victim()`'s. Either way the note fades out over the choke time (3 ms) and ends with its
+from the host's `steady_time`. A new note makes room through `budget::victim`; at a block's start, past a limit
+the host lowered, the plugin gives up the notes the last report listed, in its order, while they still
+sound in their slots, then `victim`'s. Either way the note fades out over the choke time (3 ms) and ends with its
 NOTE_END. The device caps and the Polyphony Limit parameter are limits of the same kind.
 
 ## Streaming
@@ -166,7 +172,7 @@ sounds themselves, so a record no sound holds any more is resolved and read agai
 the time those resolves took, and how many came from sounds held, then the parts of the prepare as `name=ms` (wall
 time; nothing is timed without the variable): `parse` (text, base64, blob), `expand` (waveforms), `held` (looking
 for held records), `checks` (read-ahead, record headers and frame tables), `regions` (the views and what stays in
-memory, without `alloc`, the buffers' allocation), `reads` (decoding into them), `keep` (the process's tables),
+memory), `reads` (decoding into them), `keep` (the process's tables),
 `load` (all of loading the samples), `compile`, `hand` (the sound to the audio side; absent when a state is
 restored) and `total`. A read that fails at
 load fails the sound's prepare, naming the reference; a streamed block that cannot be read is a late
@@ -206,7 +212,7 @@ counts each buffer once per instance.
 
 The rest streams. One I/O thread per process (`osc-sampler-io`, normal scheduling, never
 real-time, no memory locking calls), started with the first instance and stopped with the last,
-fills every streaming voice's ring of the instances attached to it. A ring is one `pcm::Stream` of
+fills every streaming voice's ring of the instances attached to it. A ring is one `Stream` of
 the core's fixed pool: 128 rings of 4,096 frames (16 KiB, stereo-sized), 2 MiB an instance. A voice
 takes a free ring at note-on (none free: the layer does not start, counted) and gives it back when
 it ends or no longer reads it. The hand-over, one producer and one consumer per ring, lock-free:

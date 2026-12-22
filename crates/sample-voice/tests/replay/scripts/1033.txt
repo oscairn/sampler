@@ -1,0 +1,230 @@
+rate 48000
+interp sinc
+pcm 1 300 32000 1213 0
+pcm 2 60000 32000 12315 0
+sound
+oscairn-sampler-sound/1
+part bend_down=1 mono=1 box1_dst=349 box1_p1=14 box2_curve=23 box2_p1=23 box3_curve=2 box4_src=14 box4_ratio=59 box5_src=33 box5_dst=145 box5_p1=16 box6_src=57 box6_bank=12 box7_dst=48 box7_ratio=-108 box7_curve=5 box7_p1=126 box8_src=3 box9_bank=25 box11_ratio=34 box12_p2=102 box13_dst=264 box14_src=35 box14_dst=2 box14_p1=25 box16_curve=21 knob1=441 plfo_tempo_sync=1 plfo_user_step4=-32 plfo_user_step7=14 plfo_user_step10=-7 plfo_user_step15=-21 box17_p2=77 box18_dst=51 box18_ratio=125 box18_curve=10 box19_p2=107 box20_dst=346 box20_pol=1 box20_p2=34 box21_dst=216 box22_pol=1 box22_p1=66 box23_src=107 box23_pol=1 box23_bank=22 box23_p1=24 box23_p2=50 box24_ratio=63 box25_pol=1 box25_bank=5 box25_p2=9 box26_src=27 box26_dst=111 box26_p1=111 box27_dst=140 box27_pol=1 box27_curve=31 box28_dst=355 box28_pol=1 box30_dst=341 box31_p1=15 box32_ratio=109 key_box3_bank=19 box3_src=18 box3_dst=140 box3_ratio=-126 box17_src=2 box17_dst=339 box17_ratio=-51 box17_curve=10 box31_src=1 box31_dst=339 box31_ratio=-104 box31_curve=3 box30_src=7 box30_ratio=100 box30_curve=10 box8_dst=217 box8_ratio=37 box8_curve=1 box28_src=6 box28_ratio=116 box28_curve=4
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+element ampeg_decay2_level=104
+element fil_type=0 fil_cutoff=326 fil_resonance=123 ampeg_decay2_level=63
+element fil_type=14 fil_cutoff=643 fil_resonance=100 ampeg_attack=29 ampeg_decay2_level=121
+element fil_type=1 fil_cutoff=445 fil_resonance=86 ampeg_attack=42
+region key=0-127 vel=1-127 root=77 tune=34.48 level=-1.05 pan=100 element=0 sample=0 loop=110-239
+region key=0-127 vel=1-127 root=75 tune=-47.67 level=-9.92 pan=0 element=1 sample=0 loop=56-96
+region key=0-60 vel=1-80 root=68 tune=-29.97 level=-2.35 pan=0 element=2 sample=1 loop=52940-57722
+region key=0-127 vel=60-127 root=46 tune=-34.58 level=-8.82 pan=0 element=3 sample=1 loop=30537-32230
+region key=0-127 vel=1-127 root=40 tune=40.39 level=-0.49 pan=0 element=0 sample=0 loop=151-181
+region key=55-127 vel=1-127 root=40 tune=42.32 level=-1.52 pan=0 element=1 sample=0 loop=225-228
+region key=0-60 vel=60-127 root=55 tune=11.15 level=-8.49 pan=0 element=2 sample=1 loop=52143-57328
+region key=0-127 vel=1-80 root=63 tune=0.23 level=-9.43 pan=0 element=3 sample=0 loop=129-220
+end
+install 0 0
+buses apart
+seg 128 0
+block
+seg 128 0
+block
+seg 29 0
+poff 0 1 -8
+seg 99 29
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 67 0
+control 0 10 0.1722
+seg 61 67
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 21 0
+on 0 0 1 43 0.1914
+seg 107 21
+block
+seg 128 0
+block
+seg 38 0
+on 21 0 0 58 0.2485
+seg 90 38
+block
+seg 128 0
+block
+seg 121 0
+on 62 0 0 56 0.5563
+seg 2 121
+on 8 0 1 57 0.3748
+seg 5 123
+block
+seg 2 0
+on 11 0 1 72 0.4496
+seg 126 2
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 32 0
+off 62
+seg 96 32
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 105 0
+eoff 0 4 6.562
+seg 23 105
+block
+seg 100 0
+on 17 0 1 43 0.8666
+seg 28 100
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 45 0
+control 0 10 0.9484
+seg 83 45
+block
+seg 128 0
+block
+seg 36 0
+off 11
+seg 92 36
+block
+seg 128 0
+block
+seg 70 0
+on 36 0 1 55 0.4243
+seg 17 70
+on 27 0 1 37 0.2636
+seg 41 87
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 76 0
+on 26 0 1 62 0.2308
+seg 52 76
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 23 0
+eoff 0 2 47.146
+seg 93 23
+on 9 0 0 26 0.6744
+seg 12 116
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 21 0
+gain 0 0.891 0.701
+seg 107 21
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 52 0
+route 0 4 0
+seg 76 52
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 118 0
+off 9
+seg 10 118
+block
+seg 64 0
+tempo 70.223
+seg 64 64
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 100 0
+on 56 0 0 53 0.8369
+seg 28 100
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 119 0
+offset 0 13 -51.763
+seg 9 119
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block

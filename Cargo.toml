@@ -1,0 +1,22 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "tools/pcbench"]
+# the pinned reader is its own workspace
+exclude = ["third_party"]
+
+[workspace.package]
+edition = "2021"
+license = "AGPL-3.0-or-later"
+rust-version = "1.95"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+# the DSP loops walk several arrays by one index, and its kernels take their state apart
+needless_range_loop = "allow"
+too_many_arguments = "allow"
+
+[profile.release]
+lto = true
+codegen-units = 1

@@ -1,0 +1,21 @@
+[package]
+name = "oscairn-sampler"
+description = "Oscairn Sampler: the CLAP plugin around the sample engine"
+version = "0.12.1"
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+oscairn-sample-io = { path = "../sample-io" }
+oscairn-sample-voice = { path = "../sample-voice" }
+# The platform's extensions (MIT), pinned to a commit of oscairn-clap's main.
+oscairn-clap-sys = { git = "https://github.com/oscairn/oscairn-clap", rev = "b4c085f8446df906f7520c35807345dee0689b27" }
+serde_json = "1"
+
+[lints]
+workspace = true

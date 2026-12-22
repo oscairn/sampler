@@ -7,8 +7,10 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <cstring>
+#include <fstream>
+#include <regex>
 #include <string>
+#include <vector>
 #include "host.h"
 
 namespace {
@@ -18,12 +20,21 @@ struct Rng {
     int in(int lo, int hi) { return lo + int(next() % uint32_t(hi - lo + 1)); }
     double unit() { return next() / 4294967296.0; }
 };
-struct P { const char* id; int lo, hi; };
-const P kParams[] = {
-#define X(e, id, lo, hi, def) {id, lo, hi},
-#include "../core/params.inc"
-#undef X
-};
+struct P { std::string id; int lo, hi; };
+// The element parameters: the first list of the engine's params.rs.
+std::vector<P> elementParams() {
+    std::ifstream f(PCM_SOURCE_DIR "/crates/sample-voice/src/params.rs");
+    std::vector<P> out;
+    std::string line;
+    int lists = 0;
+    static const std::regex row(R"re(^    \w+ "(\w+)" (-?\d+), (-?\d+), -?\d+;)re");
+    while (std::getline(f, line)) {
+        lists += line == "params! {";
+        std::smatch m;
+        if (lists == 1 && std::regex_search(line, m, row)) out.push_back({m[1], std::stoi(m[2]), std::stoi(m[3])});
+    }
+    return out;
+}
 
 std::string randomSound(Rng& r) {
     std::string s = "oscairn-sampler-sound/0\npart bend_up=" + std::to_string(r.in(0, 24)) + " bend_down=" + std::to_string(-r.in(0, 48))
@@ -55,8 +66,9 @@ std::string randomSound(Rng& r) {
         static const int built[9] = {0, 1, 2, 3, 4, 5, 6, 7, 10};
         const bool filter = r.in(0, 1);
         if (filter) s += " fil_type=" + std::to_string(built[r.in(0, 8)]) + " fil_resonance=" + std::to_string(r.in(0, 1) ? 127 : 0);
-        for (const P& p : kParams)
-            if (r.in(0, 2) && !(filter && (std::strcmp(p.id, "fil_type") == 0 || std::strcmp(p.id, "fil_resonance") == 0)))
+        static const std::vector<P> params = elementParams();
+        for (const P& p : params)
+            if (r.in(0, 2) && !(filter && (p.id == "fil_type" || p.id == "fil_resonance")))
                 s += std::string(" ") + p.id + "=" + std::to_string(r.in(p.lo, p.hi));
         s += "\n";
     }

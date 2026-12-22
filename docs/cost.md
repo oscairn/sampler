@@ -2,8 +2,10 @@
 
 ## Method
 
-`tools/cost/cg.sh` builds `tools/pcbench.cpp` with the core at `-O3 -mcpu=cortex-a53` (g++ 13.3,
-aarch64 Linux, NEON) and runs each case under callgrind with one dump per measured 128-frame block
+The figures up to 0.12.1 are the C++ engine's, whose names (`pcm::Core`, `kSinc`) and `core/` files they use; the gates'
+baselines are too, and hold the Rust engine that replaced it.
+
+`tools/cost/cg.sh` builds `tools/pcbench` for the Cortex-A53 (aarch64 Linux, NEON; g++ 13.3 for the C++ engine) and runs each case under callgrind with one dump per measured 128-frame block
 at 48 kHz (the first measured block dropped). The sound: the pads' element (filter type 0, the pads'
 envelopes, velocity 100) over one region of a built-in looped sample, mono at 44.1 kHz or stereo at
 40 kHz, notes spread over keys 48-72 (each note one element voice). Cases: no voice ("rest"), 1 to 64
@@ -16,10 +18,14 @@ mono at most 11,000 and stereo at most 19,500 instructions a block with the inte
 most 200; shedding at most 2,000 a shed voice (the shed block and the next over two blocks at rest);
 and no case more than 10 % over `tools/cost/baseline.txt`. It needs valgrind, so it is a documented
 script run in the aarch64 container
-(`docker run --rm -v "$PWD":/src:ro --tmpfs /out:exec IMAGE sh /src/tools/cost/cg.sh /src /out check`),
-not a CTest test. The streamed plans (`mono-stream`, `stereo-stream`: a 4,096-frame head in memory, the rest and
+(`docker run --rm -v "$PWD":/src:ro -v /tmp/cg:/out IMAGE sh /src/tools/cost/cg.sh /src /out check`),
+not a cargo test. The streamed plans (`mono-stream`, `stereo-stream`: a 4,096-frame head in memory, the rest and
 the loop from the core's stream rings, filled between blocks outside the measured window) are held to the same
-per-voice gates: they measure what reading streamed audio costs the audio thread. Last run (0.9.0, the 8-tap kernel):
+per-voice gates: they measure what reading streamed audio costs the audio thread. Last run (the Rust engine,
+rustc 1.95.0, in CI): every gate passes: mono 8,666, stereo 11,513, streamed mono 8,714, streamed stereo 11,555, rest 186,
+shedding 1,645 and 1,502 a voice for 16 and 32 voices; the cases of `baseline.txt` 5 to 8 % under the C++ engine's, rest
+12 instructions over it; first-level data misses a voice-block, fully associative, up to 25 % over it at 32 and 64
+voices (164.5 against 131.9, stereo at 64). (0.9.0, the 8-tap kernel):
 every gate passes (mono 9,272, stereo 12,166, streamed mono 9,304, streamed stereo 12,195, rest 174, shedding 1,751 and
 1,537 a voice for 16 and 32 voices). (0.7.0 code before its
 kernel sharing for type 10): every gate passes (mono 10,746, stereo 15,220, streamed mono 10,791, streamed stereo 15,259,

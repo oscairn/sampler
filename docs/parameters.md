@@ -60,7 +60,7 @@ For a linear box both paths give the same result: the ABI test `modulation_sound
 the mod wheel at 127 through a box of ratio +8 on the cutoff against a modulation of 128.9 steps (128 toward zero) (and ratio +63 on
 the fine tune against 98.4375 cents), sample for sample the same. In-engine boxes stay for what a host curve does not
 express: the reference's curve shapes, several boxes summed and clamped, the bipolar offset, an element's switch.
-Coverage (`pcm::notCovered`) judges the sound with its boxes; a value or modulation set from outside can take a
+Coverage (`coverage::gaps`) judges the sound with its boxes; a value or modulation set from outside can take a
 destination beyond what was measured, as a knob can.
 
 ## Element levels (ids 27-58)
@@ -87,7 +87,7 @@ element levels; a value is an offset in the same raw steps, added to the element
 scaling, and a modulation adds to it as any destination's does. A note already sounding does not follow a change.
 
 The amplitude envelope's decay 1 and decay 2 times (box destinations 76 and 77, ids 61 and 62) are read at note-on
-the same way (core/measured.cpp cases 76 and 77: raw index steps, the sum clamps to 0..127); a value
+the same way (crates/sample-voice, destinations 76 and 77: raw index steps, the sum clamps to 0..127); a value
 is an offset in those steps, and a modulation adds to it as any destination's does. A note already sounding does not
 follow a change.
 
@@ -143,8 +143,8 @@ value, is the default.
 
 | name | values | default | what it does |
 |---|---|---|---|
-| `OSCAIRN_SAMPLER_MAX_VOICES` | a whole decimal number 1 to 64 | no cap | the instance's voice cap (`src/plugin.cpp`, `envCap(kEnvMaxVoices, kMaxDeviceVoices)`) |
-| `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (`src/plugin.cpp`, `envCap(kEnvMaxVoicesPerSound, kMaxDeviceVoicesPerSound)`) |
-| `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`src/plugin.cpp`, `core->setHermite`) |
-| `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`src/plugin.cpp`, `decodeWhole`) |
-| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`src/loader.h`, `tracing()`) |
+| `OSCAIRN_SAMPLER_MAX_VOICES` | a whole decimal number 1 to 64 | no cap | the instance's voice cap (`crates/sampler-clap/src/plugin.rs`, `cap`) |
+| `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (the same) |
+| `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`crates/sampler-clap/src/plugin.rs`) |
+| `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`crates/sampler-clap/src/plugin.rs`, `decode_whole`) |
+| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`crates/sample-io/src/loader.rs`) |

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       cache:
-        description: 'Use the build caches (ccache; off: every job builds from nothing and saves nothing)'
+        description: 'Use the build caches (off: every job builds from nothing and saves nothing)'
         type: boolean
         default: true
 
@@ -16,6 +16,9 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
 
 jobs:
   choose-macos-runner:
@@ -42,109 +45,124 @@ jobs:
           fi
           echo 'runner=["macos-15"]' >> "$GITHUB_OUTPUT"
 
-  build-and-test:
+  build:
     needs: [choose-macos-runner]
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: linux-x86_64
-            os: ubuntu-24.04
-            compiler: gcc
-          - name: linux-arm64
-            os: ubuntu-24.04-arm
-            compiler: gcc
-          - name: macos
-            os: macos-15
-            compiler: appleclang
-          # Unexercised so far (no remote to run it on): the core's tests and the plugin build.
-          - name: windows-x86_64
-            os: windows-2022
-            compiler: msvc
+          - { name: macos-arm64, os: macos-15, lib: liboscairn_sampler.dylib }
+          - { name: macos-x86_64, os: macos-15, lib: liboscairn_sampler.dylib, target: x86_64-apple-darwin }
+          - { name: linux-x86_64, os: ubuntu-24.04, lib: liboscairn_sampler.so }
+          - { name: linux-arm64, os: ubuntu-24.04-arm, lib: liboscairn_sampler.so }
+          - { name: windows-x86_64, os: windows-2025, lib: oscairn_sampler.dll }
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os == 'macos-15' && fromJSON(needs.choose-macos-runner.outputs.runner) || matrix.os }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Rust toolchain (pinned by third_party/samplepack/rust-toolchain.toml)
-        working-directory: third_party/samplepack
-        run: rustup show active-toolchain
-      - name: Plugin version equals CMake project version
-        if: runner.os != 'Windows'
+      - name: Toolchain (pinned by rust-toolchain.toml)
         run: |
-          cmake_v=$(sed -n 's/^project(oscairn_sampler VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)
-          plugin_v=$(python3 tools/release/version.py)
-          [ -n "$cmake_v" ] && [ "$cmake_v" = "$plugin_v" ] || { echo "CMake says '$cmake_v', the plugin descriptor says '$plugin_v'"; exit 1; }
-      - uses: hendrikmuhs/ccache-action@v1.2.24
-        if: runner.os != 'Windows' && github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
+          rustup show active-toolchain || rustup toolchain install
+          if [ -n "${{ matrix.target }}" ]; then rustup target add ${{ matrix.target }}; fi
+      - uses: actions/cache@v4
+        if: github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
         with:
-          key: pcm-${{ matrix.os }}-${{ matrix.compiler }}-Release-none
-          max-size: 200M
-          evict-old-files: job
-      - name: Configure
-        if: runner.os != 'Windows'
-        run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          ${{ github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
-      - name: Configure (MSVC)
-        if: runner.os == 'Windows'
-        run: cmake -S . -B build
-      - name: Build
-        run: cmake --build build --parallel --config Release
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-${{ matrix.name }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', '**/Cargo.toml') }}
+      - name: Format and lints
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --workspace --all-targets -- -D warnings
       - name: Test
-        run: ctest --test-dir build --output-on-failure -C Release
+        if: matrix.target == ''
+        run: cargo test --locked --release --workspace
+      - name: Test the scalar lanes, and with overflow and debug assertions
+        if: matrix.name == 'linux-x86_64'
+        run: |
+          cargo test --locked --release -p oscairn-sample-voice --features scalar
+          cargo test --locked --workspace
+      - name: Build
+        run: |
+          set -euo pipefail
+          target=${{ matrix.target }}
+          cargo build --locked --release -p oscairn-sampler -p pcbench ${target:+--target $target}
+          mkdir -p dist
+          cp "target/${target:+$target/}release/${{ matrix.lib }}" "dist/oscairn-sampler-${{ matrix.name }}.clap"
+      # shortcut: the suite loads the plugin with dlopen and its host is POSIX; on Windows only cargo's tests run.
+      - name: The plugin's suite, through its CLAP interface
+        if: matrix.target == '' && runner.os != 'Windows'
+        run: |
+          set -euo pipefail
+          cmake -S tests -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build --parallel
+          ctest --test-dir build --output-on-failure
+      - uses: actions/upload-artifact@v4
+        with:
+          name: clap-${{ matrix.name }}
+          path: dist/*.clap
+
+  no-std:
+    # Playback and the voice engine build without the standard library, for an instrument with no operating system.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup target add aarch64-unknown-none
+      - run: git submodule update --init  # a member of the workspace needs it to resolve
+      - run: cargo build --locked --release -p oscairn-sample-voice --no-default-features --target aarch64-unknown-none
 
   # The instruction and data-cache gates (docs/cost.md) on aarch64, as the device runs: callgrind and valgrind's cache
-  # simulator, the core and tools/pcbench.cpp only (no submodules).
+  # simulator on tools/pcbench.
   cost:
     name: cost-gates
     runs-on: ubuntu-24.04-arm
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true
       - name: Tools
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends g++ valgrind
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends valgrind
       - name: Instruction gate
         run: sh tools/cost/cg.sh "$PWD" "$RUNNER_TEMP/cost" check
       - name: Cache gate
         run: sh tools/cost/cache.sh "$PWD" "$RUNNER_TEMP/cost" check
 
+  # The plugin's suite with the plugin, the standard library and the suite built with a sanitizer (unstable in Rust,
+  # hence RUSTC_BOOTSTRAP); the runtime is the suite's.
   sanitizers:
     strategy:
       fail-fast: false
       matrix:
         include:
-          - name: asan-ubsan
-            flags: -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer
-          - name: tsan
-            flags: -fsanitize=thread
+          - { name: asan-ubsan, rust: address, flags: '-fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer' }
+          - { name: tsan, rust: thread, flags: -fsanitize=thread }
     name: ${{ matrix.name }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
         with:
           submodules: true
-      - name: Rust toolchain (pinned by third_party/samplepack/rust-toolchain.toml)
-        working-directory: third_party/samplepack
-        run: rustup show active-toolchain
+      - run: rustup component add rust-src
       # ThreadSanitizer cannot map its shadow memory with the runner kernel's default ASLR entropy.
       - name: Lower ASLR entropy
         run: sudo sysctl vm.mmap_rnd_bits=28
-      - uses: hendrikmuhs/ccache-action@v1.2.24
-        if: github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off'
-        with:
-          key: pcm-ubuntu-24.04-clang-Debug-${{ matrix.name }}
-          max-size: 200M
-          evict-old-files: job
-      - name: Configure
-        run: >
-          cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++
-          ${{ github.event.inputs.cache != 'false' && vars.OSCAIRN_CI_CACHE != 'off' && '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache' || '' }}
-          "-DCMAKE_CXX_FLAGS=${{ matrix.flags }} -g"
-          "-DCMAKE_EXE_LINKER_FLAGS=${{ matrix.flags }}"
-          "-DCMAKE_MODULE_LINKER_FLAGS=${{ matrix.flags }}"
       - name: Build
-        run: cmake --build build --parallel
+        run: |
+          set -euo pipefail
+          RUSTC_BOOTSTRAP=1 RUSTFLAGS='-Zsanitizer=${{ matrix.rust }} -Cdebug-assertions -g' \
+            cargo build --locked --release -Zbuild-std --target x86_64-unknown-linux-gnu -p oscairn-sampler -p pcbench
+          cmake -S tests -B build -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER=clang \
+            "-DCARGO_OUT=$PWD/target/x86_64-unknown-linux-gnu/release" "-DCMAKE_CXX_FLAGS=${{ matrix.flags }} -g"
+          cmake --build build --parallel
       - name: Test
         env:
           ASAN_OPTIONS: detect_leaks=1

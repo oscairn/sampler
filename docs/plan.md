@@ -2,8 +2,7 @@
 
 ## 1. Status
 
-Version 0.9.5 (the version measured below). Implementation language today: C++ (the DSP core in `core/` and the
-plugin shell). Everything in Oscairn's plugin set is to end up in Rust: the engines port after their coverage work, and new effect types are written in Rust from the start.
+Version 0.9.5 (the version measured below). Implementation language: Rust (section 4); C++ up to the release 0.12.1. Everything in Oscairn's plugin set is to end up in Rust: the engines port after their coverage work, and new effect types are written in Rust from the start.
 
 ### Fixed sizes (issue #25)
 
@@ -14,11 +13,11 @@ sustained pedal run plus repeated 10-note chords; `pcbench dense`).
 
 | Size | Was | Now | The numbers | Memory an instance |
 |---|---|---|---|---|
-| Note slots (`kMaxVoices`) | 64 | 64 (kept) | the dense 42 notes (32 pedal + 10 chord) fit; 64 is the shell's and the device's cap | - |
-| Element voices a plan (`kPoolVoices`) | 128 | 128 (kept) | the stock set's one-plan need for 42 held notes: median 42, p95 168, max 672; in dense playing 14 of the 20 sounds fill a pool at 128 (up to 2,414 refused notes and layers), 13 still do at 256 (up to 1,941) and some at 672 (up to 873): no size ends the refusals, so the size stays and what a full pool does is the open question (it steals the quietest/oldest Done, Fade, releasing, or active layer with a 16-frame fade-out tail and increments `Core::skippedNotes`: issue #58) | pools 2,210,560 bytes; `sizeof(Core)` 4,356,928 (256: 4,418,304 and 6,564,672) |
-| Streams (`kStreams`) | 128 | 128 (kept) | dense peak 128 (the pool is taken), the I/O thread recycles rings | 2,107,392 bytes |
+| Note slots (`MAX_VOICES`) | 64 | 64 (kept) | the dense 42 notes (32 pedal + 10 chord) fit; 64 is the shell's and the device's cap | - |
+| Element voices a plan (`POOL_VOICES`) | 128 | 128 (kept) | the stock set's one-plan need for 42 held notes: median 42, p95 168, max 672; in dense playing 14 of the 20 sounds fill a pool at 128 (up to 2,414 refused notes and layers), 13 still do at 256 (up to 1,941) and some at 672 (up to 873): no size ends the refusals, so the size stays and what a full pool does is the open question (it steals the quietest/oldest Done, Fade, releasing, or active layer with a 16-frame fade-out tail and is counted in `Counters::skipped_notes`: issue #58) | pools 2,210,560 bytes; `sizeof(Core)` 4,356,928 (256: 4,418,304 and 6,564,672) |
+| Streams (`STREAMS`) | 128 | 128 (kept) | dense peak 128 (the pool is taken), the I/O thread recycles rings | 2,107,392 bytes |
 
-The refused notes and layers are counted (`Core::skippedNotes`, read by `pcbench dense`): a note with no slot, a
+The refused notes and layers are counted (`Counters::skipped_notes`, read by `pcbench dense`): a note with no slot, a
 layer whose plan's pool is full, a region past a note's 16-layer limit. The sizes are printed by `pcbench sizes`.
 `pcbench dense` gives a note no slot when all 64 still sound (the shell would take one) and runs no I/O thread, so its
 counts are upper bounds.
@@ -238,13 +237,14 @@ Only in the personal library (not in the stock set):
 
 ## 4. Port to Rust
 
-Status: not started.
+Status: done (issue #26); the C++ engine and shell are gone from the repository.
 
 A port counts as done when all of these hold: the test suite and the cost gates below are carried over and pass against the Rust build; a saved state of the C++ version opens and plays the same; the plugin id, the parameter ids and the sound format stay the same. For this plugin:
 
 - Tests: the plugin-level suite in `tests/` (driving the built plugin through its binary interface only, including
   the fuzz rounds, allocation, state, sharing, streaming and thread tests) and the core's own tests, including
-  `coverage_table`, which holds [coverage.md](coverage.md) to the engine's coverage report.
+  `coverage_table`, which holds [coverage.md](coverage.md) to the engine's coverage report. Beside them the replay test
+  (`crates/sample-voice/tests/replay`): 12 random sounds and performances against samples the C++ engine rendered.
 - Cost gates: `tools/cost/cg.sh` against `tools/cost/baseline.txt` and `tools/cost/cache-baseline.txt`
   ([cost.md](cost.md)).
 - Saved state: `oscairn-sampler-state 3` and the snapshot `oscairn-sampler-contexts/3` open; states 2 and 1 still
@@ -254,11 +254,12 @@ A port counts as done when all of these hold: the test suite and the cost gates 
 
 ## 5. Shared building blocks
 
-At the port to Rust the engine is cut into three reusable pieces, so other engines can use them: reading samples
-from packs (already a separate library), sample playback (interpolation, looping, streaming), and the per-layer
-voice (filter, envelopes, LFOs, controller routing). Each engine compiles the
+At the port to Rust the engine was cut into three reusable pieces, so other engines can use them: reading samples
+from packs (the samplepack library, with `crates/sample-io` for loading and the I/O thread), sample playback
+(`crates/sample-playback`: interpolation, looping, streaming), and the per-layer voice (`crates/sample-voice`: filter,
+envelopes, LFOs, controller routing); [design.md](design.md), "Layers". Each engine compiles the
 pieces it uses into its own plugin at a pinned version (a build-time dependency: the shipped plugin stays
-self-contained, and the pieces are optimized together with the engine's own loop). Until then new work keeps those pieces separable.
+self-contained, and the pieces are optimized together with the engine's own loop).
 
 ## 6. Next
 
