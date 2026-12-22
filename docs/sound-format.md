@@ -174,12 +174,12 @@ To write this format instead of SFZ for element parts:
 - each element's EQ raw as the reference stores it (`eq_type`, `eq_q`, `eq_freq1`, `eq_gain1`, `eq_freq2`, `eq_gain2`; the
   frequencies 0-511 as they are: the engine reads their low 8 bits, as the reference, and keeps the high shelf within
   131-241);
-- the part's controller boxes 1-16 in their order, raw: `boxN_src`, `boxN_dst` (the reference's destination number; 0 or
+- the part's controller boxes 1-32 in their order, raw: `boxN_src`, `boxN_dst` (the reference's destination number; 0 or
   a box switched off: none), `boxN_ratio` (-128..+127 as displayed), `boxN_pol`, `boxN_bank`, `boxN_curve`, `boxN_p1`,
-  `boxN_p2`, and each element's switch for each box (`box_sw1`..`box_sw16`, on by default); the mod wheel's element LFO
+  `boxN_p2`, and each element's switch for each box (`box_sw1`..`box_sw32`, on by default); the mod wheel's element LFO
   pitch and amplitude boxes stay `elfo_pitch_ratio` / `elfo_amp_ratio` (other sources' boxes on the element LFO's pitch and amplitude depth stay boxes, destinations 64 and 65; the
   depth law is the same, `docs/acceptance.md` (m)); boxes on destinations or from
-  sources the engine does not move yet are kept and reported by `notCovered()`;
+  sources the engine does not play are kept and reported by `notCovered()`;
 - each element's HPF Cutoff Key Follow Sensitivity raw (`fil_hpf_keyfollow`, 0-127, 64 none);
 - each element's filter cutoff scaling raw (`fil_scaling_key1`-`4`, MIDI notes; `fil_scaling_offset1`-`4`, raw - 128 as
   displayed) and pitch key follow raw (`pitch_keyfollow`, 0-127, 96 = 100 cents a key; `pitch_keyfollow_center`, the

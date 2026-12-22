@@ -100,6 +100,33 @@ TEST(knobs_ribbon_and_switches_drive_their_boxes) {
     CHECK(std::fabs(a.value(kKnob1) - 0.25) < 1e-6 && a.value(kKnob1 + 1) == 0.0);
 }
 
+// The motion sequence lanes (ids 71-74, issue #85) drive their boxes while a note holds; a lane's value is a live signal, so
+// it is not saved: the state is the same bytes whatever the lanes hold.
+TEST(motion_lanes_drive_their_boxes_and_are_not_saved) {
+    for (clap_id lane = 0; lane < 4; ++lane) {
+        Inst a;
+        clap_param_info_t info{};
+        CHECK(a.params->get_info(a.p, 71 + lane, &info) && info.id == 71 + lane && info.name == "Motion Lane " + std::to_string(lane + 1));
+        CHECK(a.load(stateWith(filtered("box1_src=" + std::to_string(18 + lane) + " box1_dst=60 box1_ratio=-64"))));
+        const std::string before = a.save();
+        CHECK_EQ(a.value(71 + lane), 0.0);
+        a.block(128, {on(0, 1, 0, 57, 1.0)});
+        a.run(4800);
+        const float whole = peak(a.L, a.L.size() - 1000);
+        a.block(128, {param(0, 71 + (lane + 1) % 4, 1.0)});  // another lane does not reach the box
+        a.run(4800);
+        const float other = peak(a.L, a.L.size() - 1000);
+        a.block(128, {param(0, 71 + lane, 1.0)});
+        a.run(4800);
+        const float down = peak(a.L, a.L.size() - 1000);
+        CHECK(whole > 1e-3f && std::fabs(other - whole) < 0.01f * whole && down < 1e-4f * whole);
+        CHECK_EQ(a.value(71 + lane), 1.0);
+        CHECK(a.save() == before);
+        CHECK(a.load(before));
+        CHECK_EQ(a.value(71 + lane), 0.0);
+    }
+}
+
 // Every parameter has a hint; the destinations are modulatable, the shell's values not.
 TEST(parameter_hints_and_flags) {
     Inst a(false);
@@ -293,7 +320,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
 
 TEST(part_offset_parameters_move_sound_and_roundtrip_state) {
     Inst a;
-    CHECK(a.params->count(a.p) == 71);
+    CHECK(a.params->count(a.p) == 75);
     clap_param_info_t info{};
     CHECK(a.params->get_info(a.p, 65, &info) && info.id == 65 && std::strcmp(info.name, "Model") == 0);
     CHECK(a.params->get_info(a.p, 66, &info) && info.id == 66 && std::strcmp(info.name, "Part Cutoff") == 0 && info.min_value == -64 && info.max_value == 63);
