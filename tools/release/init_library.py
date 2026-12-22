@@ -43,9 +43,12 @@ CONTEXTS = 8  # the plugin's sound contexts: its snapshot has a line for each
 POLYPHONY = 64
 # The host's types for samples and waveforms, which an archive holding either carries.
 TYPES = {f'Types/org.oscairn.sample-types/{kind}.json': (
-    f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{folder}",\n'
+    f'{{"format": "oscairn.type", "version": 1, "id": "org.oscairn.sample-types.{kind}", "name": "{kind.title()}", "plural": "{plural}",\n'
     f' "recognize": {{"extensions": [".{ext}"]}}, "storage": "content", "folder": "{folder}", "identity": "content", "handler": "{kind}", "fields": []}}\n').encode()
-    for kind, folder, ext in (('sample', 'Samples', 'osp'), ('waveform', 'Waveforms', 'owf'))}
+    for kind, plural, folder, ext in (
+        ('sample', 'Samples', 'Items/org.oscairn.sample-types.sample', 'osp'),
+        ('waveform', 'Waveforms', 'Items/org.oscairn.sample-types.waveform', 'owf'),
+    )}
 # The item type this plugin's package declares (RFC 0052).
 MODEL_TYPE_FILE = 'Types/org.oscairn.sampler/model.json'
 
@@ -226,7 +229,10 @@ def build(clap, samplepack, c):
     doc['info']['hash'] = sha256(summary.encode())
 
     folder = f'Sounds/{SOUND_NAME} {item_id}.osound'
-    files = {f'Samples/{sample_id}.osp': sample, f'Waveforms/{waveform_id}.owf': waveform}
+    files = {
+        f'Items/org.oscairn.sample-types.sample/{sample_id}.osp': sample,
+        f'Items/org.oscairn.sample-types.waveform/{waveform_id}.owf': waveform,
+    }
     files.update({f'{folder}/nodes/node-1/{p}': d for p, d in sorted(node_files.items())})
     files[f'{folder}/sound.json'] = (compact(doc) + '\n').encode()
     files.update(TYPES)
@@ -247,7 +253,7 @@ def archive(files):
         for name, data in files.items():
             entry = zipfile.ZipInfo(name, EPOCH)
             entry.create_system = 3
-            entry.external_attr = (0o100644 if name.startswith(('Samples/', 'Waveforms/', 'Sounds/', 'Types/')) else 0o600) << 16
+            entry.external_attr = (0o100644 if name.startswith(('Items/', 'Sounds/', 'Types/')) else 0o600) << 16
             z.writestr(entry, data, zipfile.ZIP_DEFLATED)
     return out.getvalue()
 

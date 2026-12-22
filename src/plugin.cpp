@@ -51,7 +51,7 @@ constexpr clap_id kShedsParam = kShedsId;  // read-only: voices shed for late st
 constexpr clap_id kModelParam = kModelId;  // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models)
 constexpr const char* kBlobHeader = "oscairn-sampler-blob/0";         // patch text: a blob in base64
 
-// The plugin file's path from clap_entry.init, used to locate Models/<Name>.osampler-model/model.json
+// The plugin file's path from clap_entry.init, used to locate Items/org.oscairn.sampler.model/<Name>.osampler-model/model.json
 // beside the bundle when running under a host without oscairn.assets/draft-5.
 std::mutex g_pluginPathMu;
 std::string g_pluginPath;
@@ -224,7 +224,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         }
         if (!pluginPath.empty()) {
             const auto dir = std::filesystem::path(pluginPath).parent_path();
-            if (!dir.empty()) folders.push_back((dir / "Models").string());
+            if (!dir.empty()) folders.push_back((dir / "Items" / "org.oscairn.sampler.model").string());
         }
         return discoverModels(folders, refused);
     }
