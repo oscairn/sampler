@@ -21,7 +21,11 @@ script run in the aarch64 container
 (`docker run --rm -v "$PWD":/src:ro -v /tmp/cg:/out IMAGE sh /src/tools/cost/cg.sh /src /out check`),
 not a cargo test. The streamed plans (`mono-stream`, `stereo-stream`: a 4,096-frame head in memory, the rest and
 the loop from the core's stream rings, filled between blocks outside the measured window) are held to the same
-per-voice gates: they measure what reading streamed audio costs the audio thread. Last run (0.9.0, the 8-tap kernel):
+per-voice gates: they measure what reading streamed audio costs the audio thread. Last run (the Rust engine,
+rustc 1.95.0, in CI): every gate passes: mono 8,666, stereo 11,513, streamed mono 8,714, streamed stereo 11,555, rest 186,
+shedding 1,645 and 1,502 a voice for 16 and 32 voices; the cases of `baseline.txt` 5 to 8 % under the C++ engine's, rest
+12 instructions over it; first-level data misses a voice-block, fully associative, up to 25 % over it at 32 and 64
+voices (164.5 against 131.9, stereo at 64). (0.9.0, the 8-tap kernel):
 every gate passes (mono 9,272, stereo 12,166, streamed mono 9,304, streamed stereo 12,195, rest 174, shedding 1,751 and
 1,537 a voice for 16 and 32 voices). (0.7.0 code before its
 kernel sharing for type 10): every gate passes (mono 10,746, stereo 15,220, streamed mono 10,791, streamed stereo 15,259,
