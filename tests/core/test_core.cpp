@@ -211,12 +211,15 @@ static void coverage() {
     CHECK(notCovered(*d, g, 16) == 1 && g[0].part && g[0].param == PartLfoDst1);
     d->part[PartLfoDst1] = d->part[PartLfoDst2] = d->part[PartLfoDst3] = 65;
     d->part[PartLfoDepth1] = 0;
-    // Controller box destinations 52, 53, 54, 56, 57, 58, 59, 61, 63, 66 are covered; source 18 (sequenced) stays reported
+    // Controller box destinations 52, 53, 54, 56, 57, 58, 59, 61, 63, 66 are covered; so is source 18 (a motion sequence lane);
+    // source 22 (an envelope follower) stays reported
     for (int dst : {52, 53, 54, 56, 57, 58, 59, 61, 63, 66}) {
         d->part[PartBox1Src] = 1; d->part[PartBox1Dst] = int16_t(dst); d->part[PartBox1Ratio] = 32;
         CHECK(notCovered(*d, g, 16) == 0);
     }
     d->part[PartBox1Src] = 18;
+    CHECK(notCovered(*d, g, 16) == 0);
+    d->part[PartBox1Src] = 22;
     CHECK(notCovered(*d, g, 16) == 1 && g[0].part && g[0].param == PartBox1Src);
 }
 
@@ -1217,6 +1220,47 @@ static void filterType21() {
         {"fil_type=21", -5.70}, {"fil_type=21 element_number=2", -5.70}, {"fil_type=21 fil_cutoff=0", -5.70},
         {"fil_type=21 fil_cutoff=1023 fil_resonance=127", -5.70}, {"fil_type=21 fil_gain=255", 3.13}, {"fil_type=21 eq_type=3", 6.31}};
     for (const auto& c : cases) NEAR(20 * std::log10(level(c.el) / thru), c.db, 0.3);
+}
+
+// The motion sequence lanes as box sources 18-21 (measured: docs/acceptance.md (z)): a lane that is off reads 0, so a
+// unipolar box adds nothing and a bipolar one holds half its swing below; a lane's value moves the box while a note holds.
+// The foot switch and the envelope followers stay reported, and a host-owned destination is named as the host's.
+static void motionLaneSources() {
+    for (int src = 18; src <= 21; ++src)
+        for (int pol : {0, 1}) {
+            const std::string t = "oscairn-sampler-sound/0\npart box1_src=" + std::to_string(src) + " box1_dst=68 box1_ratio=63 box1_pol=" + std::to_string(pol) +
+                                  "\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n";
+            Rig r(t.c_str(), sine(44100, 441, 44100, 16384), 44100.f, 44100);
+            r.core->noteOn(0, 0, 0, 60, 1.0f);
+            const double at0 = pol ? -49 : 0;
+            struct { float x; double cents; } steps[] = {{-1.f, at0}, {0.5f, at0 + 49}, {1.0f, at0 + 98}, {0.0f, at0}};  // -1: never driven
+            for (auto& c : steps) {
+                if (c.x >= 0) r.core->setControl(0, src, c.x);
+                const double got = sineCents(r.run(22050), 4410, 22050, 441, 44100);
+                if (std::fabs(got - c.cents) > 0.6) { ++failures; std::printf("  source %d polarity %d at %.1f: %.2f cents, not %.0f\n", src, pol, c.x, got, c.cents); }
+            }
+        }
+    std::unique_ptr<SoundData> d(new SoundData);
+    char err[128];
+    Gap g[4];
+    auto why = [&](const std::string& part) -> std::string {
+        CHECK(readText(("oscairn-sampler-sound/0\nsample s\npart " + part + "\nelement\nregion element=0 sample=0\n").c_str(), *d, err, sizeof err));
+        const uint32_t n = notCovered(*d, g, 4);
+        CHECK(n <= 1);
+        return n ? g[0].why : "";
+    };
+    auto source = [&](int src) { return why("box1_src=" + std::to_string(src) + " box1_dst=68 box1_ratio=32"); };
+    for (int src = 18; src <= 21; ++src) CHECK(source(src).empty());
+    CHECK(source(5).find("foot switch") != std::string::npos);
+    for (int src : {22, 25, 29, 39}) CHECK(source(src).find("envelope follower") != std::string::npos);
+    CHECK(!source(40).empty());
+    for (int dst : {1, 48, 50, 51, 55, 374, 377, 378, 379, 381, 392, 400})
+        CHECK(why("box1_dst=" + std::to_string(dst) + " box1_ratio=32").find("the host's") != std::string::npos);
+    for (int dst : {0, 23, 32, 55}) CHECK(why("plfo_dst1=" + std::to_string(dst) + " plfo_depth1=32").find("the host's") != std::string::npos);
+    for (int dst : {24, 31, 56, 63}) { const std::string w = why("plfo_dst1=" + std::to_string(dst) + " plfo_depth1=32"); CHECK(!w.empty() && w.find("the host's") == std::string::npos); }
+    // no destination is both the engine's and the host's
+    for (int dst = 0; dst <= 413; ++dst) CHECK(laws::boxDest(dst) < 0 || !laws::boxDestHost(dst));
+    for (int dst = 0; dst <= 127; ++dst) CHECK(laws::lfoDest(dst) < 0 || !laws::lfoDestHost(dst));
 }
 
 // Controller boxes (measured: docs/acceptance.md (l)): the fine tune at the wheel's values, each box truncated
@@ -3415,7 +3459,7 @@ int main() {
         {"pan_laws", panLaws}, {"filter_types_4_5", filterTypes45}, {"filter_types", filterTypes}, {"element_eq", elementEq},
         {"kernel_by_transposition", kernelByTransposition}, {"key_off_elements", keyOffElements}, {"half_damper", halfDamper},
         {"element_lfo", elementLfo}, {"moving_pitch_envelope", movingPitchEnvelope}, {"level_scaling_and_velocity", levelScalingAndVelocity}, {"release_mid_block", releaseMidBlock},
-        {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"box_source_2_pressure", boxSource2Pressure}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
+        {"equal_level_segments", equalLevelSegments}, {"controller_boxes", controllerBoxes}, {"motion_lane_sources", motionLaneSources}, {"box_source_2_pressure", boxSource2Pressure}, {"box_curves", boxCurves},{"one_shot_ends", oneShotEnds}, {"no_cut_at_the_end", noCutAtTheEnd}, {"pitch_key_follow", pitchKeyFollow},
         {"part_lfo", partLfo}, {"part_lfo_tempo_sync", partLfoTempoSync},
         {"element_selection", elementSelection}, {"overlapping_key_banks", overlappingKeyBanks}, {"mono_mode", monoMode}, {"key_on_delay", keyOnDelay}, {"part_offsets", partOffsets}, {"resonance_velocity", resonanceVelocity}, {"pitch_velocity", pitchVelocity}, {"random_pitch", randomPitch}, {"velocity_cross_fade", velocityCrossFade}, {"random_pan", randomPan}, {"alternate_pan", alternatePan}, {"portamento", portamento},
         {"streaming", streaming}, {"single_retrigger", singleRetrigger}, {"drum_kit", drumKit}, {"drum_kit_playback", drumKitPlayback},
