@@ -334,7 +334,7 @@ float controlSource(int src, float x) noexcept
 {
     if (src == 6)
         return boxSource(int(std::lround(x * 127.0f)));
-    if (src >= 16)
+    if (src == 16 || src == 17)
         return x >= 0.5f ? 1024.0f : 0.0f;
     const float k = std::round(x * 1023.0f);
     return k >= 1023.0f ? 1024.0f : k;

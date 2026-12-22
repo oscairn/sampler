@@ -102,8 +102,11 @@ float hpfKeyCents(int keyFollow, int key) noexcept;  // cents the high-pass cuto
 // pitch bend its 14-bit value / 16.
 float boxSource(int v127) noexcept;
 // The part's own sources at x (0..1, the shell's parameters): the ribbon (6) as its controller, CC 16 at round(127 x);
-// knobs 1-8 (8-15) at the raw knob value round(1023 x); switches 1-2 (16, 17) off or on.
+// knobs 1-8 (8-15) at the raw knob value round(1023 x); switches 1-2 (16, 17) off or on; the motion sequence lanes 1-4
+// (18-21) on the knobs' scale, 0 while the lane is off (measured: docs/acceptance.md (z)).
 float controlSource(int source, float x) noexcept;
+// The sources a box may read: 0-4 and 6-21 (the foot switch, 5, and the envelope followers, 22-39, are not built).
+constexpr bool boxSourceBuilt(int source) noexcept { return (source >= 0 && source <= 4) || (source >= 6 && source <= 21); }
 // The measured curves (bank 0; parameter 2 for type 2 only): their value at c (0..1024, negative for the falling types), straight between
 // the wheel's 128 values (boxSource); -1 for one not measured.
 int boxCurve(int bank, int type, int p1, int p2) noexcept;
@@ -123,6 +126,9 @@ enum BoxDest : uint8_t { BoxCutoff, BoxResonance, BoxLevel, BoxCoarse, BoxFine, 
 constexpr int kLiveDests = 6;
 // The part LFO's slot 1 depth (destination 57) takes raw depth steps (span 128), read at every control step.
 int boxDest(int reference) noexcept;  // -1: not built
+// Destinations outside the engine: the insertion effects' parameters (1-48), the sends (50, 51), the part's volume (55), the
+// arpeggio and the motion sequence (356-374) and the rotary effect's parameters (377-400).
+constexpr bool boxDestHost(int ref) noexcept { return (ref >= 1 && ref <= 51) || ref == 55 || (ref >= 356 && ref <= 400); }
 int keyBoxDest(int reference) noexcept;  // key controller set destination (1-11 -> BoxDest; -1: not built)
 extern const int16_t kBoxSpan[kBoxDests];
 
@@ -132,6 +138,8 @@ extern const int16_t kBoxSpan[kBoxDests];
 // moves each by partLfoDepth(destination, depth) x the wave, in raw steps added before the parameter's limits (cents for the pitch).
 enum LfoDest : uint8_t { LfoLevel, LfoPitch, LfoCutoff, LfoResonance, LfoPan, LfoElfoSpeed, kLfoDests };
 int lfoDest(int reference) noexcept;  // -1: not built
+// The part LFO's destinations outside the engine: the insertion effects' parameters
+constexpr bool lfoDestHost(int ref) noexcept { return (ref >= 0 && ref <= 23) || (ref >= 32 && ref <= 55); }
 float partLfoHz(int speed) noexcept;  // cycles a second at a speed (0: no motion)
 // Note length in beats (quarter notes) for the reference's tempo-sync list (5-24: 16th ... 4thX64; below 5 reads as 5).
 float tempoNoteBeats(int raw) noexcept;

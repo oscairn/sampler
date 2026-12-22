@@ -162,6 +162,7 @@ private:
         else if (p >= kKnob1 && p <= kKnob8) core_->setControl(c, 8 + int(p - kKnob1), value_[c][p]);
         else if (p == kRibbon) core_->setControl(c, 6, value_[c][p]);
         else if (p == kSwitch1 || p == kSwitch2) core_->setControl(c, 16 + int(p - kSwitch1), value_[c][p]);
+        else if (p >= kMotion1 && p <= kMotion4) core_->setControl(c, 18 + int(p - kMotion1), value_[c][p]);
         else if (isDest(p)) core_->setOffset(c, int(destIndex(p)), value_[c][p] + mod_[c][destIndex(p)]);
         else if (p >= kElement1 && p <= kElementLast) core_->setElementOffset(c, p - kElement1, value_[c][p]);
         else if (p >= kPartCutoff && p <= kPartOffsetLast) core_->setPartOffset(c, int(p - kPartCutoff), int32_t(std::lround(value_[c][p])));

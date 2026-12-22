@@ -48,11 +48,14 @@ enum Param : uint32_t { kLevel, kPan, kPolyphony, kKnob1, kKnob8 = kKnob1 + 7, k
                         // (id 65 is pinned to kModelId); saved as optional trailing key=value tokens in state/contexts 6
                         kPartCutoff, kPartAegAttack, kPartAegDecay, kPartAegSustain, kPartAegRelease,
                         kPartOffsetLast = kPartAegRelease,
+                        // appended (issue #85): the motion sequence lanes 1-4 as box sources, ids 71-74; not saved: a
+                        // signal the host makes, 0 while a lane is off
+                        kMotion1, kMotion4 = kMotion1 + 3,
                         kParamCount };
 inline constexpr uint32_t kShedsId = kBus + 1;  // the instance's read-only parameter: late stream sheds (not a sound's value)
 inline constexpr uint32_t kModelId = 65;        // dynamic stepped model selector (0 = Neutral, 1..N-1 = loaded models); pinned
 inline constexpr uint32_t kSavedParamCount6 = kPartCutoff;  // 64 positional values in state 6 / contexts/6
-inline constexpr uint32_t kLastParamId = kParamCount + 1;   // highest valid CLAP parameter id (70)
+inline constexpr uint32_t kLastParamId = kParamCount + 1;   // highest valid CLAP parameter id (74)
 inline constexpr uint32_t paramId(uint32_t index) {
     if (index > kBus) ++index;
     if (index >= kModelId) ++index;
@@ -99,7 +102,9 @@ inline constexpr ParamInfo kParams[kParamCount] = {
     {"Part AEG Attack", "part_aeg_attack", -64, 63, 0, true},
     {"Part AEG Decay", "part_aeg_decay", -64, 63, 0, true},
     {"Part AEG Sustain", "part_aeg_sustain", -64, 63, 0, true},
-    {"Part AEG Release", "part_aeg_release", -64, 63, 0, true}};
+    {"Part AEG Release", "part_aeg_release", -64, 63, 0, true},
+    {"Motion Lane 1", "motion1", 0, 1, 0, false}, {"Motion Lane 2", "motion2", 0, 1, 0, false},
+    {"Motion Lane 3", "motion3", 0, 1, 0, false}, {"Motion Lane 4", "motion4", 0, 1, 0, false}};
 #undef ELEMENT_LEVEL
 
 // A float that can be copied (a Patch is copied) and read by one thread while another writes it.

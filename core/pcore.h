@@ -301,7 +301,8 @@ public:
     void setKeyPressure(int channel, int key, float value);
     // Per-voice pressure (targeted CLAP note expression), 0..1: drives key controller sets 1-4 on one voice slot.
     void setVoicePressure(uint32_t voice, float value);
-    // A box source of the sound's own (the shell's parameters), 0..1: 6 the ribbon, 8-15 knobs 1-8, 16 and 17 switches 1 and 2
+    // A box source of the sound's own (the shell's parameters), 0..1: 6 the ribbon, 8-15 knobs 1-8, 16 and 17 switches 1 and 2,
+    // 18-21 motion sequence lanes 1-4
     void setControl(uint32_t sound, int source, float value);
     // A box destination moved from outside the boxes (the shell's parameter plus its modulation) in the destination's raw
     // steps (cents for the tunings): added to its boxes' steps toward zero, the sum within +-span (laws::BoxDest order)
@@ -398,7 +399,7 @@ private:
     uint16_t nextId_ = 1;
     float bend_[16] = {}, wheel_[16] = {}, pedal_[16] = {}, pressure_[16] = {}, foot_[16] = {}, breath_[16] = {};
     float boxSourceOf(uint32_t sound, int channel, int src) const;
-    static constexpr int kControls = 18, kOffsets = 35;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
+    static constexpr int kControls = 22, kOffsets = 35;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
     float control_[kMaxSounds][kControls];   // the sounds' own box sources (setControl), 0..1
     int32_t offset_[kMaxSounds][kOffsets];   // the destinations' outside steps (setOffset), toward zero
     int16_t elementOffset_[kMaxSounds][kElementLevels] = {};  // each element's level steps (setElementOffset)

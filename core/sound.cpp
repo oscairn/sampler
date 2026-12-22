@@ -543,14 +543,16 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
             most = std::max(most, n);
         }
     if (most > kMaxLayers) add(0, -1, "a note starts more regions than a note may (the rest do not sound)");
-    // controller boxes: the destinations, sources and curves measured (laws::boxDest, boxCurve, controlSource); the foot
-    // switch, sequenced and envelope-follower sources are not built
+    // controller boxes: the destinations, sources and curves measured (laws::boxDest, boxCurve, boxSourceBuilt); the
+    // foot switch and the envelope followers are not built, and a host-owned destination is the host's to move
     for (int k = 0; k < kMaxBoxes; ++k) {
         const int base = boxPartParam(k);
         const int16_t* b = d.part + base;
         if (!b[1] || !b[2]) continue;
-        if (laws::boxDest(b[1]) < 0) add(0, int16_t(base + 1), "a controller box destination this engine does not move yet", true);
-        else if (!((b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17))) add(0, int16_t(base), "a controller box source not built (foot switch, sequenced, envelope followers)", true);
+        if (laws::boxDest(b[1]) < 0) add(0, int16_t(base + 1), laws::boxDestHost(b[1]) ? "a controller box on an effect, send, volume, arpeggio or motion sequence parameter (the host's, not the engine's)"
+                                                                                        : "a controller box destination this engine does not move", true);
+        else if (!laws::boxSourceBuilt(b[0])) add(0, int16_t(base), b[0] >= 22 && b[0] <= 39 ? "a controller box source only the host can make (an envelope follower)"
+                                                                                            : "a controller box source not built (the foot switch, or a number the reference has no source for)", true);
         else if (laws::boxCurve(b[4], b[5], b[6], b[7]) < 0) add(0, int16_t(base + 5), "a controller box curve not measured", true);
     }
     for (int k = 0; k < kMaxKeyBoxes; ++k) {
@@ -573,7 +575,8 @@ uint32_t notCovered(const SoundData& d, Gap* out, uint32_t cap) {
     for (int k = 0; k < 3; ++k) {
         const int dst = d.part[PartLfoDst1 + 2 * k];
         if (!d.part[PartLfoDepth1 + 2 * k] && !(boxDepthMask >> k & 1)) continue;
-        if (laws::lfoDest(dst) < 0) add(0, int16_t(PartLfoDst1 + 2 * k), "a part LFO destination this engine does not move yet", true);
+        if (laws::lfoDest(dst) < 0) add(0, int16_t(PartLfoDst1 + 2 * k), laws::lfoDestHost(dst) ? "a part LFO slot on an insertion effect's parameter (the host's, not the engine's)"
+                                                                                                : "a part LFO destination this engine does not move", true);
     }
     for (uint32_t e = 0; e < d.elements; ++e) {
         const int16_t* v = d.element[e].v;

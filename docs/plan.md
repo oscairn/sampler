@@ -40,7 +40,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
 | Level, pan, EQ | element level and pan, level velocity and key scaling, the element EQ, the element's random and alternate pan depths | Scaling Pan Depth; Fine Tune Key Follow Scaling Sensitivity |
 | LFOs | element LFO (reference mode, plus pitch/amp/filter modulation depth and speed boxes); part LFO waves, speed, tempo sync and tempo speed, random speed, phase, key-on reset, user wave, delay, fade in, hold, fade out; all six synth-internal destinations (level 64, pitch 65, cutoff 66, resonance 67, pan 68, element LFO speed 69) and depth ratios | host-owned insertion effect LFO destinations (0-23, 32-55); part LFO phase offset with reset off |
-| Modulation | controller boxes 1-16 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box destinations, sources and curves; Key Controller Sets 1-4; Controller Sets 17-32 |
+| Modulation | controller boxes 1-32 and Key Controller Sets 1-4 on the destinations and sources listed in [coverage.md](coverage.md); knobs 1-8, ribbon and switches 1-2 as plugin parameters; box destinations as modulatable parameters | other box curves; the foot switch; host-owned: the envelope followers, running the motion sequence lanes, and boxes and part LFO slots on effect, send, volume, arpeggio and sequence parameters |
 | Voices | polyphonic play, polyphony limit, velocity depth and offset, pitch bend range (-48..+24 upper/lower), voice shedding, sample-accurate note starts and ends; mono mode (the fork's law: K54, xa1); portamento (measured, acceptance w); micro tuning preset scales 1-12 | user/library micro tuning tables 13-212 |
 | Outputs | nine stereo output ports; each element on its connection's port (insertion A or B) when the part splits its outputs | - |
 | Drum kits | region-backed and waveform-backed drum kits (up to 73 keys and 73 waveforms, C3/60 waveform pitch, `receive_note_off`, `alternate_group`, per-key `key_assign`) | `key_output` individual-bus routing; the converter writes no drum-kit form yet, so every drum-kit part is muted |
@@ -144,7 +144,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box destination 58 (`boxN_dst=58`) | 129 | 140 | yes | open |
 | part LFO slot 2 depth ratio (`plfo_ratio2`) | 127 | 138 | yes | open |
 | filter type 21 (`fil_type=21`) | 122 | 134 | yes | done: no section, flat at a filter's level, measured (acceptance t); core test `filter_type_21`; with a 2-band or parametric element EQ still reported |
-| controller box source 18 (`boxN_src=18`) | 117 | 155 | yes | open |
+| controller box source 18 (`boxN_src=18`) | 117 | 155 | yes | read: the host sends the motion sequence lane as `motion1`; at 0, a lane that is off, it plays as the reference (acceptance (z)); a running lane needs the host; core test `motion_lane_sources` |
 | part LFO slot 2 destination (`plfo_dst2`) | 115 | 123 | yes | host/external: all 6 synth-internal AWM2 destinations (64-69) are built; every remaining stock value is Insertion Effect A (0-23) or B (32-55) parameter |
 | controller box destination 53 (`boxN_dst=53`) | 111 | 133 | yes | open |
 | part LFO random speed (`plfo_random_speed`) | 106 | 124 | yes | open |
@@ -164,11 +164,11 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | filter type 12 (`fil_type=12`) | 48 | 50 | yes | open |
 | filter type 19 (`fil_type=19`) | 45 | 46 | yes | open |
 | controller box curve 3 (`boxN_curve=3`) | 43 | 60 | yes | partly done (0.9.10): parameters 1, 2, 5, 6, 7 measured; counted again, 33 parts (25 Performances); 0.9.11: parameter 4 measured, not counted again |
-| controller box source 19 (`boxN_src=19`) | 42 | 64 | yes | open |
+| controller box source 19 (`boxN_src=19`) | 42 | 64 | yes | read: the host sends the motion sequence lane as `motion2`; at 0, a lane that is off, it plays as the reference (acceptance (z)); a running lane needs the host; core test `motion_lane_sources` |
 | part LFO phase offset (`plfo_phase_offset`) | 42 | 43 | yes | open |
 | filter type 11 (`fil_type=11`) | 39 | 43 | yes | open |
-| Controller Set 17-32 | 38 | 52 | yes | open |
-| Key Controller Set 1 | 34 | 53 | yes | open |
+| Controller Set 17-32 | 38 | 52 | yes | done: `box17_*`..`box32_*`, `box_sw17`..`box_sw32` |
+| Key Controller Set 1 | 34 | 53 | yes | done: `key_box1_*`, `key_box_sw1`; core test `key_controller_sets` |
 | part LFO slot 3 destination (`plfo_dst3`) | 34 | 37 | yes | host/external: all 6 synth-internal AWM2 destinations (64-69) are built; every remaining stock value is Insertion Effect A (0-23) or B (32-55) parameter |
 | Fine Tune Key Follow Scaling Sensitivity | 33 | 42 | yes | open |
 | key-on delay note length, tempo-synced (`keyon_delay_note`) | 33 | 39 | yes | open |
@@ -179,31 +179,31 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | filter type 15 (`fil_type=15`) | 23 | 23 | yes | open |
 | controller box destination 83 (`boxN_dst=83`) | 22 | 31 | yes | done: the filter envelope's decay 2 time, raw index steps (span 128), read at note-on; not measured on the reference (acceptance l); core test `controller_boxes` |
 | controller box destination 377 (`boxN_dst=377`) | 17 | 17 | yes | host/external: VCM Rotary Parameter 1 (377-400 are host effect parameters) |
-| controller box source 22 (`boxN_src=22`) | 17 | 17 | yes | open |
+| controller box source 22 (`boxN_src=22`) | 17 | 17 | yes | host/external: an envelope follower (acceptance (z)); reported |
 | controller box curve 1 (`boxN_curve=1`) | 14 | 15 | yes | partly done (0.9.11): parameters 0, 2, 3, 4, 6, 7 measured; not counted again |
 | controller box destination 379 (`boxN_dst=379`) | 14 | 14 | yes | host/external: VCM Rotary Parameter 3 / Speed Control (377-400 are host effect parameters) |
-| controller box source 20 (`boxN_src=20`) | 13 | 20 | yes | open |
-| Key Controller Set 2 | 13 | 17 | yes | open |
+| controller box source 20 (`boxN_src=20`) | 13 | 20 | yes | read: the host sends the motion sequence lane as `motion3`; at 0, a lane that is off, it plays as the reference (acceptance (z)); a running lane needs the host; core test `motion_lane_sources` |
+| Key Controller Set 2 | 13 | 17 | yes | done: `key_box2_*`, `key_box_sw2`; core test `key_controller_sets` |
 | Regions or samples past 1024 | 10 | 10 | yes | open |
 | controller box curve 19 (`boxN_curve=19`) | 9 | 28 | yes | partly done (0.9.11): parameters 0, 1, 2 measured; not counted again |
 | filter type 17 (`fil_type=17`) | 9 | 9 | yes | open |
 | controller box destination 70 (`boxN_dst=70`) | 8 | 9 | yes | done: Element PEG Hold Time, raw index steps (span 128), read at note-on; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
-| controller box source 23 (`boxN_src=23`) | 8 | 9 | yes | open |
+| controller box source 23 (`boxN_src=23`) | 8 | 9 | yes | host/external: an envelope follower (acceptance (z)); reported |
 | controller box destination 392 (`boxN_dst=392`) | 8 | 8 | yes | host/external: VCM Rotary Parameter 16 (377-400 are host effect parameters) |
-| controller box source 21 (`boxN_src=21`) | 7 | 12 | yes | open |
+| controller box source 21 (`boxN_src=21`) | 7 | 12 | yes | read: the host sends the motion sequence lane as `motion4`; at 0, a lane that is off, it plays as the reference (acceptance (z)); a running lane needs the host; core test `motion_lane_sources` |
 | controller box destination 74 (`boxN_dst=74`) | 7 | 10 | yes | done: Element PEG Release Time, raw index steps (span 128), read at note-off; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
 | Element Pan Switch | 6 | 10 | yes | open |
 | controller box curve 4 (`boxN_curve=4`) | 6 | 7 | yes | partly done (0.9.11): parameters 0, 2, 6, 7, 8, 9 measured; not counted again |
 | pitch bend range down (`bend_down`) | 6 | 6 | yes | open |
 | controller box destination 378 (`boxN_dst=378`) | 6 | 6 | yes | host/external: VCM Rotary Parameter 2 (377-400 are host effect parameters) |
 | controller box curve 15 (`boxN_curve=15`) | 5 | 9 | yes | partly done (0.9.11): parameter 0 measured; not counted again |
-| controller box source 25 (`boxN_src=25`) | 4 | 7 | yes | open |
+| controller box source 25 (`boxN_src=25`) | 4 | 7 | yes | host/external: an envelope follower (acceptance (z)); reported |
 | Elements past 32 | 4 | 6 | yes | done in the format and the engine, up to 73 elements (the largest stock part has 67); the converter still leaves out those past the 32nd; core tests `element_selection`, `drum_kit` |
 | controller box curve 13 (`boxN_curve=13`) | 4 | 4 | yes | open |
 | filter type 13 (`fil_type=13`) | 4 | 4 | yes | open |
 | controller box curve 11 (`boxN_curve=11`) | 3 | 5 | yes | partly done (0.9.11): parameters 1 and 8 measured; not counted again |
-| controller box source 24 (`boxN_src=24`) | 3 | 5 | yes | open |
-| Key Controller Set 3 | 3 | 3 | yes | open |
+| controller box source 24 (`boxN_src=24`) | 3 | 5 | yes | host/external: an envelope follower (acceptance (z)); reported |
+| Key Controller Set 3 | 3 | 3 | yes | done: `key_box3_*`, `key_box_sw3`; core test `key_controller_sets` |
 | Micro Tuning Scale | 3 | 3 | yes | open |
 | controller box curve 9 (`boxN_curve=9`) | 3 | 3 | yes | done (0.9.10): parameter 0 measured; counted again, 0 parts |
 | controller box destination 381 (`boxN_dst=381`) | 3 | 3 | yes | open |
@@ -214,8 +214,8 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box curve 18 (`boxN_curve=18`) | 2 | 2 | yes | partly done (0.9.10): parameter 4 measured; counted again, 1 part; 0.9.11: parameters 7 and 8 measured, not counted again |
 | element LFO amplitude ratio (`elfo_amp_ratio`) | 2 | 2 | yes | open |
 | part muted: no element can play | 2 | 2 | yes | open |
-| controller box source 29 (`boxN_src=29`) | 1 | 3 | yes | open |
-| Key Controller Set 4 | 1 | 1 | yes | open |
+| controller box source 29 (`boxN_src=29`) | 1 | 3 | yes | host/external: an envelope follower (acceptance (z)); reported |
+| Key Controller Set 4 | 1 | 1 | yes | done: `key_box4_*`, `key_box_sw4`; core test `key_controller_sets` |
 | controller box curve 14 (`boxN_curve=14`) | 1 | 1 | yes | partly done (0.9.11): parameter 0 measured; not counted again |
 | controller box curve 16 (`boxN_curve=16`) | 1 | 1 | yes | partly done (0.9.11): parameters 2, 3, 4, 6, 7, 8, 9, 10 measured; not counted again |
 | controller box curve 5 (`boxN_curve=5`) | 1 | 1 | yes | open |
@@ -227,7 +227,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box destination 391 (`boxN_dst=391`) | 1 | 1 | yes | open |
 | controller box destination 72 (`boxN_dst=72`) | 1 | 1 | yes | open |
 | controller box destination 80 (`boxN_dst=80`) | 1 | 1 | yes | open |
-| controller box source 28 (`boxN_src=28`) | 1 | 1 | yes | open |
+| controller box source 28 (`boxN_src=28`) | 1 | 1 | yes | host/external: an envelope follower (acceptance (z)); reported |
 | part cutoff offset (`part_cutoff`) | 1 | 1 | yes | open |
 
 Only in the personal library (not in the stock set):
