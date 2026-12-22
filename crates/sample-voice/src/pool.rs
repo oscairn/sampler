@@ -6,8 +6,9 @@ use alloc::vec::Vec;
 use core::ops::{Index, IndexMut};
 
 use crate::boxes::LIVE_DESTS;
-use crate::envelope::{AmpEnvelope, CentsEnvelope, Chain};
+use crate::envelope::{AmpEnvelope, CentsEnvelope, Chain, Stage};
 use crate::filter::Section;
+use crate::model::Model;
 use crate::plan::{Plan, POOLS};
 use crate::POOL_VOICES;
 use oscairn_sample_playback::simd::{Vf, W};
@@ -139,77 +140,104 @@ impl Rows {
     }
 }
 
-/// What the control step keeps of a voice.
+/// What the control step keeps of a voice. Laid out by use, a 64-byte line at a time: 64 voices pass through a 32 KB
+/// cache several times a piece, so what every pass reads shares the first line, and what a moving voice's control step
+/// reads the next ones (docs/cost.md).
+#[repr(C, align(64))]
 pub(crate) struct Voice {
-    /// The slot's layer id.
-    pub id: u16,
-    pub slot: u8,
-    pub sound: u8,
-    pub channel: u8,
-    pub bus: u8,
-    pub element: u8,
-    pub releasing: bool,
+    // ---- every pass ----
+    pub reader: Reader,
+    /// Control steps change nothing until an event makes it dirty.
+    pub steady: bool,
+    pub dirty: bool,
     /// Not yet through a control step.
     pub fresh: bool,
     pub filter_moves: bool,
     /// The element EQ shapes the sound.
     pub eq: bool,
-    /// Control steps change nothing until an event makes it dirty.
-    pub steady: bool,
-    pub dirty: bool,
-    /// Shed or choked: it ends at its own fade's end, its filter's ring not faded out.
-    pub cut: bool,
-    /// Boxes, element LFO ratios or the sound's offsets may move this voice (else control skips them).
-    pub mods: bool,
-    /// Releasing under the pedal.
-    pub pedal_release: bool,
-    /// A half damper element's release index with the pedal down.
-    pub half_damper: Option<i32>,
-    /// For each of the sound's part LFO slots that reach the element, its depth ratio (it scales a slot on the cutoff,
-    /// the level, the resonance or the element LFO's speed).
-    pub lfo_ratios: [Option<f32>; 3],
-    /// Bit d: a slot on destination d ([`crate::lfo::Dest`]) reaches it.
-    pub lfo_reach: u8,
-    pub reader: Reader,
+    pub bus: u8,
+    pub releasing: bool,
+    /// `reap` looks at it though it neither releases nor ran out: `release_at` waits, or it decayed to nothing.
+    pub ends: bool,
+    // ---- a moving voice's control step ----
     pub amp: AmpEnvelope,
-    pub pitch_envelope: CentsEnvelope,
+    /// A key-off element: the engine clock its release starts at.
+    pub release_at: Option<i64>,
     pub filter_envelope: CentsEnvelope,
-    /// Source frames per output frame at the region's pitch, no modulation.
-    pub base_step: f64,
+    pub pitch_envelope: CentsEnvelope,
+    /// The constant gain: velocity, element and region level, filter gain, staging.
+    pub level: f32,
+    pub volume: f32,
+    /// The pan's gains.
+    pub pan: [f32; 2],
     /// Portamento: cents the pitch starts from the note's at the voice's start (0: no glide), cents a tick moves them.
     pub glide: f32,
     pub glide_step: f32,
-    /// The constant gain: velocity, element and region level, filter gain, staging; and without the element's level.
-    pub level: f32,
-    pub level_rest: f32,
-    pub volume: f32,
-    /// The pan before the part LFO (raw), and its gains.
-    pub pan_raw: i32,
-    pub pan: [f32; 2],
+    /// The filter envelope's cents the coefficients were designed for, and the pitch cents the step was set for.
+    pub designed_cents: f32,
+    pub set_pitch: f32,
+    /// Released: the envelope level under which its output stays below -96 dBFS.
+    pub quiet: f32,
+    /// The slot's layer id.
+    pub id: u16,
+    pub slot: u8,
+    pub sound: u8,
+    pub channel: u8,
+    pub element: u8,
+    /// Boxes, element LFO ratios or the sound's offsets may move this voice (else control skips them).
+    pub mods: bool,
+    /// The model's output polarity.
+    pub inverted: bool,
+    /// Releasing under the pedal.
+    pub pedal_release: bool,
+    /// Shed or choked: it ends at its own fade's end, its filter's ring not faded out.
+    pub cut: bool,
+    /// Bit d: a slot on destination d ([`crate::lfo::Dest`]) reaches it.
+    pub lfo_reach: u8,
+    // ---- modulation and events ----
+    /// The engine clock of its first sample.
+    pub start: i64,
+    /// Source frames per output frame at the region's pitch, no modulation.
+    pub base_step: f64,
+    /// The controller boxes' live destinations: the moved values' bases (raw) and the steps they move by now.
+    pub base: [i32; LIVE_DESTS],
+    pub moved: [i32; LIVE_DESTS],
+    /// For each of the sound's part LFO slots that reach the element, its depth ratio (it scales a slot on the cutoff,
+    /// the level, the resonance or the element LFO's speed).
+    pub lfo_ratios: [Option<f32>; 3],
+    /// A half damper element's release index with the pedal down.
+    pub half_damper: Option<i32>,
     /// The mod wheel's element LFO ratios, pitch and amplitude (0: none).
     pub elfo_ratios: [f32; 2],
     /// The element LFO's phase in cycles, integrated while its speed is modulated.
     pub elfo_phase: f32,
+    /// The constant gain without the element's level.
+    pub level_rest: f32,
+    /// The pan before the part LFO (raw).
+    pub pan_raw: i32,
     /// The release index, time shifts in.
     pub release_base: i32,
-    /// A key-off element: the engine clock its release starts at.
-    pub release_at: Option<i64>,
-    /// The engine clock of its first sample.
-    pub start: i64,
-    /// The filter envelope's cents the coefficients were designed for, and the pitch cents the step was set for.
-    pub designed_cents: f32,
-    pub set_pitch: f32,
     /// The cutoff's key and velocity cents; the high-pass's key cents.
     pub key_cents: f32,
     pub high_cents: f32,
-    /// Released: the envelope level under which its output stays below -96 dBFS.
-    pub quiet: f32,
-    /// The controller boxes' live destinations: the moved values' bases (raw) and the steps they move by now.
-    pub base: [i32; LIVE_DESTS],
-    pub moved: [i32; LIVE_DESTS],
 }
 
+// the lines above, on the 64-bit devices they are laid out for
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(core::mem::offset_of!(Voice, amp) == 64);
+    assert!(core::mem::offset_of!(Voice, filter_envelope) == 192);
+    assert!(core::mem::offset_of!(Voice, start) == 384);
+    assert!(size_of::<Voice>() == 512);
+};
+
 impl Voice {
+    /// Brings the amplitude envelope to include sample `to`. The one way to it: a voice may be over here, unreleased.
+    #[inline]
+    pub fn advance_amp(&mut self, to: i64, rate: f64, model: &Model) {
+        self.amp.advance(to, rate, model);
+        self.ends |= self.amp.stage == Stage::Done;
+    }
     /// The order voices are given up in, the lowest first.
     pub fn loudness(&self, g: f32) -> f32 {
         g * self.level * self.volume

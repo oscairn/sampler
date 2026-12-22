@@ -460,11 +460,11 @@ pub fn filter_offset_cents(kind: i32, i: f32, resonance: i32) -> f32 {
 /// Type 3's section past [`TOP_HZ`] rises only while its damping (the resonance's, at most 1) stays within 0.9 of the
 /// section's stability bound (f^2 + 2 f d < 4): the cents from 440 Hz it stops at (measured: docs/acceptance.md (t));
 /// the other types' sections stop at `TOP_HZ`.
-pub fn section_top_cents(kind: i32, resonance: i32) -> f32 {
+pub fn section_top_cents(kind: i32, damping: f32) -> f32 {
     if kind != 3 {
         return (1200.0 * (TOP_HZ / 440.0).log2()) as f32;
     }
-    let d = f64::from(filter_damping(resonance).min(1.0)) / 0.9;
+    let d = f64::from(damping.min(1.0)) / 0.9;
     let f = (d * d + 4.0).sqrt() - d; // f^2 + 2 f d = 4
     let hz = (REFERENCE_RATE / core::f64::consts::PI * (f / 2.0).asin()).min(22000.0);
     (1200.0 * (hz.max(TOP_HZ) / 440.0).log2()) as f32

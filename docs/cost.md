@@ -3,7 +3,7 @@
 ## Method
 
 The figures up to 0.12.1 are the C++ engine's, whose names (`pcm::Core`, `kSinc`) and `core/` files they use; the gates'
-baselines are too, and hold the Rust engine that replaced it.
+baselines are too, and hold the Rust engine that replaced it (the cache gate's at 32 and 64 voices are the Rust engine's own).
 
 `tools/cost/cg.sh` builds `tools/pcbench` for the Cortex-A53 (aarch64 Linux, NEON; g++ 13.3 for the C++ engine) and runs each case under callgrind with one dump per measured 128-frame block
 at 48 kHz (the first measured block dropped). The sound: the pads' element (filter type 0, the pads'
@@ -22,10 +22,10 @@ script run in the aarch64 container
 not a cargo test. The streamed plans (`mono-stream`, `stereo-stream`: a 4,096-frame head in memory, the rest and
 the loop from the core's stream rings, filled between blocks outside the measured window) are held to the same
 per-voice gates: they measure what reading streamed audio costs the audio thread. Last run (the Rust engine,
-rustc 1.95.0, in CI): every gate passes: mono 8,666, stereo 11,513, streamed mono 8,714, streamed stereo 11,555, rest 186,
-shedding 1,645 and 1,502 a voice for 16 and 32 voices; the cases of `baseline.txt` 5 to 8 % under the C++ engine's, rest
-12 instructions over it; first-level data misses a voice-block, fully associative, up to 25 % over it at 32 and 64
-voices (164.5 against 131.9, stereo at 64). (0.9.0, the 8-tap kernel):
+rustc 1.95.0, in a local container): every gate passes: mono 8,531, stereo 11,363, streamed mono 8,579, streamed stereo
+11,404, rest 186, shedding 1,632 and 1,493 a voice for 16 and 32 voices; the cases of `baseline.txt` 7 to 10 % under the
+C++ engine's, rest 12 instructions over it; first-level data misses a voice-block, fully associative, 98.8 for stereo at
+64 voices (0.12.1 in the same container 141.6, the first Rust engine 164.4: see "The voice's lines" below). (0.9.0, the 8-tap kernel):
 every gate passes (mono 9,272, stereo 12,166, streamed mono 9,304, streamed stereo 12,195, rest 174, shedding 1,751 and
 1,537 a voice for 16 and 32 voices). (0.7.0 code before its
 kernel sharing for type 10): every gate passes (mono 10,746, stereo 15,220, streamed mono 10,791, streamed stereo 15,259,
@@ -237,6 +237,18 @@ elsewhere) but not with the stack and heap. The table below is the device's 4-wa
 | its scalar side (read at the control steps) | up to 512 bytes | up to 512 bytes |
 | sample frames read (16-bit, about 128 x the step + the taps) | mono about 275 bytes at a 48 kHz host's root, stereo 550 | mono about 250, stereo 500 |
 | **a voice at an ordinary ratio, mono** | **about 21.5 KB** | **about 3.1 KB** |
+
+**The voice's lines** (the Rust engine). Past 16 voices the scalar side no longer stays in the first-level cache between
+the passes of a 16-frame piece (control, coefficients, feed, reap), so each line a pass reads is a miss a voice a piece.
+The first Rust engine left the fields' order to the compiler, was 544 bytes, and copied the slot's model at every control
+step. `Voice` is now 512 bytes in declared order: the first line holds all that the coefficients, the feed and the reap
+read, the next ones what a moving voice's control step reads, boxes and events last; the model is read where it is used.
+
+| misses a voice-block, fully associative | mono 32 | mono 64 | stereo 32 | stereo 64 |
+|---|---|---|---|---|
+| C++ 0.12.1 | 137.3 | 144.2 | 127.8 | 141.6 |
+| Rust, compiler's order | 160.5 | 167.5 | 151.7 | 164.4 |
+| Rust, by use | 116.8 | 101.8 | 111.0 | 98.8 |
 
 **Device, before** (0.8.0, `pcbench-time-neon` on the target, 4 x Cortex-A53, one 512 KB second-level cache shared by
 the four cores; per-voice slope from 8 to 32 held voices, microseconds per 128-frame block; the instrument's own engine at

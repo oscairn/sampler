@@ -57,10 +57,11 @@ const UNBOUND: f32 = 1e30;
 
 /// The amplitude envelope: a straight line in amplitude for attacks and short releases, in dB for the others.
 #[derive(Clone, Debug)]
+#[repr(C)]
 pub(crate) struct AmpEnvelope {
-    pub stage: Stage,
-    /// A straight line in amplitude; else in dB.
-    ramp: bool,
+    // what a control step reads comes first, in one cache line
+    /// The engine clock of the last sample `gain` includes.
+    last: i64,
     /// Where the per-sample chain stands after sample `last`.
     pub gain: f64,
     pub db: f64,
@@ -70,12 +71,13 @@ pub(crate) struct AmpEnvelope {
     ratio: [f64; 2],
     /// Amplitude (ramp) or dB.
     target: f64,
-    /// A release at this many seconds per 60 dB instead of its index's.
-    pub fixed_release: Option<f64>,
+    pub stage: Stage,
+    /// A straight line in amplitude; else in dB.
+    ramp: bool,
     /// A release entered again (a new index while releasing) keeps the index's rate from where it stands.
     pub again: bool,
-    /// The engine clock of the last sample `gain` includes.
-    last: i64,
+    /// A release at this many seconds per 60 dB instead of its index's.
+    pub fixed_release: Option<f64>,
     /// Attack, decay 1 and decay 2 times, and the release's: shifted indices.
     pub times: [i32; 3],
     pub release_time: i32,
@@ -269,27 +271,29 @@ pub(crate) enum CentsStage {
 /// The pitch and filter envelopes: straight lines in cents taking their segment's time. Read once a control step, at the
 /// step's first sample.
 #[derive(Clone, Debug, Default)]
+#[repr(C)]
 pub(crate) struct CentsEnvelope {
-    pub stage: CentsStage,
+    // what a control step reads comes first
+    /// The engine clock of the last sample `cents` includes.
+    last: i64,
+    /// Samples left in the segment.
+    left: i64,
     pub cents: f64,
     step: f64,
     target: f64,
-    /// Samples left in the segment.
-    left: i64,
-    /// The engine clock of the last sample `cents` includes.
-    last: i64,
-    /// Hold, attack, decay 1, decay 2, release: indices, shifted.
-    pub times: [i32; 5],
-    /// Their target cents.
-    levels: [f32; 5],
+    pub stage: CentsStage,
     /// The filter envelope's release law differs.
     filter: bool,
+    /// Hold, attack, decay 1, decay 2, release: indices (0..127), shifted.
+    pub times: [i16; 5],
+    /// Their target cents.
+    levels: [f32; 5],
 }
 
 impl CentsEnvelope {
     pub fn new(times: [i32; 5], levels: [f32; 5], filter: bool, clock: i64, rate: f64) -> Self {
         let cents = f64::from(levels[0]); // the hold level (the hold segment's target is the same level)
-        let mut e = Self { cents, last: clock - 1, times, levels, filter, ..Self::default() };
+        let mut e = Self { cents, last: clock - 1, times: times.map(|t| t as i16), levels, filter, ..Self::default() };
         e.enter(if times[0] > 0 { CentsStage::Hold } else { CentsStage::Attack }, rate);
         e
     }
@@ -312,7 +316,7 @@ impl CentsEnvelope {
                 return;
             }
         };
-        let time = self.times[at];
+        let time = i32::from(self.times[at]);
         let mut seconds = match stage {
             CentsStage::Hold => f64::from(laws::pitch_hold_seconds(time)),
             _ => 1.5 * f64::from(laws::decay_seconds_per_60db(time)),
