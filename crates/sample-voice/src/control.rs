@@ -338,13 +338,13 @@ pub(crate) struct Steering<'a> {
     pub sound: &'a Compiled,
     pub moves: &'a Moves,
     pub channel: &'a Channel,
-    pub pressure: f32,
+    pub pressure: &'a f32,
 }
 
 impl Steering<'_> {
     /// A box's source now, 0..1024.
     fn source(&self, driver: Driver) -> f32 {
-        let Driver::Source(source) = driver else { return controller(self.pressure) };
+        let Driver::Source(source) = driver else { return controller(*self.pressure) };
         match source {
             0 => (8192.0 + self.channel.bend * 8192.0).min(16383.0) / 16.0, // the 14-bit bend / 16 (measured)
             1 => controller(self.channel.wheel),
@@ -475,7 +475,7 @@ impl Voice {
 
     /// A 16-frame fade, then the end (a shed).
     pub fn fade_fast(&mut self, r: &mut Rows, i: usize, clock: i64, rate: f64, model: &Model) {
-        self.amp.advance(clock - 1, rate, model);
+        self.advance_amp(clock - 1, rate, model);
         self.cut_off(r, i, SUB as u32, 1e-9);
     }
     /// A straight fade over `frames` from now on.
@@ -508,7 +508,7 @@ impl Context {
             sound: s.compiled.as_deref()?,
             moves: &s.moves,
             channel: &self.channels[usize::from(v.channel)],
-            pressure: self.slots[usize::from(v.slot)].pressure,
+            pressure: &self.slots[usize::from(v.slot)].pressure,
         })
     }
 
@@ -557,7 +557,7 @@ impl Context {
         let v = &mut p.voices[i];
         let Some(st) = self.steering(v) else { return };
         let (e, model) = (&st.sound.elements[usize::from(v.element)], &self.slots[usize::from(v.slot)].model);
-        v.amp.advance(self.clock - 1, self.rate, model);
+        v.advance_amp(self.clock - 1, self.rate, model);
         // the releases' boxes, read now (measured: the wheel's value at the note-off counts)
         if !matches!(v.amp.stage, Stage::Done | Stage::Fade) {
             v.amp.again = v.amp.stage == Stage::Release;
@@ -567,7 +567,7 @@ impl Context {
         p.rows.set_chain(i, &v.amp.chain());
         if !v.releasing {
             for (c, dest) in [(&mut v.filter_envelope, Dest::FegRelease), (&mut v.pitch_envelope, Dest::PegRelease)] {
-                c.times[4] = (c.times[4] + st.steps(Some(e), dest)).clamp(0, 127);
+                c.times[4] = (i32::from(c.times[4]) + st.steps(Some(e), dest)).clamp(0, 127) as i16;
                 c.release(self.clock - 1, self.rate);
             }
         }
@@ -586,7 +586,7 @@ impl Context {
             return LfoMoves::default();
         };
         let slot = &mut self.slots[usize::from(v.slot)];
-        let st = Steering { sound, moves, channel: &self.channels[usize::from(v.channel)], pressure: slot.pressure };
+        let st = Steering { sound, moves, channel: &self.channels[usize::from(v.channel)], pressure: &slot.pressure };
         let l = &sound.lfo;
         let e = &sound.elements[usize::from(v.element)];
         let (start, oscillator) = match l.reset {
@@ -663,18 +663,19 @@ impl Context {
         let filter = p.plan.filter;
         let (clock, rate) = (self.clock, self.rate);
         let slot = usize::from(p.voices[i].slot);
-        let model = self.slots[slot].model;
+        // by reference: the slot is read only where a step needs its model
+        let model = &self.slots[slot].model;
         let late = grid && p.voices[i].reader.late();
         if late {
             let v = &mut p.voices[i];
             v.reader.give_up();
             if v.amp.stage != Stage::Done {
-                v.fade_fast(&mut p.rows, i, clock, rate, &model);
+                v.fade_fast(&mut p.rows, i, clock, rate, model);
             }
         }
         if grid {
             let v = &mut p.voices[i];
-            v.amp.advance(clock - 1, rate, &model);
+            v.advance_amp(clock - 1, rate, model);
             if v.pedal_release && !v.releasing && v.amp.stage == Stage::Sustain {
                 let index = pedal_index(v, self.channels[usize::from(v.channel)].pedal);
                 self.release(p, i, index);
@@ -705,7 +706,7 @@ impl Context {
                 v.moved = moved;
                 if filter != Filter::Thru {
                     let (cutoff, resonance) = (v.cutoff(st.moves, 0.0), v.at(Dest::Resonance, 0.0, 127.0) as i32);
-                    v.set_filter(&mut p.rows, i, filter, e.get(Param::FilType), cutoff, resonance, &model);
+                    v.set_filter(&mut p.rows, i, filter, e.get(Param::FilType), cutoff, resonance, model);
                     if filter.fixed_high() {
                         let hz = laws::filter_cutoff_hz(v.at(Dest::Hpf, 0.0, 1023.0) as i32, v.high_cents);
                         let section = design_high(hz, f64::from(model.filter_top_hz), &self.filter_rate);
@@ -738,7 +739,7 @@ impl Context {
         let sound_gain = [st.moves.gain * st.moves.pan[0], st.moves.gain * st.moves.pan[1]];
 
         let part = if v.lfo_reach != 0 { self.part_lfo(p, i, pan_moved) } else { LfoMoves::default() };
-        let v = &mut p.voices[i];
+        let (v, model) = (&mut p.voices[i], &self.slots[slot].model);
         let moves = &self.sounds[usize::from(v.sound)].moves;
         let mut lfo_cents = part.pitch;
         let mut lfo_gain = 1.0;
@@ -792,7 +793,7 @@ impl Context {
         }
 
         // the pitch: the envelope, the LFOs, the bend, the boxes and the glide
-        let moved = v.moved[Dest::Coarse as usize] + v.moved[Dest::Fine as usize];
+        let moved = if v.mods { v.moved[Dest::Coarse as usize] + v.moved[Dest::Fine as usize] } else { 0 };
         pitch = pitch + lfo_cents + bend_cents + part_pitch + moved as f32;
         if v.glide != 0.0 {
             // less a step at each tick of the engine's glide clock since the voice started
@@ -815,7 +816,7 @@ impl Context {
             p.heads.hold(i);
         }
 
-        let gain = v.level * v.volume * lfo_gain * if model.inverted { -1.0 } else { 1.0 };
+        let gain = v.level * v.volume * lfo_gain * if v.inverted { -1.0 } else { 1.0 };
         let mut still = true;
         for side in 0..2 {
             let to = gain * v.pan[side] * sound_gain[side];
