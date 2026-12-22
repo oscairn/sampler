@@ -23,10 +23,10 @@ mkdir -p "$OUT/cache"
 PCBENCH=$OUT/target/release/pcbench
 run() {  # name voices plan interp
   n=$1; d="$OUT/cache/$n"; mkdir -p "$d"
-  valgrind --tool=callgrind --cache-sim=yes $CACHES --dump-line=no --zero-before=pcbench_block --dump-after=pcbench_block --callgrind-out-file="$d/cg.out" "$PCBENCH" cg held "$2" "$3" "$4" 0.3 0.3 "$d/v.tsv" > "$d/out.txt" 2> "$d/err.txt"
+  valgrind --tool=callgrind --cache-sim=yes $CACHES --dump-line=no --callgrind-out-file="$d/cg.out" "$PCBENCH" cg held "$2" "$3" "$4" 0.3 0.3 "$d/v.tsv" > "$d/out.txt" 2> "$d/err.txt"
   # the events line names the columns of each dump's totals line
   ev=$(sed -n 's/^events: //p' "$d/cg.out.1" | head -1)
-  grep -L "^desc: Trigger: Program termination" "$d"/cg.out.* | sort -t. -k3 -n | while read -r f; do sed -n "s/^totals: //p" "$f"; done > "$d/blocks.txt"
+  ls "$d"/cg.out.* | sort -t. -k3 -n | while read -r f; do sed -n "s/^totals: //p" "$f"; done > "$d/blocks.txt"
   echo "$ev" | awk -v n="$n" -v v="$2" -v f="$d/blocks.txt" '
     { for (i = 1; i <= NF; ++i) col[$i] = i }
     END {

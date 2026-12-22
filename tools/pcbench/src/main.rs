@@ -17,8 +17,8 @@
 //! pcbench rawq INTERP SEMITONES IN.s16 OUT.f32
 //!     a mono 16-bit 44.1 kHz file played (no filter, flat envelope) SEMITONES from its root at 48 kHz, mono float32
 //! pcbench cg CASE PLAN INTERP WARM MEASURED TSV
-//!     WARM seconds, then MEASURED seconds of blocks through the function `pcbench_block`, for callgrind to count
-//!     (tools/cost/cg.sh). PC_SOUNDS=N: the sound in N slots, slot k on output bus k + 1, notes taken in turn.
+//!     WARM seconds, then MEASURED seconds of blocks, one callgrind dump a block (tools/cost/cg.sh; aarch64).
+//!     PC_SOUNDS=N: the sound in N slots, slot k on output bus k + 1, notes taken in turn.
 //! pcbench time      thread CPU and wall time a block for every case, also 1 and 2 notes in each of 5 and 8 sounds
 //! pcbench check     random notes: no sample that is not finite, subnormal or beyond 8
 //! pcbench kernels   writes crates/sample-playback/src/bank.rs from its formula
@@ -471,11 +471,8 @@ fn held(n: usize) -> Vec<Event> {
     (0..n).map(|k| Event { frame: 0, what: Do::On { key: 48 + k as i32 % 25, velocity: 100 } }).collect()
 }
 
-/// A measured block, with the wake the plugin's audio thread gives its I/O thread after a block that changed a ring.
-/// Callgrind counts what runs between this function's start and its end.
-#[no_mangle]
-#[inline(never)]
-fn pcbench_block(b: &mut Bench, events: &[Event]) {
+/// A block, with the wake the plugin's audio thread gives its I/O thread after a block that changed a ring.
+fn cost_block(b: &mut Bench, events: &[Event]) {
     static SLEEPING: AtomicBool = AtomicBool::new(false);
     b.block(events);
     if b.engine.take_stream_wake() {
@@ -484,6 +481,26 @@ fn pcbench_block(b: &mut Bench, events: &[Event]) {
             SLEEPING.swap(false, Relaxed);
         }
     }
+}
+
+/// Callgrind's client requests, by the instructions valgrind.h defines for them: they do nothing outside valgrind.
+#[derive(Clone, Copy)]
+enum Callgrind {
+    DumpStats = 0x4354_0000, // "CT"
+    ZeroStats,
+}
+fn callgrind(request: Callgrind) {
+    let args = [request as u64, 0, 0, 0, 0, 0];
+    #[cfg(target_arch = "aarch64")]
+    // SAFETY: rotations that add up to whole turns and a move to itself; valgrind reads `args` and answers in x3
+    unsafe {
+        std::arch::asm!(
+            "ror x12, x12, #3", "ror x12, x12, #13", "ror x12, x12, #51", "ror x12, x12, #61", "orr x10, x10, x10",
+            inout("x3") 0u64 => _, in("x4") args.as_ptr(),
+        );
+    }
+    #[cfg(not(target_arch = "aarch64"))]
+    let _ = args;
 }
 
 fn cg(args: &[&str]) -> Result<()> {
@@ -521,7 +538,9 @@ fn cg(args: &[&str]) -> Result<()> {
             b.block(&now);
             b.engine.take_stream_wake();
         } else {
-            pcbench_block(&mut b, &now);
+            callgrind(Callgrind::ZeroStats);
+            cost_block(&mut b, &now);
+            callgrind(Callgrind::DumpStats);
             writeln!(tsv, "{}\t{}", k - warm, b.engine.element_voices())?;
         }
         for x in b.samples() {
