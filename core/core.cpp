@@ -165,8 +165,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     for (int k = 0; k < kMaxBoxes; ++k) {
         const int16_t* b = d.part + boxPartParam(k);
         const int dest = laws::boxDest(b[1]), curve = laws::boxCurve(b[4], b[5], b[6], b[7]);
-        const bool src = (b[0] >= 0 && b[0] <= 4) || (b[0] >= 6 && b[0] <= 17);  // controllers, ribbon, knobs, switches
-        if (dest < 0 || curve < 0 || !src || b[2] == 0) continue;
+        if (dest < 0 || curve < 0 || !laws::boxSourceBuilt(b[0]) || b[2] == 0) continue;
         out.box[out.boxes++] = {uint8_t(k), uint8_t(b[0]), uint8_t(dest), uint8_t(curve), b[2] == 127 ? 128.f : float(b[2]), b[3] ? 512.f : 1024.f};
     }
     // key controller sets 1-4 (driven by per-key polyphonic aftertouch; same curve/ratio/polarity law as boxes)

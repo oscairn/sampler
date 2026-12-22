@@ -971,6 +971,29 @@ Not measured: the reference's key-bank selection (not measured beyond this key);
 level would put key 48 1.12 dB below its neighbors. A bank nested inside an earlier bank's range cuts that bank's top.
 Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
 
+## (z) The motion sequence lanes, envelope followers and foot switch as box sources, on the reference
+
+Run box-sources-2026-12-22: a sine at key 69, effects off, one box on the fine tune at ratio +63 (98 cents a full box), read
+in cents; the sine itself reads +1.5 to +2 with no box. The other sources' maps: (l) and (m).
+
+| source | take | reference | engine |
+|---|---|---|---|
+| lane 1 (18), the lane switched off | unipolar box | +2: nothing added | 0: the same |
+| lane 1, the lane switched off | bipolar box | -47 to -48: the source rests at 0, so the box holds half its swing below | -49: the same |
+| lane 1 running, 16 rising steps (0-112, then 127) | unipolar box | every step a ramp from 0 towards the step's value; the highest, over four periods of the sine (9 ms) near the end of the step at 127, +96.5 | the lane's value x reads as c = round(1023 x), the top 1024, as a knob: +98 at 1 |
+| envelope follower 1 (22), the part's own output | unipolar box, element levels 100 and 50 | +65 and +51 while the note sounds | not built: reported |
+| foot switch (5), by CC 88 | unipolar box, 11 values during a note, 64 and 127 before it | +1.5 throughout: it did not move the box in these takes | not built: reported |
+
+- The engine reads the lanes (18-21) and does not make them: a lane's steps, their curves, smoothing, length, speed, trigger and
+  loop are not in the sound format, so a running lane needs a host that computes it and sends its value as the parameters
+  `motion1`..`motion4` (`docs/parameters.md`). Until one does, a box on a running lane plays as if the lane were off.
+- An envelope follower follows a part's output level; which part, and its output after the effects, are the host's to know.
+- Stock use (the 3631 Performances; sampled parts switched on, boxes on destinations that are not the host's): 261 parts have
+  a box on one of these sources. In 84 of them every such box reads a lane that is switched off, which the engine now plays as
+  the reference does; 177 have one on a running lane or an envelope follower. None uses the foot switch.
+- Not measured: lanes 2-4 on their own, the lane's map between its ends (its steps never hold still in these takes).
+- Engine: core test `motion_lane_sources`, ABI test `motion_lanes_drive_their_boxes_and_are_not_saved`.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |
@@ -1006,6 +1029,7 @@ Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
 | D29 | Alternate pan depth (`pan_alternate`) | measured and matched ((v)); the side when a note starts no element and what resets the sides besides loading the sound are the engine's (flipped at every note-on; reset at install and reset) | open (those two cases) |
 | D30 | Random pan depth's draw sequence (`pan_random`) | the reference's LFOs step the same 8-bit generator as the voices (one step about every 1.2 s in the probe, more at a fast part LFO), so its pan bytes move between the generator's odd and even states; the engine's LFOs do not, so from a reset its voices take the odd states only: at depth 127, 51 of 64 left against the reference's 63% in the takes ((u)) | open (which LFOs draw, and when, is not measured) |
 | D31 | Band types 8 and 16 at resonance 64 and above | the engine's peak up to 1 dB taller than the reference's at resonance 96, 1.4 Hz lower; the 1/6-octave residual beside the peak (type 8 7.0 dB) is mostly the band method (t2) | open (a finer take would settle the last dB) |
+| D32 | A controller box on a running motion sequence lane (sources 18-21) | the reference steps the lane; the engine plays the value the host sends, and the lane's rest (0) when none does ((z)). `notCovered` does not report it: the sound does not say whether its lanes run | open (the host's) |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.

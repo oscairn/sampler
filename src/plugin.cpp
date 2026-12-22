@@ -1137,6 +1137,7 @@ struct Plugin : oscairn::contexts::Engine<Plugin, Voice, Patch, kContexts, kVoic
         // role, for the header has one DECAY and one FILTER_DECAY slot and two decay destinations each
         const uint32_t k = paramIndex(id);
         if (k >= kPartCutoff && k <= kPartOffsetLast) { h->group = 6; return true; }
+        if (k >= kMotion1 && k <= kMotion4) { h->group = 7; return true; }
         if (k >= kDestFegAttack && k <= kDestLast) {
             if (k == kDestFegAttack) h->role = OSCAIRN_ROLE_FILTER_ATTACK;
             else if (k == kDestFegDecay1) h->role = OSCAIRN_ROLE_FILTER_DECAY;

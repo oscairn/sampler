@@ -33,11 +33,13 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 68 | Part AEG Decay | `part_aeg_decay` | -64..63, stepped | 0 | the part's amplitude envelope decay offset (2 index steps per unit), added to each element's decay 1 and decay 2 times and clamped to 0..127 before time scaling (read at note-on) |
 | 69 | Part AEG Sustain | `part_aeg_sustain` | -64..63, stepped | 0 | the part's amplitude envelope sustain level offset (2 level steps per unit), added to each element's decay 2 level and clamped to 0..127 (read at note-on and live while sustaining) |
 | 70 | Part AEG Release | `part_aeg_release` | -64..63, stepped | 0 | the part's amplitude envelope release offset (2 index steps per unit), added to each element's release time and clamped to 0..127 (read at note-off) |
+| 71-74 | Motion Lane 1-4 | `motion1`..`motion4` | 0..1 | 0 | the part's motion sequence lane N as a controller box source (sources 18-21), as the host computes it; a box sees round(value x 1023), the top as 1024; 0 is a lane that is off; not saved |
 
 A host passes no MIDI controller for the ribbon, the knobs or the switches (only CC 1, 2, 4, 11, 64-67, 120, 123 and
 pitch bend reach a plugin), so they are parameters. The maps were measured on the reference through a box on the fine
 tune (`docs/acceptance.md` (m)): a stored knob value enters a box as itself, the ribbon as its controller (CC 16) by
-the controllers' map, the switches as their controllers at 0 and 127. A knob starts at the sound's stored value
+the controllers' map, the switches as their controllers at 0 and 127. The motion sequence lanes are parameters for the same
+reason: the engine does not run the sequence, the host sends each lane's value ((z)). A knob starts at the sound's stored value
 (`prepare` text, or a state that holds no knobs); a value given in the `prepare` shell line or its parameter list wins.
 
 ## Box destinations (ids 14-24, 59-64)
@@ -125,12 +127,12 @@ Every parameter has a hint: Level (role level, priority 1), Pan (pan), Cutoff (c
 Element Level (level 1), Filter EG Depth (filter envelope, 4), FEG Attack (filter attack), FEG Decay 1 (filter
 decay) and FEG Release (filter release); the element LFO depths are a group, AEG Attack (attack, 5), AEG Release
 (release, 6); the knobs are one group, the ribbon with the switches another (the switches as switches), the tunings
-with the high-pass cutoff a third; Output Bus has the output bus role (`OSCAIRN_ROLE_OUTPUT_BUS`).
+with the high-pass cutoff a third, the motion lanes a group of their own; Output Bus has the output bus role (`OSCAIRN_ROLE_OUTPUT_BUS`).
 
 ## State
 
 The CLAP state `oscairn-sampler-state 6` and the sound-contexts snapshot `oscairn-sampler-contexts/6` save ids 0-25, 27-58
-and 59-64 (not the modulation), then the sound, followed by optional trailing tokens when non-default: `model=<id>` (and `model_sha256=<sha256>` when known) when the model is not built-in Oscairn, and `part_cutoff=<n>`, `part_aeg_attack=<n>`, `part_aeg_decay=<n>`, `part_aeg_sustain=<n>`, `part_aeg_release=<n>` when any of ids 66-70 is non-zero. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
+and 59-64 (not the modulation, nor the motion lanes 71-74, which load at 0), then the sound, followed by optional trailing tokens when non-default: `model=<id>` (and `model_sha256=<sha256>` when known) when the model is not built-in Oscairn, and `part_cutoff=<n>`, `part_aeg_attack=<n>`, `part_aeg_decay=<n>`, `part_aeg_sustain=<n>`, `part_aeg_release=<n>` when any of ids 66-70 is non-zero. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
 at 0; so do a state 4 (ids 0-25 and 27-58), a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
 
