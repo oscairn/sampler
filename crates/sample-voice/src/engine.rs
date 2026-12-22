@@ -603,17 +603,28 @@ impl Engine {
     /// split by events renders as the unsplit one.
     #[inline]
     pub fn render(&mut self, left: &mut [f32], right: &mut [f32], from: usize) {
-        self.render_buses(&mut Buses { buffers: &mut [[left, right]], of: [0; OUTPUTS] }, from);
+        let frames = left.len().min(right.len());
+        if !self.rest(frames) {
+            self.render_voices(&mut Buses { buffers: &mut [[left, right]], of: [0; OUTPUTS] }, frames, from);
+        }
     }
 
     /// The same with each voice into its bus's buffer ([`Engine::route`]).
     pub fn render_buses(&mut self, out: &mut Buses, from: usize) {
         let frames = out.buffers.iter().flatten().map(|b| b.len()).min().unwrap_or(0);
-        if self.silent() {
-            self.cx.advance(frames as i64); // the rest cost: nothing more than this when silent
-            return;
+        if !self.rest(frames) {
+            self.render_voices(out, frames, from);
         }
-        self.render_voices(out, frames, from);
+    }
+
+    /// The rest cost: a silent engine does no more than this.
+    #[inline]
+    fn rest(&mut self, frames: usize) -> bool {
+        let silent = self.silent();
+        if silent {
+            self.cx.advance(frames as i64);
+        }
+        silent
     }
 
     fn silent(&self) -> bool {
