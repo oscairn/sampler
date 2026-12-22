@@ -65,7 +65,7 @@ dependencies = [
 
 [[package]]
 name = "oscairn-sampler"
-version = "0.12.1"
+version = "0.13.0"
 dependencies = [
  "oscairn-clap-sys",
  "oscairn-sample-io",
