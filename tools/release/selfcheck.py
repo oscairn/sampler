@@ -337,7 +337,8 @@ def check_model_manifest(dist, manifest, model_conf, bad):
             else:
                 if sha256(lpath) != lib.get('sha256') or os.path.getsize(lpath) != lib.get('size'):
                     bad(f"manifest.library: {lib['file']}: sha256 or size mismatch")
-                type_folder = c.get('TYPE_FOLDER', 'Models') if c else 'Models'
+                type_folder = c.get('TYPE_FOLDER', 'Items/org.oscairn.sampler.model') if c else 'Items/org.oscairn.sampler.model'
+                tf_parts = [p for p in type_folder.strip('/').split('/') if p]
                 try:
                     with zipfile.ZipFile(lpath) as z:
                         names = z.namelist()
@@ -351,10 +352,11 @@ def check_model_manifest(dist, manifest, model_conf, bad):
                             if n.startswith('/') or '..' in parts or '\\' in n or any(s.startswith('.') for s in parts):
                                 bad(f'manifest.library: unsafe entry {n!r}')
                                 continue
-                            if len(parts) < 3 or parts[0] != type_folder or not parts[1].endswith(MODEL_SUFFIX):
+                            if (len(parts) < len(tf_parts) + 2 or parts[:len(tf_parts)] != tf_parts
+                                    or not parts[len(tf_parts)].endswith(MODEL_SUFFIX)):
                                 bad(f'manifest.library: {n!r} is not under {type_folder}/<Name>{MODEL_SUFFIX}/')
                                 continue
-                            items.add(f'{parts[0]}/{parts[1]}')
+                            items.add('/'.join(parts[:len(tf_parts) + 1]))
                         if not items:
                             bad('manifest.library: holds no model items')
                         for folder in sorted(items):

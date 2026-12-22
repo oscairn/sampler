@@ -95,7 +95,7 @@ At instance startup (`plugin.init`), the plugin discovers installed models:
 - **Under Oscairn** (a host offering `oscairn.assets/draft-5` with `item_count`
   and `item_get`): queries `org.oscairn.sampler.model` items up to version 1.
 - **Under any other CLAP host** (no `oscairn.assets/draft-5`): scans
-  `Models/<Name>.osampler-model/model.json` beside the `.clap` file.
+  `Items/org.oscairn.sampler.model/<Name>.osampler-model/model.json` beside the `.clap` file.
 
 Model selection uses `oscairn.item-choice/draft-1` (`set_item` / `get_item`) for
 picker `"model"` and type `"org.oscairn.sampler.model"`, exposed in

@@ -74,7 +74,7 @@ def pack_layouts(dist):
 def pack_model_library(c, dist):
     """Zip SOURCE_DIR's <Name>.osampler-model/ folders under <TYPE_FOLDER>/ deterministically."""
     src_dir = os.path.join(REPO, c['SOURCE_DIR'])
-    type_folder = c.get('TYPE_FOLDER', 'Models')
+    type_folder = c.get('TYPE_FOLDER', 'Items/org.oscairn.sampler.model')
     if not os.path.isdir(src_dir):
         sys.exit(f"manifest.py: SOURCE_DIR {c['SOURCE_DIR']!r} not found in {REPO}")
     entries = []
