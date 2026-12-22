@@ -261,3 +261,19 @@ fn no_cut_at_the_end() {
         }
     }
 }
+
+// A held note whose envelope decays to level 0 is over: its voice frees itself, with a filter that rings and without.
+#[test]
+fn held_at_level_0_ends() {
+    for filter in ["fil_type=18", "fil_type=0 fil_resonance=100"] {
+        let el = format!(
+            "ampeg_attack=0 ampeg_decay1=20 ampeg_decay2=20 ampeg_decay1_level=64 ampeg_decay2_level=0 {filter}"
+        );
+        let mut r = Rig::new(&el, constant(4800, 16384), 1, 48000.0, Some("100-4800"));
+        r.engine.note_on(0, 0, 0, 60, 1.0);
+        r.run(128);
+        assert!(r.engine.element_voices() == 1);
+        r.run(4 * 48000);
+        assert!(r.engine.element_voices() == 0, "{filter}");
+    }
+}

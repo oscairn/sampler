@@ -1,12 +1,12 @@
 # First-level and last-level data read misses per voice-block (D1mr, DLmr; mean over the measured blocks), held voices
 # at mixed pitches (keys 48-72), the device's last-level cache and its 32 KB first-level cache simulated fully
-# associative, from tools/cost/cache.sh check on aarch64 Linux (g++ 13.3 -O3 -mcpu=cortex-a53, NEON). It fails when a
-# case is more than 25 % + 2 over its line here.
+# associative, from tools/cost/cache.sh check on aarch64 Linux (g++ 13.3 -O3 -mcpu=cortex-a53, NEON; 32 and
+# 64 voices: the Rust engine, rustc 1.95.0). It fails when a case is more than 25 % + 2 over its line here.
 mono-sinc-1 1.8 1.8
 mono-sinc-8 0.3 0.3
-mono-sinc-32 134.2 0.2
-mono-sinc-64 135.1 0.1
+mono-sinc-32 116.8 0.2
+mono-sinc-64 101.8 0.1
 stereo-sinc-1 3.3 3.3
 stereo-sinc-8 3.2 0.6
-stereo-sinc-32 122.9 0.4
-stereo-sinc-64 131.9 0.2
+stereo-sinc-32 111.0 0.4
+stereo-sinc-64 98.8 0.2

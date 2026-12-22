@@ -66,7 +66,8 @@ impl Model {
     /// The cents from 440 Hz a filter type's first section stops at, at a resonance.
     pub(crate) fn top_cents(&self, filter_type: i32, resonance: i32) -> f32 {
         if filter_type == 3 && self.filter_top_hz == laws::TOP_HZ as f32 {
-            laws::section_top_cents(filter_type, resonance)
+            // the damping the section gets: a scale above 1 lowers the stable top (one below 1 leaves it, as measured)
+            laws::section_top_cents(filter_type, laws::filter_damping(resonance) * self.resonance_scale.max(1.0))
         } else {
             (1200.0 * (f64::from(self.filter_top_hz) / 440.0).log2()) as f32
         }

@@ -241,7 +241,7 @@ impl Engine {
             v.pedal_release = true;
             // the envelope's decays go on under the pedal; the half damper's release starts at the sustain (measured: a
             // piano, in its decay, plays on as held; a sustaining sine releases)
-            v.amp.advance(self.cx.clock - 1, self.cx.rate, &self.cx.slots[voice].model);
+            v.advance_amp(self.cx.clock - 1, self.cx.rate, &self.cx.slots[voice].model);
             if v.amp.stage == Stage::Sustain {
                 let index = pedal_index(v, pedal);
                 self.cx.release(p, i, index);
@@ -319,7 +319,7 @@ impl Engine {
             let Some((pool, i)) = self.layer(voice, k) else { continue };
             let p = &mut self.pools[pool];
             let v = &mut p.voices[i];
-            v.amp.advance(self.cx.clock - 1, self.cx.rate, &self.cx.slots[voice].model);
+            v.advance_amp(self.cx.clock - 1, self.cx.rate, &self.cx.slots[voice].model);
             if v.amp.stage != Stage::Done {
                 v.cut_off(&mut p.rows, i, frames, 0.0);
             }
@@ -340,7 +340,7 @@ impl Engine {
             let p = &mut self.pools[pool];
             let v = &mut p.voices[i];
             let (rate, model) = (self.cx.rate, &self.cx.slots[voice].model);
-            v.amp.advance(self.cx.clock - 1, rate, model);
+            v.advance_amp(self.cx.clock - 1, rate, model);
             if matches!(v.amp.stage, Stage::Done | Stage::Fade) {
                 continue;
             }
@@ -721,6 +721,10 @@ impl Engine {
         let cx = &mut self.cx;
         let p = &mut self.pools[k];
         let v = &mut p.voices[i];
+        // from the voice's first line alone: every other voice sounds on
+        if !v.releasing && !v.ends && !v.reader.ended() {
+            return;
+        }
         if !v.releasing && v.release_at.is_some_and(|at| cx.clock >= at) {
             v.release_at = None;
             let index = v.release_base;
@@ -730,7 +734,7 @@ impl Engine {
         let quiet = v.releasing && !v.pedal_release && v.amp.stage == Stage::Release && v.amp.gain < f64::from(v.quiet);
         let mut gone = v.reader.ended() || quiet;
         if !gone && matches!(v.amp.stage, Stage::Done | Stage::Fade) {
-            v.amp.advance(cx.clock - 1, cx.rate, &cx.slots[usize::from(v.slot)].model);
+            v.advance_amp(cx.clock - 1, cx.rate, &cx.slots[usize::from(v.slot)].model);
             gone = v.amp.stage == Stage::Done;
         }
         if !gone {

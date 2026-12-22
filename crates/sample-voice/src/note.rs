@@ -82,7 +82,7 @@ impl Context {
     /// A destination read when a note starts.
     fn steps_at(&self, s: &Compiled, sound: usize, channel: usize, e: Option<&Element>, dest: Dest) -> i32 {
         let channel: &Channel = &self.channels[channel];
-        Steering { sound: s, moves: &self.sounds[sound].moves, channel, pressure: 0.0 }.steps(e, dest)
+        Steering { sound: s, moves: &self.sounds[sound].moves, channel, pressure: &0.0 }.steps(e, dest)
     }
 
     /// Which elements a note starts, by each element's trigger mode and group (the fork's law, measured there: K51, xa1):
@@ -479,7 +479,9 @@ impl Engine {
                 continue;
             }
             if let Some((k, v)) = self.start_layer(voice, &s, i, side) {
-                self.pools[k].voices[v].release_at = Some(self.cx.clock + (2.0 * self.cx.rate).round() as i64);
+                let v = &mut self.pools[k].voices[v];
+                v.ends = true;
+                v.release_at = Some(self.cx.clock + (2.0 * self.cx.rate).round() as i64);
             }
         }
     }
@@ -547,8 +549,12 @@ impl Engine {
         let state = &cx.sounds[sound];
         let model = &slot.model;
         let e = &s.elements[usize::from(r.element)];
-        let st =
-            Steering { sound: s, moves: &state.moves, channel: &cx.channels[usize::from(slot.channel)], pressure: 0.0 };
+        let st = Steering {
+            sound: s,
+            moves: &state.moves,
+            channel: &cx.channels[usize::from(slot.channel)],
+            pressure: &0.0,
+        };
         let (key, velocity) = (i32::from(slot.key), slot.velocity);
 
         // pitch: key follow (the centre note at its pitch, every key from it at the measured cents a key), the region's
@@ -646,6 +652,7 @@ impl Engine {
             eq: eq.is_some(),
             steady: false,
             dirty: true,
+            inverted: model.inverted,
             cut: false,
             mods: !s.boxes.is_empty() || elfo_ratios != [0.0; 2] || state.moves.any,
             pedal_release: false,
@@ -668,6 +675,7 @@ impl Engine {
             pan: laws::balance_gains(pan_raw),
             elfo_ratios,
             elfo_phase: 0.0,
+            ends: false,
             release_at: None,
             start: cx.clock,
             designed_cents: 1e30,

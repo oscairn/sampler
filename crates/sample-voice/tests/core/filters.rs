@@ -2,7 +2,7 @@
 //! Filter types, the element EQ, and the kernel by transposition.
 use oscairn_sample_voice::playback::bank::BANK;
 use oscairn_sample_voice::playback::interp::{kernel_tap, KERNEL_BANK, KERNEL_FLOATS, PHASES, TAPS};
-use oscairn_sample_voice::{laws, measured, Interpolation};
+use oscairn_sample_voice::{laws, measured, Interpolation, Model};
 
 use crate::rig::{constant, none, rms_of, sine, unit, Rig, PI};
 
@@ -372,4 +372,44 @@ fn filter_type_21() {
     for (el, db) in cases {
         near!(20.0 * (level(el) / thru).log10(), db, 0.3);
     }
+}
+
+// Every filter type stays stable whatever a model file may set (docs: resonance_scale 0.25..4, filter_top_hz 1000..9000):
+// type 3's section rises past the table's top by its damping, which the scale moves.
+#[test]
+fn filters_stay_stable_under_a_model() {
+    let mut bad = Vec::new();
+    let mut x = 1u32;
+    let noise: Vec<i16> = (0..8192)
+        .map(|_| {
+            x = x.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            ((x >> 16) as i16) / 4
+        })
+        .collect();
+    let normal = Model::default();
+    for ty in 0..=21 {
+        for resonance in [0, 16, 24, 32, 48, 64, 96, 127] {
+            for (resonance_scale, filter_top_hz) in [
+                (1.0, normal.filter_top_hz),
+                (0.25, normal.filter_top_hz),
+                (2.0, normal.filter_top_hz),
+                (4.0, normal.filter_top_hz),
+                (4.0, 9000.0),
+            ] {
+                let el = format!("ampeg_attack=0 fil_type={ty} fil_cutoff=1023 fil_resonance={resonance}");
+                let mut r = Rig::with(&el, noise.clone(), 1, 44100.0, Some("0-8192"), 44100.0, "");
+                r.engine.set_model(0, Model { resonance_scale, filter_top_hz, ..normal });
+                r.engine.note_on(0, 0, 0, 60, 1.0);
+                let peak =
+                    r.run(8192).iter().fold(0f32, |m, v| if v.is_finite() { m.max(v.abs()) } else { f32::INFINITY });
+                // the sharpest resonance is a peak of about 512
+                if !(peak < 1000.0) {
+                    bad.push(format!(
+                        "type {ty} resonance {resonance} scale {resonance_scale} top {filter_top_hz}: {peak}"
+                    ));
+                }
+            }
+        }
+    }
+    none(&bad);
 }
