@@ -247,14 +247,14 @@ static std::string writeBanks(const char* tone, int count, uint32_t first) {
     return hex;
 }
 
-// The same at the format's maxima: 32 elements and 1,024 regions with a sample reference each, and the same through 32
+// The same at the format's maxima: 73 elements and 1,024 regions with a sample reference each, and the same through 32
 // waveforms of 32 key banks (expanded to 1,024 regions). Each region has a buffer of its own where the format lets it.
 TEST(declared_context_bytes_cover_a_duplicate_context_of_a_largest_sound) {
     std::string plain = "oscairn-sampler-sound/0\n";
     for (int i = 0; i < 1024; ++i) plain += "sample stereo.osp\n";
-    for (int e = 0; e < 32; ++e) plain += "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\n";
+    for (int e = 0; e < 73; ++e) plain += "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\n";
     for (int i = 0; i < 1024; ++i)
-        plain += "region key=0-127 root=60 element=" + std::to_string(i % 32) + " sample=" + std::to_string(i) +
+        plain += "region key=0-127 root=60 element=" + std::to_string(i % 73) + " sample=" + std::to_string(i) +
                  " loop=" + std::to_string(5000 + i) + "-" + std::to_string(5200 + i) + "\n";
     std::string expanded = "oscairn-sampler-sound/1\n", elements;
     for (int w = 0; w < 32; ++w) {

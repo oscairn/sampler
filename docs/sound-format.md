@@ -19,19 +19,18 @@ is written as version 0. A reader refuses a later version.
 | 16 | u16 samples, u16 elements, u16 regions, u16 part parameters (185 now; a blob with fewer, written before the later ones were added, reads with those at their defaults) |
 | 24 | part parameters, i16 each, in `core/partparams.inc` order |
 | | samples: u8 length, then the reference's bytes (no NUL): in version 0 a relative path (no `..` segment, no leading `/`); in version 1 `sample:` and the sample's id as 64 lowercase hex digits |
-| | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default; at most 32, or 73 in a drum kit |
+| | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default; at most 73 |
 | | regions, 32 bytes each: u8 lokey, hikey, lovel, hivel, root; i8 transpose; u8 loop (0 none, 1 forward); u8 0; u16 element; u16 sample; i32 tune (1/100 cent); i32 level (1/100 dB); i16 pan (1/100 of -100..100); u16 0; u32 loop start; u32 loop end (exclusive) |
-| | version 1 only: u16 W (0 to 32, or 0 to 73 in a drum kit), then W waveform ids, 32 bytes each |
+| | version 1 only: u16 W (0 to 73), then W waveform ids, 32 bytes each |
 
 Element parameters added with version 1 (at the end of `params.inc`; their defaults are version 0's
-behaviour): `waveform` (0 to 73: 0 none, else 1 + the index of the element's waveform id; at most 32 in
-a sound that is not a drum kit), `key_lo`,
+behaviour): `waveform` (0 to 73: 0 none, else 1 + the index of the element's waveform id), `key_lo`,
 `key_hi` (0 to 127; 0 and 127), `vel_lo`, `vel_hi` (1 to 127; 1 and 127), `coarse` (-48 to +48
 semitones; 0) and `fine` (-64 to +63, raw; 0). The element's level and pan stay `amp_level` and
 `amp_pan`.
 
 Validation refuses: a wrong magic, version, flags or size, a CRC mismatch, counts above the limits
-(1024 samples, 32 elements, 1024 regions, 32 waveforms; 73 elements and 73 waveforms in a drum kit), no element, a part
+(1024 samples, 73 elements, 1024 regions, 73 waveforms), no element, a part
 or element value outside its range, element indices out of order or unknown, a bad reference, a region
 with a bad range, root, tune (±12,000 cents), level (-144 to +48 dB), pan, element or sample index, a
 loop with start not below end, loop points without a loop, non-zero reserved bytes, trailing bytes; an
@@ -54,8 +53,8 @@ sound). Its elements are drum keys, one per key: an element's key is `key_lo` = 
 C0-C6; `docs/pfm-format.md`: the drum part is `[73] key` blocks). A kit has at most 73 elements; a key
 that is off (the reference's Drum Key Switch) is not written, as the converter drops an element that is
 off. A key plays what any element plays: its regions or its waveform, with up to 73 waveforms in a drum
-kit (one per key when every key carries its own waveform). A sound that is not a kit keeps at most 32
-elements and 32 waveforms.
+kit (one per key when every key carries its own waveform). A sound that is not a kit
+has the same limits; version 0.12.1 and older refuse one of more than 32 elements or 32 waveforms.
 
 A waveform-backed drum key always sounds as if its waveform were struck at MIDI note 60 (C3), regardless
 of which key (24 to 96) holds it: `expand()` picks the key banks that cover note 60 (after applying
@@ -78,8 +77,7 @@ has no sends).
 
 A kit is refused when `drum_kit` is not 0 or 1, the kit has no element or more than 73, it has more than
 73 waveforms, an element's key limits are not one key or its key is outside 24-96, two elements are on
-one key, the sound is version 0 (version 0 has no `drum_kit`), or it fails a check every sound passes. A
-sound that is not a kit is refused with more than 32 elements or more than 32 waveforms. `compile()`
+one key, the sound is version 0 (version 0 has no `drum_kit`), or it fails a check every sound passes. `compile()`
 plays both region-backed and waveform-backed drum kits. `notCovered()` still reports `key_output` at any
 value other than 0.
 
@@ -163,7 +161,7 @@ To write this format instead of SFZ for element parts:
   element's `key_lo`, `key_hi`, `vel_lo`, `vel_hi`, `coarse` and raw `fine`, which the engine expands
   ("Expansion of waveforms"); in version 0, one `region` per key bank and element written out by that
   same rule;
-- each element's number in the reference's part (`element_number`, 1-32, 1-8 in a part of the reference: the elements that are off are
+- each element's number in the reference's part (`element_number`, 1-128, 1-8 in a part of the reference: the elements that are off are
   dropped, so the order is not the number) and its connection (`element_connection`), with the part's
   `split_outputs` when the host should get the insertion ports;
 - the part's bend range (`bend_up`, `bend_down`), its velocity sensitivity depth and offset (`vel_depth`,

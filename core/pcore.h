@@ -15,6 +15,7 @@
 // plain functions over structure-of-arrays voice state, compiled once per plan (core.cpp).
 #pragma once
 #include <atomic>
+#include <bitset>
 #include <cstddef>
 #include <cstdint>
 
@@ -48,11 +49,11 @@ inline int keyBoxPartParam(int k) noexcept { return PartKeyBox1Dst + 7 * k; }
 
 // ---- the sound (format v1; v0 reads unchanged) ---------------------------------------------------
 constexpr uint16_t kFormatVersion = 1;
-constexpr uint32_t kMaxSamples = 1024, kMaxElements = 32, kMaxRegions = 1024, kMaxRefBytes = 255, kMaxWaveforms = 32;
-// The most elements a parsed sound holds: a drum kit's keys (the reference's drum part has 73, C0..C6:
-// research/YamahaMODXRevEng docs/engines.md:16, docs/pfm-format.md:62). A sound that is not a kit plays at most
-// kMaxElements (compile() refuses more).
-constexpr uint32_t kMaxKitKeys = 73;
+constexpr uint32_t kMaxSamples = 1024, kMaxElements = 73, kMaxRegions = 1024, kMaxRefBytes = 255, kMaxWaveforms = kMaxElements;
+// kMaxElements is a drum kit's keys (the reference's drum part has 73, C0..C6: research/YamahaMODXRevEng
+// docs/engines.md:16, docs/pfm-format.md:62) and any other sound's limit too. The first kElementLevels elements have a
+// level of their own (setElementOffset; the shell's Element 1-32 Level parameters).
+constexpr uint32_t kElementLevels = 32;
 
 struct Element {
     int16_t v[kParamCount];
@@ -74,12 +75,12 @@ struct Region {
 struct SoundData {
     int16_t part[kPartParamCount];
     uint32_t samples = 0, elements = 0, regions = 0;
-    Element element[kMaxKitKeys];
+    Element element[kMaxElements];
     Region region[kMaxRegions];
     uint8_t refLength[kMaxSamples];
     char ref[kMaxSamples][kMaxRefBytes + 1];  // abstract sample references, NUL-terminated
     uint32_t waveforms = 0;
-    uint8_t waveform[kMaxKitKeys][32];        // the waveform ids its elements name (v1; up to 32, or 73 in a drum kit)
+    uint8_t waveform[kMaxWaveforms][32];      // the waveform ids its elements name (v1)
     SoundData();
 };
 // The binary form: "OSMP", version, sizes, a CRC-32, then the tables (sound.cpp). writeBlob and
@@ -197,7 +198,7 @@ struct Compiled {
     Region region[kMaxRegions];
     SampleView sample[kMaxRegions];   // each region's sample
     PlanDesc plan[kMaxRegions];       // each region's (the interpolator is the core's choice)
-    Element element[kMaxKitKeys];
+    Element element[kMaxElements];
     float bendUp = 2, bendDown = -2;  // semitones at full bend
     float detuneCents = 0;            // part detune in cents (PartDetune)
     uint8_t tuningScale = 0, tuningRoot = 0;  // micro tuning scale (0-12 preset) and root (0-11, C-B)
@@ -383,7 +384,7 @@ private:
     int32_t noteOnSteps(const Compiled&, const int16_t* element, uint32_t sound, int channel, int dest, float keyPressure = -1.0f) const;
     void noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel, int32_t vel2048, bool restart);
     void restartMono_(uint32_t sound, uint32_t ended);
-    uint32_t selectElements(const Compiled&, uint32_t sound, int key, int velocity, int otherNotesHeld);
+    std::bitset<kMaxElements> selectElements(const Compiled&, uint32_t sound, int key, int velocity, int otherNotesHeld);
     void offsetsMoved(uint32_t sound);
     void startKeyOff(uint32_t slot);
     void dropPending(Slot&);
@@ -400,7 +401,7 @@ private:
     static constexpr int kControls = 18, kOffsets = 35;  // one offset a box destination (laws::kBoxDests), asserted in core.cpp
     float control_[kMaxSounds][kControls];   // the sounds' own box sources (setControl), 0..1
     int32_t offset_[kMaxSounds][kOffsets];   // the destinations' outside steps (setOffset), toward zero
-    int16_t elementOffset_[kMaxSounds][kMaxElements] = {};  // each element's level steps (setElementOffset)
+    int16_t elementOffset_[kMaxSounds][kElementLevels] = {};  // each element's level steps (setElementOffset)
     int16_t partOffset_[kMaxSounds][kPartOffsets] = {};     // part offsets (-64..+63; setPartOffset)
     bool offsetOn_[kMaxSounds] = {};  // any offset or element offset is not zero
     int64_t lfoStart_[kMaxSounds] = {};      // the engine clock the sound's part LFO last started (reset) at

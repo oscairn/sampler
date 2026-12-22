@@ -136,7 +136,7 @@ bool compile(const SoundData& d, const SampleView* views, Compiled& out, char* e
     out.loaded = false;
     // a drum kit's elements are drum keys, one per key (docs/sound-format.md, "Drum kits"); waveform-backed keys
     // expand in expand() as if struck at MIDI note 60 (C3) and play their regions like any element
-    if (d.elements > kMaxElements && !d.part[PartDrumKit]) return fail("a sound with more than 32 elements: playback is not built", unsigned(d.elements), 0);
+    if (d.elements > kMaxElements) return fail("a sound with %u elements: at most %u play", unsigned(d.elements), unsigned(kMaxElements));
     out.kit = d.part[PartDrumKit] != 0;
     out.regions = d.regions;
     for (uint32_t e = 0; e < d.elements; ++e) {
@@ -1146,9 +1146,8 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     }
     glideFrom_[sound] = 100.0f * float(key);
     // a legato note (a mono part's note while another key is held, and a held key started again) counts itself
-    // a kit's keys are one per key and element selection does not apply: every region its key and velocity reach plays;
-    // the element mask is 32 bits, so a kit (elements past 31) must not shift it by its element index
-    const uint32_t plays = (s->select && !s->kit) ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : ~0u;
+    // a kit's keys are one per key and element selection does not apply: every region its key and velocity reach plays
+    const auto plays = (s->select && !s->kit) ? selectElements(*s, sound, key, vel, otherNotesHeld + (restart ? 1 : 0)) : std::bitset<kMaxElements>().set();
     // alternate pan depth (measured, docs/acceptance.md (v)): the sound's side for this note, the parameter's sign the
     // first note after the sound is installed or reset, flipped at every note-on (a note-off does not flip it)
     sl.altSide = altSide_[sound];
@@ -1180,7 +1179,7 @@ void Core::noteOn_(uint32_t voice, uint32_t sound, int channel, int key, int vel
     }
     for (uint32_t i = 0; i < s->regions; ++i) {
         const Region& r = s->region[i];
-        if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || (!s->kit && !(plays >> r.element & 1))) continue;
+        if (key < r.loKey || key > r.hiKey || vel < r.loVel || vel > r.hiVel || !plays[r.element]) continue;
         if (sl.layers >= kMaxLayers) { skippedNotes_.fetch_add(1, std::memory_order_relaxed); continue; }  // the note's layer limit
         const int16_t* ev = s->element[r.element].v;
         if (ev[TriggerMode] == 2) { sl.keyOff = true; continue; }  // sounds from the key's release
@@ -1467,7 +1466,7 @@ bool Core::isMono_(const Compiled& s, uint32_t sound, int ch) const {
     return mode <= 0;
 }
 
-// Which elements a note starts (bit e: element e), by each element's trigger mode and group (the fork's law, measured
+// Which elements a note starts, by each element's trigger mode and group (the fork's law, measured
 // there: K51, xa1): normal elements always, and switch elements by the part's switches 1 and 2 at the note (on from half
 // way); cycle, per group the next element in order that covers the note, from where the group left off (a note no cycle
 // element of the group covers starts it over); random, per group one 8-bit draw r taking the (r n / 255)th of the n
@@ -1475,64 +1474,62 @@ bool Core::isMono_(const Compiled& s, uint32_t sound, int ch) const {
 // play only in a mono part, on a note while another key is held (a held key started again counts itself), in a group with
 // a plain element (normal, cycle, random or an A.SW element whose switch is on, whatever its limits); the group's plain
 // elements give way to them, cycle and random play on. `otherNotesHeld` is the sound's held keys besides this note.
-uint32_t Core::selectElements(const Compiled& s, uint32_t sound, int key, int vel, int otherNotesHeld) {
-    uint32_t covering = 0, cycle[8] = {}, random[8] = {}, plays = 0;
+std::bitset<kMaxElements> Core::selectElements(const Compiled& s, uint32_t sound, int key, int vel, int otherNotesHeld) {
+    std::bitset<kMaxElements> covering, present, cycle[8], random[8], plays;  // present: the part's elements (the unused element slots are none)
     bool plain[8] = {}, legato[8] = {};
     for (uint32_t i = 0; i < s.regions; ++i) {
         const Region& r = s.region[i];
-        if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel && vel <= r.hiVel) covering |= 1u << r.element;
+        if (key >= r.loKey && key <= r.hiKey && vel >= r.loVel && vel <= r.hiVel) covering.set(r.element);
     }
     const bool sw1 = control_[sound][16] >= 0.5f, sw2 = control_[sound][17] >= 0.5f;
     auto switchedOn = [&](int mode) {  // the A.SW modes by the switches; the others always
         return mode == 5 ? (!sw1 && !sw2) : mode == 6 ? sw1 : mode == 7 ? sw2 : true;
     };
-    uint32_t present = 0;  // the part's elements (the unused element slots are none)
-    for (uint32_t i = 0; i < s.regions; ++i) present |= 1u << s.region[i].element;
+    for (uint32_t i = 0; i < s.regions; ++i) present.set(s.region[i].element);
     for (uint32_t e = 0; e < kMaxElements; ++e) {  // a group's plain element, whatever its limits (key-off ones are not)
         const int16_t* v = s.element[e].v;
-        if ((present >> e & 1) && v[TriggerMode] != 1 && v[TriggerMode] != 2 && switchedOn(v[TriggerMode])) plain[v[ElementGroup] - 1] = true;
+        if (present[e] && v[TriggerMode] != 1 && v[TriggerMode] != 2 && switchedOn(v[TriggerMode])) plain[v[ElementGroup] - 1] = true;
     }
     for (uint32_t e = 0; e < kMaxElements; ++e) {
-        if (!(covering >> e & 1)) continue;
+        if (!covering[e]) continue;
         const int16_t* v = s.element[e].v;
         const int g = v[ElementGroup] - 1;
         switch (v[TriggerMode]) {
         case 1: legato[g] = true; break;
-        case 3: cycle[g] |= 1u << e; break;
-        case 4: random[g] |= 1u << e; break;
+        case 3: cycle[g].set(e); break;
+        case 4: random[g].set(e); break;
         default: break;
         }
     }
     for (int g = 0; g < 8; ++g) {
-        if (!cycle[g]) cycle_[sound][g] = 0;
+        if (cycle[g].none()) cycle_[sound][g] = 0;
         else {
             uint32_t e = cycle_[sound][g];
-            while (e < kMaxElements && !(cycle[g] >> e & 1)) ++e;
-            if (e == kMaxElements) for (e = 0; !(cycle[g] >> e & 1); ++e) {}
-            plays |= 1u << e;
+            while (e < kMaxElements && !cycle[g][e]) ++e;
+            if (e == kMaxElements) for (e = 0; !cycle[g][e]; ++e) {}
+            plays.set(e);
             cycle_[sound][g] = uint8_t((e + 1) % kMaxElements);
         }
-        if (random[g]) {
+        if (random[g].any()) {
             draw_[sound] = draw_[sound] * 1664525u + 1013904223u;
-            uint32_t n = 0;
-            for (uint32_t m = random[g]; m; m &= m - 1) ++n;
+            const uint32_t n = uint32_t(random[g].count());
             const uint32_t k = (draw_[sound] >> 24) * n / 255;
             for (uint32_t e = 0, seen = 0; e < kMaxElements; ++e)
-                if ((random[g] >> e & 1) && seen++ == k) plays |= 1u << e;
-            if (k == n && (random[g] & 1) && s.element[0].v[ElementNumber] == 1) plays |= 1u;
+                if (random[g][e] && seen++ == k) plays.set(e);
+            if (k == n && random[g][0] && s.element[0].v[ElementNumber] == 1) plays.set(0);
         }
     }
     const bool mono = s.mono && otherNotesHeld > 0;
     for (uint32_t e = 0; e < kMaxElements; ++e) {
-        if (!(covering >> e & 1)) continue;
+        if (!covering[e]) continue;
         const int16_t* v = s.element[e].v;
         const int g = v[ElementGroup] - 1;
         const int mode = v[TriggerMode];
         const bool on = mode == 1 ? (mono && plain[g])
                         : mode == 2 ? true  // key-off elements start at the note's end (startKeyOff), legato or not
-                        : mode == 3 || mode == 4 ? (plays >> e & 1)
+                        : mode == 3 || mode == 4 ? plays[e]
                         : switchedOn(mode) && !(mono && legato[g]);
-        if (on) plays |= 1u << e;
+        if (on) plays.set(e);
     }
     return plays;
 }
@@ -1870,7 +1867,7 @@ void Core::setOffset(uint32_t s, int dest, float steps) {
     offsetsMoved(s);
 }
 void Core::setElementOffset(uint32_t s, uint32_t element, float steps) {
-    if (s >= kMaxSounds || element >= kMaxElements || !(steps == steps)) return;
+    if (s >= kMaxSounds || element >= kElementLevels || !(steps == steps)) return;
     const float span = float(laws::kBoxSpan[laws::BoxLevel]);
     elementOffset_[s][element] = int16_t(std::max(-span, std::min(span, steps)));
     offsetsMoved(s);
@@ -1917,7 +1914,7 @@ void Core::setPartOffset(uint32_t s, int which, int32_t value) {
 void Core::offsetsMoved(uint32_t s) {
     bool on = false;
     for (int k = 0; k < kOffsets; ++k) on |= offset_[s][k] != 0;
-    for (uint32_t k = 0; k < kMaxElements; ++k) on |= elementOffset_[s][k] != 0;
+    for (uint32_t k = 0; k < kElementLevels; ++k) on |= elementOffset_[s][k] != 0;
     offsetOn_[s] = on;
     for (auto& p : pool_) for (uint32_t i = 0; i < p.n; ++i) if (p.v[i].sound == s) { p.v[i].dirty = true; p.v[i].mods = true; }
 }
@@ -2111,9 +2108,9 @@ void Core::control(Pool& p, uint32_t i, bool grid) {
         if (snd) {
             int32_t step[laws::kLiveDests];
             for (int k = 0; k < laws::kLiveDests; ++k) step[k] = offset_[v.sound][k];
-            // the element level offset (the Element 1-32 Level parameters): a kit's keys past the 32nd have none
+            // the element level offset (the Element 1-32 Level parameters): elements past the 32nd have none
             const size_t el = size_t(reinterpret_cast<const Element*>(v.element) - snd->element);  // v.element is its Element's v
-            if (el < kMaxElements) step[laws::BoxLevel] += elementOffset_[v.sound][el];
+            if (el < kElementLevels) step[laws::BoxLevel] += elementOffset_[v.sound][el];
             const int16_t* e = v.element;
             for (uint32_t b = 0; b < snd->boxes; ++b) {
                 const Compiled::Box& x = snd->box[b];
