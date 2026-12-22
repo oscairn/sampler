@@ -1794,6 +1794,40 @@ static void elementSelection() {
         for (int k = 0; k < 400; ++k) ++count[played(r, 2)];
         CHECK(count[3] == 0 && count[1] > 160 && count[2] > 160 && count[0] + count[1] + count[2] == 400);
     }
+    // elements past the 32nd, up to the 73rd, are chosen as the first ones are: `mode(e)` and `level(e)` for 73 elements
+    auto many = [](auto mode, auto level) {
+        std::string t = "oscairn-sampler-sound/0\nsample s\n";
+        for (int e = 0; e < 73; ++e)
+            t += "element ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fil_type=18 amp_level=" + std::to_string(level(e)) + " xa_control=" + std::to_string(mode(e)) + " element_number=" + std::to_string(e + 1) + "\n";
+        for (int e = 0; e < 73; ++e) t += "region key=" + std::string(mode(e) || level(e) ? "0-127" : "0-0") + " root=60 element=" + std::to_string(e) + " sample=0 loop=0-4410\n";
+        return t;
+    };
+    auto heard = [](Rig& r) { r.core->noteOn(0, 0, 0, 60, 1.0f); return std::fabs(double(r.run(256)[400])); };
+    {   // a cycle of 73: only the 41st and the last are heard, on their own turns, and it starts over after the last
+        const std::string t = many([](int) { return 3; }, [](int e) { return e == 40 || e == 72 ? 127 : 0; });
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        for (int k = 0; k < 2 * 73; ++k) {
+            const bool want = k % 73 == 40 || k % 73 == 72, got = heard(r) > 0.01;
+            if (want != got) { ++failures; std::printf("  cycle of 73, note %d: %s\n", k, got ? "heard" : "silent"); }
+        }
+    }
+    {   // plain elements past the 32nd play, with and without a switch element that selects them
+        for (int sw : {0, 6}) {
+            const std::string t = many([&](int e) { return e == 70 ? sw : 0; }, [](int e) { return e == 70 ? 127 : 0; });
+            Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+            CHECK((heard(r) > 0.01) == (sw == 0));
+            r.core->setControl(0, 16, 1.0f);
+            CHECK(heard(r) > 0.01);
+        }
+    }
+    {   // one of 73 random elements a note, those past the 32nd among them: 41 of the 73 are heard
+        const std::string t = many([](int) { return 4; }, [](int e) { return e >= 32 ? 127 : 0; });
+        Rig r(t.c_str(), constant(4410, 16384), 44100.f, 44100);
+        int n = 0;
+        double lo = 1e9, hi = 0;
+        for (int k = 0; k < 400; ++k) { const double x = heard(r); if (x > 0.01) { ++n; lo = std::min(lo, x); hi = std::max(hi, x); } }
+        CHECK(n > 180 && n < 270 && hi < 1.01 * lo);  // 41 / 73 of 400 is 225; one element at a time, so one level
+    }
 }
 
 // Mono mode (the part's `mono`; the fork's law, measured there: K54, xa1): a note cuts the sound's other notes'
@@ -2342,6 +2376,19 @@ static void drumKit() {
     std::vector<uint8_t> pb(writeBlob(*b, nullptr, 0));
     writeBlob(*b, pb.data(), pb.size());
     CHECK(readBlob(pb.data(), pb.size(), *x, err, sizeof err) && *b == *x);
+    // and so is one of 73 elements on 73 waveforms, through the blob and the text
+    {
+        std::string all = "oscairn-sampler-sound/1\n";
+        for (int k = 0; k < 73; ++k) { char hex[65]; std::snprintf(hex, sizeof hex, "%064x", k + 1); all += std::string("waveform ") + hex + "\n"; }
+        for (int k = 0; k < 73; ++k) all += "element element_number=" + std::to_string(k == 72 ? 128 : k + 1) + " waveform=" + std::to_string(k + 1) + "\n";
+        CHECK(readText(all.c_str(), *b, err, sizeof err) && b->elements == 73 && b->waveforms == 73 && b->part[kit] == 0 && b->element[72].v[ElementNumber] == 128);
+        std::vector<uint8_t> ab(writeBlob(*b, nullptr, 0));
+        writeBlob(*b, ab.data(), ab.size());
+        CHECK(readBlob(ab.data(), ab.size(), *x, err, sizeof err) && *b == *x);
+        std::vector<char> at(writeText(*b, nullptr, 0) + 1);
+        writeText(*b, at.data(), at.size());
+        CHECK(readText(at.data(), *x, err, sizeof err) && *b == *x);
+    }
     // the minimum kit (one key) and the new parameters at their maxima round trip
     CHECK(readText(("oscairn-sampler-sound/1\npart drum_kit=1\n" + wave + "element key_lo=24 key_hi=24 waveform=1 receive_note_off=1 alternate_group=127 key_output=95\n").c_str(), *b, err, sizeof err));
     CHECK(b->elements == 1 && b->part[kit] == 1 && b->element[0].v[rno] == 1 && b->element[0].v[ag] == 127 && b->element[0].v[ko] == 95);
@@ -2370,7 +2417,7 @@ static void drumKit() {
     refused(kitHead + "element key_lo=24 key_hi=24 alternate_group=128" + key, "bad value");
     refused(kitHead + "element key_lo=24 key_hi=24 key_output=96" + key, "bad value");
     refused(kitHead + "element key_lo=24 key_hi=24 key_assign=2" + key, "bad value");
-    // 73 distinct waveforms are accepted in a drum kit; 33 waveforms are refused in a non-kit
+    // 73 distinct waveforms are accepted in a drum kit; 74 waveforms are refused in any sound
     {
         std::string w73 = "oscairn-sampler-sound/1\npart drum_kit=1\n";
         for (int k = 0; k < 73; ++k) {
@@ -2385,27 +2432,27 @@ static void drumKit() {
         std::vector<uint8_t> kblob(writeBlob(*k73, nullptr, 0));
         writeBlob(*k73, kblob.data(), kblob.size());
         CHECK(readBlob(kblob.data(), kblob.size(), *k73b, err, sizeof err) && *k73 == *k73b);
-        std::string w33 = "oscairn-sampler-sound/1\n";
-        for (int k = 0; k < 33; ++k) {
+        std::string w74 = "oscairn-sampler-sound/1\n";
+        for (int k = 0; k < 74; ++k) {
             char hex[65]; std::snprintf(hex, sizeof hex, "%064x", k + 1);
-            w33 += std::string("waveform ") + hex + "\n";
+            w74 += std::string("waveform ") + hex + "\n";
         }
-        w33 += "element waveform=1\n";
-        refused(w33, "more than 32 waveforms");
+        w74 += "element waveform=1\n";
+        refused(w74, "too many waveforms");
     }
     std::string many = wave;
-    for (int k = 0; k < 33; ++k) many += "element waveform=1\n";
-    refused("oscairn-sampler-sound/1\n" + many, "more than 32 elements");
+    for (int k = 0; k < 74; ++k) many += "element waveform=1\n";
+    refused("oscairn-sampler-sound/1\n" + many, "too many elements");
     std::string kit74 = "oscairn-sampler-sound/1\npart drum_kit=1\n" + wave;
     for (int k = 24; k < 24 + 74; ++k) kit74 += "element key_lo=" + std::to_string(k) + " key_hi=" + std::to_string(k) + key;
     refused(kit74, "too many elements");
     // compile() accepts a kit with a waveform once its regions are expanded (0 regions before expand compiles empty),
-    // and a sound that is not a kit with more than 32 elements is still refused
+    // and a sound with more than 73 elements is still refused
     std::unique_ptr<Compiled> c(new Compiled);
     std::unique_ptr<SoundData> over(new SoundData);
-    over->elements = 33;
-    CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "32 elements"));
-    if (!std::strstr(err, "32 elements")) std::printf("  compile: %s\n", err);
+    over->elements = 74;
+    CHECK(!compile(*over, nullptr, *c, err, sizeof err) && std::strstr(err, "74 elements"));
+    if (!std::strstr(err, "74 elements")) std::printf("  compile: %s\n", err);
 }
 
 // docs/sound-parameters.md agrees with the parameter tables: every kParamDefs and kPartParamDefs entry
@@ -2562,7 +2609,7 @@ static void drumKitPlayback() {
             if (std::fabs(got) > 1.0) { ++failures; std::printf("  full kit key %d at %.0f Hz: %.2f cents, want 0\n", key, sr, got); }
         }
         // the element level offset (the Element 1-32 Level parameters) does not reach a kit's keys past the 32nd:
-        // elementOffset_ is [kMaxSounds][kMaxElements] (pcore.h), so element 32 (the first past the end) and 72 (the
+        // elementOffset_ is [kMaxSounds][kElementLevels] (pcore.h), so element 32 (the first past the end) and 72 (the
         // last) on sound 0 read sound 1's element 0 and sound 2's element 8 unless control()'s guard holds; a voice
         // reads the element offsets only with mods (offsetOn_), so both voices get the same sound offset and only b's
         // element offset differs
@@ -2570,7 +2617,7 @@ static void drumKitPlayback() {
             Rig a(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
             Rig b(full.c_str(), sine(frames, 441, sr, 16384), float(sr), sr);
             for (Rig* r : {&a, &b}) { r->core->setGain(0, 1, 0); r->core->setOffset(0, laws::BoxLevel, 1.0f); }
-            b.core->setElementOffset(uint32_t(key - 24) / kMaxElements, uint32_t(key - 24) % kMaxElements, -1200.0f);
+            b.core->setElementOffset(uint32_t(key - 24) / kElementLevels, uint32_t(key - 24) % kElementLevels, -1200.0f);
             a.core->noteOn(0, 0, 0, key, 1.0f);
             b.core->noteOn(0, 0, 0, key, 1.0f);
             CHECK(a.run(int(sr / 4)) == b.run(int(sr / 4)));

@@ -105,7 +105,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 90 | `eq_freq2` | 0..511 | 231 | element EQ (raw), measured: with the filter Thru the EQ is bypassed; otherwise Boost6/12/18 are flat gains of +6.02/+12.04/+18.06 dB, P.EQ a peak and 2-band two shelves (laws::elementEq) |
 | 91 | `eq_gain2` | 32..96 | 64 | element EQ (raw), measured: with the filter Thru the EQ is bypassed; otherwise Boost6/12/18 are flat gains of +6.02/+12.04/+18.06 dB, P.EQ a peak and 2-band two shelves (laws::elementEq) |
 | 92 | `element_connection` | 0..2 | 0 | Element Connection Switch |
-| 93 | `element_number` | 1..32 | 1 | Element number (its place in the part, 1-8; up to 32 accepted for parts of more elements) |
+| 93 | `element_number` | 1..128 | 1 | Element number (its place in the part, 1-8; up to 128 accepted for parts of more elements) |
 | 94 | `box_sw1` | 0..1 | 1 | the element's switch for each controller box 1-16 (a box reaches the element only where its switch is on) |
 | 95 | `box_sw2` | 0..1 | 1 | the element's switch for each controller box 1-16 (a box reaches the element only where its switch is on) |
 | 96 | `box_sw3` | 0..1 | 1 | the element's switch for each controller box 1-16 (a box reaches the element only where its switch is on) |

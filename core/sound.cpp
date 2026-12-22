@@ -90,9 +90,9 @@ const char* checkRegion(const Region& r, uint32_t elements, uint32_t samples) {
 // having regions too, or with inverted limits; a sound with nothing to play.
 const char* checkSound(const SoundData& d) {
     if (!d.elements) return "a sound needs an element";
+    if (d.elements > kMaxElements) return "a sound has more than 73 elements";
+    if (d.waveforms > kMaxWaveforms) return "a sound has more than 73 waveforms";
     if (d.part[PartDrumKit]) {
-        if (d.elements > kMaxKitKeys) return "a drum kit has more than 73 keys";
-        if (d.waveforms > kMaxKitKeys) return "a drum kit has more than 73 waveforms";
         // a drum kit's keys are C0..C6 (notes 24-96, C-2 = 0), one element per key
         bool key[128] = {};  // a kit's keys, one element a key
         for (uint32_t e = 0; e < d.elements; ++e) {
@@ -102,9 +102,6 @@ const char* checkSound(const SoundData& d) {
             if (key[v[KeyLo]]) return "a drum kit has two elements on one key";
             key[v[KeyLo]] = true;
         }
-    } else {
-        if (d.elements > kMaxElements) return "a sound has more than 32 elements";
-        if (d.waveforms > kMaxWaveforms) return "a sound has more than 32 waveforms";
     }
     bool plays = d.regions > 0;
     for (uint32_t e = 0; e < d.elements; ++e) {
@@ -198,7 +195,7 @@ bool readBlob(const uint8_t* blob, size_t size, SoundData& d, char* e, size_t ca
     if (crc32(blob + 16, size - 16) != crc) return err(e, cap, "checksum mismatch"), false;
     d.samples = r.u16(); d.elements = r.u16(); d.regions = r.u16();
     const uint32_t parts = r.u16();
-    if (d.samples > kMaxSamples || d.elements > kMaxKitKeys || d.regions > kMaxRegions) return err(e, cap, "too many samples, elements or regions"), false;
+    if (d.samples > kMaxSamples || d.elements > kMaxElements || d.regions > kMaxRegions) return err(e, cap, "too many samples, elements or regions"), false;
     if (version == 0 && (!d.elements || !d.regions || !d.samples)) return err(e, cap, "a sound needs a sample, an element and a region"), false;
     // a blob written before later part parameters were added has fewer: those keep their defaults
     if (parts > kPartParamCount) return err(e, cap, "%ld part parameters, this engine knows %ld", long(parts), long(kPartParamCount)), false;
@@ -241,7 +238,7 @@ bool readBlob(const uint8_t* blob, size_t size, SoundData& d, char* e, size_t ca
     }
     if (version == 1) {
         d.waveforms = r.u16();
-        if (d.waveforms > kMaxKitKeys) return err(e, cap, "too many waveforms"), false;
+        if (d.waveforms > kMaxWaveforms) return err(e, cap, "too many waveforms"), false;
         for (uint32_t i = 0; i < d.waveforms; ++i) for (int k = 0; k < 32; ++k) d.waveform[i][k] = uint8_t(r.u8());
         if (r.bad) return err(e, cap, "truncated"), false;
     }
@@ -337,7 +334,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
             continue;
         }
         if (kind.is("waveform") && v1) {
-            if (d.waveforms == kMaxKitKeys) return bad("too many waveforms at", kind);
+            if (d.waveforms == kMaxWaveforms) return bad("too many waveforms at", kind);
             if (nt != 2 || tok[1].n != 64) return bad("expected 64 hex digits after", kind);
             if (!hexId(tok[1].p, d.waveform[d.waveforms])) return bad("bad waveform id", tok[1]);
             ++d.waveforms;
@@ -355,7 +352,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
         }
         if (kind.is("part") || kind.is("element")) {
             const bool part = kind.is("part");
-            if (!part && d.elements == kMaxKitKeys) return bad("too many elements at", kind);
+            if (!part && d.elements == kMaxElements) return bad("too many elements at", kind);
             Element& el = d.element[part ? 0 : d.elements];
             if (!part) el = Element{};
             for (int k = 1; k < nt; ++k) {
@@ -388,7 +385,7 @@ bool readText(const char* text, SoundData& d, char* e, size_t cap) {
                 else if (n.is("tune") && fixed2(v, f) && f >= -1200000 && f <= 1200000) g.tune = int32_t(f);
                 else if (n.is("level") && fixed2(v, f) && f >= -14400 && f <= 4800) g.level = int32_t(f);
                 else if (n.is("pan") && fixed2(v, f) && f >= -10000 && f <= 10000) g.pan = int16_t(f);
-                else if (n.is("element") && integer(v, a) && a >= 0 && a < long(kMaxKitKeys)) { g.element = uint16_t(a); haveElement = true; }
+                else if (n.is("element") && integer(v, a) && a >= 0 && a < long(kMaxElements)) { g.element = uint16_t(a); haveElement = true; }
                 else if (n.is("sample") && integer(v, a) && a >= 0 && a < long(kMaxSamples)) { g.sample = uint16_t(a); haveSample = true; }
                 else if (n.is("loop") && range(v, a, b) && a >= 0 && a < b) { g.loop = 1; g.loopStart = uint32_t(a); g.loopEnd = uint32_t(b); }
                 else return bad("bad region token", tok[k]);
