@@ -34,7 +34,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 
 | Area | Played today | Not yet (reported, not approximated) |
 |---|---|---|
-| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 32 elements | regions or samples past 1024; elements past 32; host rates of 88.2 kHz and above 132.3 kHz |
+| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 73 elements | regions or samples past 1024; host rates of 88.2 kHz and above 132.3 kHz |
 | Element selection | trigger modes normal, key-off, cycle, random and the switch modes; element groups; key-on delay time and tempo-synced note length | legato trigger mode (`xa_control=1`) |
 | Filter | all types 0 to 21 (including single/dual band-pass, notch, dual low/high-pass, low+band-pass, 9/18 thru, and 21 flat with element EQ); cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, dual filter `fil_distance` (`75 * distance` cents), cutoff scaling break points | - |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
@@ -198,7 +198,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box destination 378 (`boxN_dst=378`) | 6 | 6 | yes | host/external: VCM Rotary Parameter 2 (377-400 are host effect parameters) |
 | controller box curve 15 (`boxN_curve=15`) | 5 | 9 | yes | partly done (0.9.11): parameter 0 measured; not counted again |
 | controller box source 25 (`boxN_src=25`) | 4 | 7 | yes | host/external: an envelope follower (acceptance (z)); reported |
-| Elements past 32 | 4 | 6 | yes | open |
+| Elements past 32 | 4 | 6 | yes | done in the format and the engine, up to 73 elements (the largest stock part has 67); the converter still leaves out those past the 32nd; core tests `element_selection`, `drum_kit` |
 | controller box curve 13 (`boxN_curve=13`) | 4 | 4 | yes | open |
 | filter type 13 (`fil_type=13`) | 4 | 4 | yes | open |
 | controller box curve 11 (`boxN_curve=11`) | 3 | 5 | yes | partly done (0.9.11): parameters 1 and 8 measured; not counted again |

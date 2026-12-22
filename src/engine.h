@@ -38,7 +38,7 @@ constexpr uint32_t kPorts = kContexts + 1;     // stereo output ports: main and 
 // element levels' ids are their indices + 1: paramId).
 enum Param : uint32_t { kLevel, kPan, kPolyphony, kKnob1, kKnob8 = kKnob1 + 7, kRibbon, kSwitch1, kSwitch2,
                         kDest0, kDestCutoff = kDest0, kDestResonance, kDestLevel, kDestCoarse, kDestFine, kDestHpf, kDestFegDepth, kDestElfoPitch, kDestElfoAmp, kDestAttack, kDestRelease,
-                        kBus, kElement1, kElementLast = kElement1 + pcm::kMaxElements - 1,
+                        kBus, kElement1, kElementLast = kElement1 + pcm::kElementLevels - 1,
                         // appended (issue #8, then #61): the filter envelope's attack and decay 1 times, the amplitude
                         // envelope's decay 1 and decay 2 times and the filter envelope's decay 2 and release times, ids
                         // past the element levels; kDestLast covers them, so the destination range is not one span
