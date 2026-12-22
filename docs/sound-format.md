@@ -3,7 +3,7 @@
 A sound is one blob: element parameter sets in the reference's raw units (`docs/sound-parameters.md`
 lists every element and part parameter with its index, range and default), and what each element plays:
 either regions over sample references, or a waveform (an Oscairn Waveform file, named by its id) that
-the engine expands into regions when it prepares the sound. `core/sound.cpp` writes, reads, validates
+the engine expands into regions when it prepares the sound. `crates/sample-voice` (`sound.rs`, `text.rs`) writes, reads, validates
 and expands it; the text form is for tests and hand-written sounds. Version 1 only adds to version 0:
 a version 0 blob or text reads exactly as before, and a sound without waveforms that is not a drum kit
 is written as version 0. A reader refuses a later version.
@@ -17,13 +17,13 @@ is written as version 0. A reader refuses a later version.
 | 8 | u32 size of the whole blob |
 | 12 | u32 CRC-32 (IEEE) of bytes 16 to the end |
 | 16 | u16 samples, u16 elements, u16 regions, u16 part parameters (185 now; a blob with fewer, written before the later ones were added, reads with those at their defaults) |
-| 24 | part parameters, i16 each, in `core/partparams.inc` order |
+| 24 | part parameters, i16 each, in the order of `PARTS` (`crates/sample-voice/src/params.rs`) |
 | | samples: u8 length, then the reference's bytes (no NUL): in version 0 a relative path (no `..` segment, no leading `/`); in version 1 `sample:` and the sample's id as 64 lowercase hex digits |
-| | elements: u16 count, then count x (u16 parameter index in `core/params.inc` order, i16 value); indices increasing; only values that differ from the default; at most 73 |
+| | elements: u16 count, then count x (u16 parameter index in the order of `PARAMS` (`crates/sample-voice/src/params.rs`), i16 value); indices increasing; only values that differ from the default; at most 73 |
 | | regions, 32 bytes each: u8 lokey, hikey, lovel, hivel, root; i8 transpose; u8 loop (0 none, 1 forward); u8 0; u16 element; u16 sample; i32 tune (1/100 cent); i32 level (1/100 dB); i16 pan (1/100 of -100..100); u16 0; u32 loop start; u32 loop end (exclusive) |
 | | version 1 only: u16 W (0 to 73), then W waveform ids, 32 bytes each |
 
-Element parameters added with version 1 (at the end of `params.inc`; their defaults are version 0's
+Element parameters added with version 1 (at the end of `PARAMS`; their defaults are version 0's
 behaviour): `waveform` (0 to 73: 0 none, else 1 + the index of the element's waveform id), `key_lo`,
 `key_hi` (0 to 127; 0 and 127), `vel_lo`, `vel_hi` (1 to 127; 1 and 127), `coarse` (-48 to +48
 semitones; 0) and `fine` (-64 to +63, raw; 0). The element's level and pan stay `amp_level` and
@@ -38,9 +38,9 @@ element naming a waveform the sound does not list, an element with both a wavefo
 element with a waveform whose key or velocity limits are inverted, and a sound with neither a region
 nor an element on a waveform. A version 0 sound needs at least one sample and one region; a version 1
 sound whose elements all play waveforms has none. A drum kit is refused as "Drum kits" below says. Every
-single-byte corruption and every truncation of a test blob is refused (`tests/core`).
+single-byte corruption and every truncation of a test blob is refused (`crates/sample-voice/tests/core`).
 
-Parameter indices are stable: `params.inc` and `partparams.inc` only grow at their ends; a new
+Parameter indices are stable: `PARAMS` and `PARTS` only grow at their ends; a new
 parameter's default must be the behavior sounds had without it. So the part's `key_assign` (0 single, 1 multi)
 defaults to multi: the notes on one key stack, as before it existed. Single ends the same sound's earlier notes on
 that key with the measured fade (a straight line in dB, 25 ms per 60 dB; docs/acceptance.md (x)) and their NOTE_END.
@@ -62,7 +62,7 @@ of which key (24 to 96) holds it: `expand()` picks the key banks that cover note
 `transpose` alongside `coarse` (so `coarse` and `fine` shift from the C3 pitch). Explicit regions on a
 drum key are unchanged.
 
-The drum key parameters no element parameter expressed are appended at the end of `params.inc`, with
+The drum key parameters no element parameter expressed are appended at the end of `PARAMS`, with
 defaults that leave every existing sound unchanged: `receive_note_off` (0 or 1; 0), `alternate_group`
 (0 to 127; 0), `key_output` (0 to 95, the key's output select; 0) and `key_assign` (0 single, 1 multi;
 1). When `receive_note_off` is 0, a drum key ignores note-off and plays until its envelope or sample
@@ -141,7 +141,7 @@ the waveform specification states (start <= loop start < loop end <= end).
 
 To write this format instead of SFZ for element parts:
 
-- one `element` line (or blob element) per element, its parameters by the ids of `core/params.inc`,
+- one `element` line (or blob element) per element, its parameters by the ids of `PARAMS`,
   which are the fork's `oscairn_*` opcode stems (`oscairn_ampeg_attack` is `ampeg_attack`), plus
   `amp_level` (the element level, today `group_volume`), `amp_pan` (today `oscairn_pan`),
   `elfo_pitch_ratio` / `elfo_amp_ratio` (today `oscairn_elfo_pitch_oncc1` / `_amp_oncc1`), and the

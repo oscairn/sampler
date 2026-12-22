@@ -1,0 +1,329 @@
+rate 96000
+interp sinc
+pcm 1 60000 48000 45416 0
+pcm 1 20000 44100 53934 0
+pcm 2 20000 48000 92337 4096
+sound
+oscairn-sampler-sound/1
+part vel_depth=35 vel_offset=38 box3_bank=16 box6_ratio=-105 box6_pol=1 box10_curve=31 box11_p1=31 box13_bank=9 box15_p1=49 plfo_wave=1 plfo_dst2=29 plfo_user_step10=45 part_feg_depth=-28 box18_p1=85 box19_p2=65 box25_ratio=47 box28_pol=1 key_box4_p2=118 drum_kit=1
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+sample sample:0000000000000000000000000000000000000000000000000000000000000002
+element ampeg_attack=24 ampeg_decay2_level=97 key_lo=30 key_hi=30 alternate_group=0 receive_note_off=0
+element fil_type=2 fil_cutoff=364 fil_resonance=101 key_lo=31 key_hi=31 alternate_group=1 receive_note_off=0
+element ampeg_attack=19 key_lo=32 key_hi=32 alternate_group=0 receive_note_off=0
+element ampeg_attack=60 ampeg_decay2_level=67 key_lo=33 key_hi=33 alternate_group=0 receive_note_off=1
+element fil_type=0 fil_cutoff=958 fil_resonance=43 ampeg_attack=46 ampeg_decay2_level=82 key_lo=34 key_hi=34 alternate_group=1 receive_note_off=1
+element fil_type=20 fil_cutoff=430 fil_resonance=1 ampeg_attack=50 key_lo=35 key_hi=35 alternate_group=0 receive_note_off=1
+element ampeg_decay2_level=92 key_lo=36 key_hi=36 alternate_group=0 receive_note_off=0
+element fil_type=0 fil_cutoff=461 fil_resonance=93 key_lo=37 key_hi=37 alternate_group=0 receive_note_off=0
+element fil_type=4 fil_cutoff=883 fil_resonance=74 key_lo=38 key_hi=38 alternate_group=0 receive_note_off=0
+element ampeg_decay2_level=99 key_lo=39 key_hi=39 alternate_group=0 receive_note_off=0
+element ampeg_attack=44 ampeg_decay2_level=100 key_lo=40 key_hi=40 alternate_group=0 receive_note_off=1
+element fil_type=9 fil_cutoff=406 fil_resonance=122 ampeg_attack=58 key_lo=41 key_hi=41 alternate_group=1 receive_note_off=1
+element fil_type=9 fil_cutoff=486 fil_resonance=67 ampeg_attack=42 key_lo=42 key_hi=42 alternate_group=1 receive_note_off=0
+element fil_type=3 fil_cutoff=813 fil_resonance=7 ampeg_attack=6 ampeg_decay2_level=94 key_lo=43 key_hi=43 alternate_group=0 receive_note_off=1
+element ampeg_decay2_level=76 key_lo=44 key_hi=44 alternate_group=1 receive_note_off=1
+element ampeg_attack=16 ampeg_decay2_level=116 key_lo=45 key_hi=45 alternate_group=1 receive_note_off=0
+element fil_type=11 fil_cutoff=240 fil_resonance=65 ampeg_attack=54 ampeg_decay2_level=66 key_lo=46 key_hi=46 alternate_group=2 receive_note_off=1
+element ampeg_decay2_level=90 key_lo=47 key_hi=47 alternate_group=0 receive_note_off=0
+element fil_type=5 fil_cutoff=446 fil_resonance=90 ampeg_attack=39 ampeg_decay2_level=93 key_lo=48 key_hi=48 alternate_group=1 receive_note_off=0
+element fil_type=9 fil_cutoff=931 fil_resonance=87 ampeg_decay2_level=71 key_lo=49 key_hi=49 alternate_group=0 receive_note_off=1
+element key_lo=50 key_hi=50 alternate_group=0 receive_note_off=0
+element fil_type=12 fil_cutoff=930 fil_resonance=12 ampeg_decay2_level=87 key_lo=51 key_hi=51 alternate_group=2 receive_note_off=1
+element ampeg_attack=30 ampeg_decay2_level=78 key_lo=52 key_hi=52 alternate_group=2 receive_note_off=1
+element fil_type=1 fil_cutoff=730 fil_resonance=61 ampeg_attack=17 key_lo=53 key_hi=53 alternate_group=0 receive_note_off=0
+element fil_type=21 fil_cutoff=469 fil_resonance=120 ampeg_attack=39 ampeg_decay2_level=123 key_lo=54 key_hi=54 alternate_group=1 receive_note_off=0
+element fil_type=7 fil_cutoff=471 fil_resonance=19 ampeg_attack=22 ampeg_decay2_level=74 key_lo=55 key_hi=55 alternate_group=2 receive_note_off=1
+element fil_type=10 fil_cutoff=444 fil_resonance=71 ampeg_attack=39 ampeg_decay2_level=113 key_lo=56 key_hi=56 alternate_group=0 receive_note_off=1
+element fil_type=2 fil_cutoff=129 fil_resonance=41 ampeg_attack=34 ampeg_decay2_level=125 key_lo=57 key_hi=57 alternate_group=0 receive_note_off=0
+element fil_type=0 fil_cutoff=42 fil_resonance=23 ampeg_attack=36 ampeg_decay2_level=110 key_lo=58 key_hi=58 alternate_group=2 receive_note_off=0
+element ampeg_attack=40 ampeg_decay2_level=80 key_lo=59 key_hi=59 alternate_group=0 receive_note_off=0
+element key_lo=60 key_hi=60 alternate_group=1 receive_note_off=1
+element fil_type=5 fil_cutoff=451 fil_resonance=78 ampeg_attack=14 ampeg_decay2_level=92 key_lo=61 key_hi=61 alternate_group=1 receive_note_off=1
+element ampeg_decay2_level=86 key_lo=62 key_hi=62 alternate_group=1 receive_note_off=0
+element fil_type=12 fil_cutoff=70 fil_resonance=100 ampeg_attack=58 ampeg_decay2_level=98 key_lo=63 key_hi=63 alternate_group=0 receive_note_off=0
+element fil_type=5 fil_cutoff=1017 fil_resonance=23 ampeg_decay2_level=102 key_lo=64 key_hi=64 alternate_group=0 receive_note_off=0
+element fil_type=1 fil_cutoff=546 fil_resonance=108 ampeg_decay2_level=87 key_lo=65 key_hi=65 alternate_group=1 receive_note_off=1
+element fil_type=9 fil_cutoff=647 fil_resonance=75 ampeg_attack=46 ampeg_decay2_level=110 key_lo=66 key_hi=66 alternate_group=0 receive_note_off=0
+element fil_type=19 fil_cutoff=212 fil_resonance=78 ampeg_decay2_level=89 key_lo=67 key_hi=67 alternate_group=2 receive_note_off=1
+element key_lo=68 key_hi=68 alternate_group=0 receive_note_off=0
+element key_lo=69 key_hi=69 alternate_group=1 receive_note_off=0
+region key=30-30 vel=1-80 root=74 tune=-14.77 level=-6.61 pan=0 element=0 sample=2 loop=904-8435
+region key=31-31 vel=1-127 root=69 tune=43.94 level=-10.51 pan=0 element=1 sample=1 loop=11348-19371
+region key=32-32 vel=1-80 root=67 tune=37.75 level=-1.31 pan=-50 element=2 sample=2
+region key=33-33 vel=1-127 root=37 tune=-38.57 level=-9.07 pan=100 element=3 sample=1 loop=7535-13319
+region key=34-34 vel=60-127 root=59 tune=-33.10 level=-6.19 pan=0 element=4 sample=2
+region key=35-35 vel=1-127 root=75 tune=44.54 level=-8.13 pan=0 element=5 sample=1
+region key=36-36 vel=60-127 root=66 tune=-37.40 level=-11.89 pan=0 element=6 sample=0 loop=32616-43445
+region key=37-37 vel=1-127 root=82 tune=-27.45 level=-8.79 pan=-50 element=7 sample=0 loop=59570-59742
+region key=38-38 vel=1-127 root=60 tune=-49.69 level=-2.92 pan=-50 element=8 sample=2
+region key=39-39 vel=60-127 root=37 tune=-39.39 level=-3.52 pan=100 element=9 sample=1 loop=1927-19911
+region key=40-40 vel=60-127 root=77 tune=2.97 level=-3.18 pan=100 element=10 sample=1
+region key=41-41 vel=1-127 root=78 tune=8.52 level=-2.33 pan=-50 element=11 sample=1 loop=6726-10871
+region key=42-42 vel=60-127 root=76 tune=47.02 level=-3.35 pan=0 element=12 sample=2
+region key=43-43 vel=1-127 root=75 tune=-21.12 level=-11.50 pan=-50 element=13 sample=2 loop=1943-8053
+region key=44-44 vel=60-127 root=72 tune=-43.01 level=-4.10 pan=-50 element=14 sample=2
+region key=45-45 vel=1-80 root=50 tune=-2.36 level=-4.34 pan=0 element=15 sample=0
+region key=46-46 vel=1-80 root=58 tune=-8.03 level=-7.10 pan=0 element=16 sample=0
+region key=47-47 vel=1-127 root=53 tune=2.90 level=-2.17 pan=0 element=17 sample=0 loop=24346-50784
+region key=48-48 vel=1-127 root=73 tune=41.84 level=-8.44 pan=100 element=18 sample=0 loop=52746-56276
+region key=49-49 vel=1-127 root=69 tune=-19.19 level=-9.43 pan=0 element=19 sample=2
+region key=50-50 vel=60-127 root=83 tune=-32.75 level=-11.11 pan=-50 element=20 sample=2 loop=9743-17075
+region key=51-51 vel=1-80 root=78 tune=-38.44 level=-2.27 pan=0 element=21 sample=1
+region key=52-52 vel=1-127 root=57 tune=13.20 level=-7.78 pan=0 element=22 sample=0
+region key=53-53 vel=1-80 root=57 tune=-22.01 level=-3.69 pan=-50 element=23 sample=0 loop=4935-26012
+region key=54-54 vel=1-80 root=36 tune=17.77 level=-7.79 pan=100 element=24 sample=2 loop=17703-18594
+region key=55-55 vel=60-127 root=46 tune=-35.19 level=-11.78 pan=0 element=25 sample=2 loop=17843-19018
+region key=56-56 vel=60-127 root=76 tune=-39.66 level=-5.87 pan=0 element=26 sample=2
+region key=57-57 vel=1-80 root=64 tune=5.26 level=-1.73 pan=0 element=27 sample=1 loop=4217-19843
+region key=58-58 vel=1-127 root=74 tune=-42.12 level=-11.93 pan=0 element=28 sample=1 loop=9246-17581
+region key=59-59 vel=1-80 root=51 tune=-29.77 level=-6.36 pan=100 element=29 sample=1 loop=15822-16223
+region key=60-60 vel=1-127 root=66 tune=-8.40 level=-1.76 pan=100 element=30 sample=1 loop=3629-5257
+region key=61-61 vel=60-127 root=78 tune=8.00 level=-9.42 pan=100 element=31 sample=1
+region key=62-62 vel=1-127 root=46 tune=-49.73 level=-7.50 pan=0 element=32 sample=2 loop=2147-8440
+region key=63-63 vel=1-127 root=40 tune=-7.73 level=-5.33 pan=0 element=33 sample=1
+region key=64-64 vel=1-127 root=39 tune=0.91 level=-1.54 pan=0 element=34 sample=2 loop=4068-13325
+region key=65-65 vel=1-80 root=71 tune=-28.08 level=-7.89 pan=0 element=35 sample=1 loop=16655-18448
+region key=66-66 vel=1-127 root=72 tune=49.76 level=-3.80 pan=-50 element=36 sample=2 loop=18767-18924
+region key=67-67 vel=60-127 root=54 tune=27.74 level=-2.64 pan=-50 element=37 sample=2 loop=17310-17978
+region key=68-68 vel=1-80 root=55 tune=-30.36 level=-3.88 pan=0 element=38 sample=0 loop=57710-57837
+region key=69-69 vel=1-127 root=74 tune=20.61 level=-10.42 pan=100 element=39 sample=1
+end
+install 0 0
+gain 0 0.867 0.642
+route 0 10 1
+buses apart
+seg 69 0
+poff 0 1 24
+seg 59 69
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 59 0
+on 34 0 0 86 0.4841
+seg 69 59
+block
+seg 56 0
+wheel 0 0.8851
+seg 24 56
+off 34
+seg 48 80
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 85 0
+eoff 0 1 -11.561
+seg 43 85
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 52 0
+control 0 19 0.1499
+seg 76 52
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 48 0
+on 25 0 0 39 0.0092
+seg 80 48
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 28 0
+route 0 4 1
+seg 28 28
+on 34 0 0 88 0.0951
+seg 52 56
+off 34
+seg 20 108
+block
+seg 20 0
+off 25
+seg 108 20
+block
+seg 128 0
+block
+seg 2 0
+sustain 1 0.908
+seg 124 2
+sustain 0 0.497
+seg 2 126
+block
+seg 75 0
+on 5 0 1 49 0.8769
+seg 53 75
+block
+seg 14 0
+choke 5 618
+seg 114 14
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 20 0
+sustain 0 0.887
+seg 108 20
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 104 0
+on 28 0 1 33 0.0376
+seg 24 104
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 124 0
+route 0 6 1
+seg 3 124
+on 0 0 1 32 0.4096
+seg 1 127
+block
+seg 128 0
+block
+seg 7 0
+off 28
+seg 121 7
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 29 0
+control 0 6 0.0085
+seg 99 29
+block
+seg 128 0
+block
+seg 92 0
+on 3 0 0 42 0.4216
+seg 36 92
+block
+seg 76 0
+on 7 0 1 89 0.3200
+seg 47 76
+up 7
+seg 5 123
+block
+seg 128 0
+block
+seg 100 0
+on 21 0 1 38 0.4665
+seg 25 100
+on 41 0 1 39 0.0578
+seg 3 125
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 96 0
+on 38 0 0 83 0.0161
+seg 25 96
+off 41
+seg 3 121
+volume 42 0.4939
+seg 4 124
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 26 0
+on 11 0 1 33 0.6336
+seg 52 26
+kill 21
+seg 50 78
+block
+seg 128 0
+block
+on 27 0 1 90 0.8494
+seg 88 0
+on 58 0 0 57 0.3872
+seg 40 88
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 92 0
+on 31 0 1 56 0.6863
+seg 36 92
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 100 0
+on 42 0 0 88 0.6378
+seg 28 100
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 100 0
+on 36 0 0 57 0.5859
+seg 13 100
+on 32 0 0 24 0.2260
+seg 15 113
+block
+seg 128 0
+block

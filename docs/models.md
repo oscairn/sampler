@@ -4,7 +4,7 @@ A **model** is the instrument-specific DSP calibration layer of Oscairn Sampler:
 output gain and polarity, thru-element attenuation, amplitude envelope floors and
 time scaling, single-key retrigger fade rate, filter ceiling/cutoff/resonance
 scaling, element LFO rate, part LFO start lag, and portamento glide tick. In the
-DSP core it is `pcm::ModelConfig` (`core/model.h`).
+engine it is `Model` (`crates/sample-voice/src/model.rs`).
 
 The CLAP parameters are documented in [parameters.md](parameters.md).
 
@@ -13,11 +13,11 @@ The CLAP parameters are documented in [parameters.md](parameters.md).
 A model is a **managed library item** (Oscairn RFC 0052), not compiled code:
 a folder `<Name>.osampler-model/` containing `model.json`, one JSON object of
 format `org.oscairn.sampler.model`, version 1, parsed and validated by
-`src/model.cpp`. Its JSON Schema is [model.schema.json](model.schema.json), and
+`crates/sampler-clap/src/models.rs`. Its JSON Schema is [model.schema.json](model.schema.json), and
 the item type is declared in `Types/org.oscairn.sampler/model.json`.
 
 The one built-in model (always at index 0) is **Oscairn** (`id`:
-`org.oscairn.sampler.oscairn`, `name`: `Oscairn`, `pcm::ModelConfig::neutral()`).
+`org.oscairn.sampler.oscairn`, `name`: `Oscairn`, `Model::default()`).
 It is always available with zero model packages installed, matches the engine's
 built-in defaults bit for bit, and supplies the default for every field a model
 document leaves out.
@@ -48,7 +48,7 @@ separate `kind: "models"` package, `org.oscairn.sampler.yamaha` (see
 ```
 
 That is a complete, valid model: Oscairn under another name. The reader
-(`src/model.cpp`) and schema (`docs/model.schema.json`) enforce these rules:
+(`crates/sampler-clap/src/models.rs`) and schema (`docs/model.schema.json`) enforce these rules:
 
 - The file is a single JSON object of at most 1 MiB (`kMaxModelFileBytes`).
 - `format` must be `"org.oscairn.sampler.model"` and `version` must be integer `1`.
@@ -102,10 +102,10 @@ picker `"model"` and type `"org.oscairn.sampler.model"`, exposed in
 `Layouts/sampler.json` as an `item-picker` element (`none: "Oscairn"`):
 
 - `set_item` runs on the main thread, validates the document, publishes the new
-  `ModelConfig` to the audio thread lock-free with zero audio-thread allocations,
+  `Model` to the audio thread lock-free with zero audio-thread allocations,
   and calls `clap_host_state.mark_dirty`. Passing `item == NULL` selects the
   built-in `Oscairn` model.
-- **Per-note latching**: each note latches its sound's `ModelConfig` at note-on.
+- **Per-note latching**: each note latches its sound's `Model` at note-on.
   Sounding notes keep the model they started with; new notes play with the newly
   selected model.
 - The legacy CLAP `Model` parameter (id 65) is kept as

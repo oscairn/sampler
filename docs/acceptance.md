@@ -1,5 +1,9 @@
 # Acceptance: the probe sounds against the fork and the reference
 
+Engine names below (`laws::pitchKeyFollowCents`) are the C++ engine's, which these takes were compared with; the Rust
+engine's functions carry the same names in snake case in `crates/sample-voice/src` where they still exist, and its
+replay test holds it to the C++ engine's output.
+
 Probe sound A: a 17-region pad with mono and stereo sources (two pad parts of one multi-part setup on
 the reference that convert to the same patch), as the converter wrote it for the sample-engine fork
 (analog-0.4.12-sampler-0.8.4 output). The patch (17 regions: 16 mono, hard-panned in pairs, and one stereo region over keys 101-127 at
@@ -489,7 +493,7 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   -30 dB); high-pass cutoff 1023 (one take within 2 steps at 6080; inferred from the cutoff).
 - Curves of type 0: parameter 5 is linear; 0, 2 and 8 measured at 17 points (whole cents: +-5 of 1024); 6, 9, 10 and two
   of type 2 were the analog engine's measurements of the same boxes. Since 0.9.10 the engine plays 35 curves (81 since 0.9.11) measured on the
-  reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `core/curves.inc`), straight between
+  reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `crates/sample-voice/src/curves.rs`), straight between
   them; they agree with those 17-point tables at their points within 5 of 1024 (11 for the analog engine's, whose points
   sat at its earlier source map's values). The curves' shapes do not depend on the engine: the same table serves the three.
 - Channel pressure (box source 2) enters a box through the same map as the wheel and moves it while the note holds
@@ -905,7 +909,7 @@ by period (`scripts/an.py`, `table.py`).
 
 The model: the time picks a rate index from a 128-entry table; in time modes 1 and 3 the index is the one whose value in a
 128-entry rate table is nearest that table's value at the time's index x the distance in cents / 1200; a time below 1 sets
-no start offset; two of the cases clamp the distance to 1200 cents. Both tables are in `core/measured.cpp`.
+no start offset; two of the cases clamp the distance to 1200 cents. Both tables are in `crates/sample-voice/src/measured.rs`.
 
 | what | measured | engine | tolerance | points |
 |---|---|---|---|---|
@@ -969,7 +973,7 @@ both; the reference plays one, and its level is the later bank's.
 
 Not measured: the reference's key-bank selection (not measured beyond this key); the rule rests on this one key, where the earlier bank's
 level would put key 48 1.12 dB below its neighbors. A bank nested inside an earlier bank's range cuts that bank's top.
-Engine: `expand` in `core/sound.cpp`; core test `overlapping_key_banks`.
+Engine: `expand` in `crates/sample-voice/src/sound.rs`; core test `overlapping_key_banks`.
 
 ## (z) The motion sequence lanes, envelope followers and foot switch as box sources, on the reference
 

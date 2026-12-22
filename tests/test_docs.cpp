@@ -3,8 +3,8 @@
 //
 // Checked against the code: every parameter the plugin reports through the CLAP ABI (id, name,
 // min, max, default, stepped, read-only, modulatable) against docs/parameters.md's table, and
-// every patch-text key against src/engine.h's kParams; every OSCAIRN_SAMPLER_* string literal
-// read from src/*.cpp and src/*.h against the "## Hidden settings" table (both directions).
+// every patch-text key against params.rs's PARAMS; every OSCAIRN_SAMPLER_* string literal
+// read from the crates' src/*.rs against the "## Hidden settings" table (both directions).
 // Layouts/sampler.json: its format, version and the parameter ids its pages name.
 // Not checked: the "what it does" column, a default written as text (the knobs' "the sound's own
 // value"), and the hidden settings' values, default and what-it-does columns (free text).
@@ -199,25 +199,24 @@ bool parseRange(const std::string& cell, Range& r) {
     return number(a, r.min) && number(b, r.max);
 }
 
-// The keys of src/engine.h's kParams, in index order: a literal entry's key, or the key the
-// ELEMENT_LEVEL(n) macro gives (the macro's replacement list is not parsed, so its key is the one
-// the macro defines).
+// The keys of params.rs's PARAMS, in index order: a row's second string, or the key its macro gives (the macros' bodies
+// are not parsed).
 std::vector<std::string> paramKeys(const std::string& source) {
     std::vector<std::string> keys;
-    const size_t begin = source.find("kParams[kParamCount] = {");
+    const size_t begin = source.find("pub static PARAMS: ");
     if (begin == std::string::npos) return keys;
-    const size_t end = source.find("\n};", begin);
+    const size_t end = source.find("\n]);", begin);
     if (end == std::string::npos) return keys;
     const std::string body = source.substr(begin, end - begin);
-    const std::regex re(R"re(\{"([^"]*)", "([^"]*)",|ELEMENT_LEVEL\(([0-9]+)\))re");
+    const std::regex re(R"re(\w+\("[^"]*", "([^"]*)",|(knob|element)!\(([0-9]+)\))re");
     for (std::sregex_iterator it(body.begin(), body.end(), re), last; it != last; ++it) {
         const auto& m = *it;
-        keys.push_back(m[1].matched ? m[2].str() : std::string("element") + m[3].str() + "_level");
+        keys.push_back(m[1].matched ? m[1].str() : m[2].str() + m[3].str() + (m[2] == "element" ? "_level" : ""));
     }
     return keys;
 }
 
-// Every OSCAIRN_SAMPLER_* string literal in src/*.cpp and src/*.h.
+// Every OSCAIRN_SAMPLER_* string literal in dir's *.rs.
 std::set<std::string> envNames(const std::string& dir) {
     std::set<std::string> out;
     DIR* d = opendir(dir.c_str());
@@ -225,7 +224,7 @@ std::set<std::string> envNames(const std::string& dir) {
     const std::regex re(R"("OSCAIRN_SAMPLER_[A-Z0-9_]+")");
     while (dirent* e = readdir(d)) {
         const std::string name = e->d_name;
-        if (name.size() < 4 || (name.compare(name.size() - 4, 4, ".cpp") && name.compare(name.size() - 2, 2, ".h"))) continue;
+        if (name.size() < 3 || name.compare(name.size() - 3, 3, ".rs")) continue;
         const std::string text = readAll(dir + "/" + name);
         for (std::sregex_iterator it(text.begin(), text.end(), re), last; it != last; ++it)
             out.insert(it->str().substr(1, it->str().size() - 2));
@@ -302,8 +301,8 @@ TEST(parameters_md_matches_the_plugin_parameters) {
         if (docIds.count(info[i].id) != 1)
             fail("parameter " + std::to_string(info[i].id) + " (" + info[i].name + "): no row in docs/parameters.md");
 
-    // The patch-text keys, in kParams index order (id 26, the read-only shed count, has none; id 65, Model, is dynamic).
-    const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/src/engine.h"));
+    // The patch-text keys, in PARAMS index order (id 26, the read-only shed count, has none; id 65, Model, is dynamic).
+    const std::vector<std::string> keys = paramKeys(readAll(PCM_SOURCE_DIR "/crates/sampler-clap/src/params.rs"));
     if (keys.size() != size_t(count - 2)) {
         std::string which;
         for (uint32_t i = 0; i < count; ++i) {
@@ -314,7 +313,7 @@ TEST(parameters_md_matches_the_plugin_parameters) {
                 break;
             }
         }
-        fail("the source's kParams has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none, id 65 is Model)" + (which.empty() ? "" : "; first without a key: " + which));
+        fail("the source's PARAMS has " + std::to_string(keys.size()) + " keys, the plugin has " + std::to_string(count) + " parameters (id 26 has none, id 65 is Model)" + (which.empty() ? "" : "; first without a key: " + which));
     }
 
     // The modulatable ids, from the doc's sentence ("the box destinations (ids 14-24, 59-60) are
@@ -384,9 +383,10 @@ TEST(parameters_md_matches_the_plugin_parameters) {
 }
 
 TEST(hidden_settings_md_matches_the_environment) {
-    const std::set<std::string> env = envNames(PCM_SOURCE_DIR "/src");
+    std::set<std::string> env = envNames(PCM_SOURCE_DIR "/crates/sampler-clap/src");
+    env.merge(envNames(PCM_SOURCE_DIR "/crates/sample-io/src"));
     const std::set<std::string> doc = hiddenNames(PCM_SOURCE_DIR "/docs/parameters.md");
-    if (env.empty()) fail("no OSCAIRN_SAMPLER_* name found in src");
+    if (env.empty()) fail("no OSCAIRN_SAMPLER_* name found in the crates' src");
     for (const auto& n : env)
         if (doc.count(n) != 1) fail("hidden setting " + n + ": in the source, not in docs/parameters.md");
     for (const auto& n : doc)

@@ -6,7 +6,7 @@ for macOS, Linux and Windows (all built by CI). Version 0.10.2, a preview: the p
 
 Licence: AGPL-3.0-or-later (`LICENSE`); third-party material keeps its own licence (`third_party/NOTICES.md`).
 
-Status: the DSP core (`core/`, a plain C++ library) plays 16-bit PCM samples (mono and stereo, any
+Status: the engine (`crates/sample-voice`, a Rust library with no plugin API) plays 16-bit PCM samples (mono and stereo, any
 source rate, forward loops; each region keeps its head in memory and the rest streams from sample
 packs), an 8-tap table interpolator, filter types 0 to 7, 10 and thru, the amplitude, filter and pitch
 envelopes, the element and part LFOs, velocity, key and level laws, pan and level, sample-accurate
@@ -17,7 +17,7 @@ parameters as yes, partial or no). How it compares with the reference: `docs/acc
 `docs/cost.md`; design and the interpolation study: `docs/design.md`.
 The shell does CLAP, parameters, state, sample assets (`oscairn.assets`, listed through
 `oscairn.asset-dependencies`) and the Oscairn instrument contract (`oscairn.sound-contexts`,
-`oscairn.voice-budget`, `oscairn.memory`), using the Oscairn SDK's helpers.
+`oscairn.voice-budget`, `oscairn.memory`).
 
 A sound's patch text (sound contexts' `prepare`): an optional `shell` line of the shell's values by their
 keys (`level= pan= polyphony= knob1= ... cutoff=`; `docs/parameters.md` lists every parameter and its key),
@@ -28,15 +28,17 @@ relative to the base asset reference `prepare` is given, resolved through the ho
 
 ```
 git submodule update --init       # third_party/samplepack
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
+cargo build --release
+cargo test --release --workspace
+cmake -S tests -B build && cmake --build build && ctest --test-dir build --output-on-failure
 ```
 
-This builds `build/oscairn-sampler.clap`, `build/pcm_tests`, `build/pcmcore_tests` (the core's own
-tests, linked directly) and `build/pcbench` (bench, render, noise test, coverage; render and coverage
-read sounds of format v0 or v1 with their packs and waveforms from a store folder: `tools/pcbench.cpp`). The instruction-cost gate is `tools/cost/cg.sh` (callgrind, aarch64;
-`docs/cost.md`). The tests load the built `.clap` and drive it only through the CLAP ABI and the
+Cargo builds the plugin as `target/release/liboscairn_sampler.dylib` (`.so`, or `oscairn_sampler.dll`): the `.clap` is
+that file renamed (`tools/release/build.sh`). The crates, and which of them another instrument can use, are in
+`docs/design.md`, "Layers". `pcbench` (`tools/pcbench`) is the bench, render, noise test and coverage driver; render and
+coverage read sounds of format v0 or v1 with their packs and waveforms from a store folder. The instruction-cost gate is
+`tools/cost/cg.sh` (callgrind, aarch64; `docs/cost.md`). The last line runs the plugin's suite in `tests/` (macOS and
+Linux). The tests load the built `.clap` and drive it only through the CLAP ABI and the
 Oscairn extension structs (`tests/host.h`); they link no plugin code, and their samples come from a
 "test" asset library the harness writes. Heap allocations inside `process()` are counted by
 interposing the C allocator in the test process.

@@ -1,11 +1,11 @@
 # Sound parameters
 
-A sound carries two parameter tables: the element parameters (`core/params.inc`) and the part
-parameters (`core/partparams.inc`). Each row's index is the entry's position in its table (0-based,
+A sound carries two parameter tables: the element parameters (`PARAMS`) and the part
+parameters (`PARTS`, both in `crates/sample-voice/src/params.rs`). Each row's index is the entry's position in its table (0-based,
 the enum value); indices are positional and only ever grow at the end, so a sound saved before a
 parameter existed still loads unchanged. `docs/sound-format.md` describes the blob and text form;
 `docs/coverage.md` says what the engine plays of each parameter. This file is held to the code by the
-`sound_parameters_doc` test in `tests/core/test_core.cpp`: the index, id, range and default of every
+`sound_parameters_doc` test in `crates/sample-voice/tests/core/docs.rs`: the index, id, range and default of every
 row must match the `.inc` tables; the meaning column is not checked.
 
 ## Element parameters

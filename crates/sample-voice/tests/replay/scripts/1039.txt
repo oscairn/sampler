@@ -1,0 +1,227 @@
+rate 48000
+interp sinc
+pcm 1 300 32000 52927 0
+pcm 1 5000 32000 3076 0
+pcm 1 300 22050 49117 0
+sound
+oscairn-sampler-sound/1
+part plfo_dst1=66 plfo_depth1=127 plfo_dst2=65 plfo_depth2=60 plfo_dst3=66 plfo_depth3=0
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+sample sample:0000000000000000000000000000000000000000000000000000000000000002
+element ampeg_decay2_level=80
+element fil_type=12 fil_cutoff=855 fil_resonance=112 ampeg_decay2_level=71
+element fil_type=5 fil_cutoff=964 fil_resonance=116 ampeg_decay2_level=102
+region key=55-127 vel=60-127 root=67 tune=13.60 level=-8.25 pan=0 element=0 sample=2 loop=198-222
+region key=0-60 vel=60-127 root=42 tune=-4.31 level=-8.03 pan=-50 element=1 sample=2 loop=25-208
+region key=55-127 vel=1-127 root=53 tune=-12.84 level=-4.93 pan=-50 element=2 sample=2 loop=189-200
+region key=55-127 vel=1-127 root=48 tune=-36.59 level=-5.14 pan=0 element=0 sample=1 loop=1719-3047
+end
+install 0 0
+route 0 5 1
+model 0 inverted 1.00000
+model 0 thru -5.89438
+model 0 attack 4.33247
+model 0 lag 0.06617
+model 0 glide 0.04604
+sound
+oscairn-sampler-sound/1
+part portamento=81 box2_ratio=-112 box2_curve=21 box3_dst=403 box3_pol=1 box5_pol=1 box5_p1=49 box6_src=106 box6_bank=14 box6_p2=35 box8_src=83 box8_p1=112 box9_dst=39 box9_ratio=-122 box10_bank=21 box10_p1=126 box13_curve=31 box14_src=73 box14_curve=12 box15_dst=177 box15_ratio=-11 box15_pol=1 box16_src=27 knob1=276 plfo_speed=35 plfo_fade_in=51 plfo_depth3=20 plfo_user_step9=6 plfo_user_step13=-54 plfo_user_step16=-60 box17_dst=126 box17_bank=25 box17_p1=15 box18_ratio=16 box18_p1=81 box19_curve=16 box19_p1=15 box20_ratio=54 box21_src=9 box21_p1=106 box22_curve=5 box23_pol=1 box24_dst=294 box24_curve=7 box25_dst=192 box25_ratio=33 box27_curve=31 box27_p1=109 box28_src=29 box28_curve=6 box29_dst=322 box29_curve=25 box29_p2=125 box31_ratio=7 box31_p2=30 box32_bank=6 tuning_root=6 key_box1_pol=1 key_box1_p1=26 key_box1_p2=50 key_box2_pol=1 key_box2_bank=7 key_box4_ratio=-97 plfo_dst1=66 plfo_depth1=127 plfo_dst2=68 plfo_depth2=127 plfo_dst3=69
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+sample sample:0000000000000000000000000000000000000000000000000000000000000002
+element 
+region key=0-127 vel=1-80 root=73 tune=-44.29 level=-11.36 pan=0 element=0 sample=0 loop=6-142
+region key=0-60 vel=1-127 root=57 tune=32.20 level=-6.58 pan=0 element=0 sample=2 loop=272-280
+end
+install 1 1
+route 1 3 0
+sound
+oscairn-sampler-sound/1
+part 
+sample sample:0000000000000000000000000000000000000000000000000000000000000000
+sample sample:0000000000000000000000000000000000000000000000000000000000000001
+sample sample:0000000000000000000000000000000000000000000000000000000000000002
+element ampeg_keytime=-44 amp_scaling_key4=58 amp_keyfollow=-58 pitcheg_decay2=39 fil_distance=-85 fileg_decay1=34 fileg_release=28 fileg_release_level=121 keyon_delay=37 half_damper_time=114 eq_freq1=499 plfo_ratio1=81 pan_random=31 fil_type=21 fil_cutoff=612 fil_resonance=123 ampeg_decay2_level=71
+region key=0-127 vel=1-127 root=60 tune=38.27 level=-6.21 pan=0 element=0 sample=0 loop=107-123
+region key=0-127 vel=1-127 root=57 tune=45.13 level=-10.96 pan=-50 element=0 sample=2 loop=45-168
+region key=0-60 vel=1-127 root=68 tune=-18.81 level=-7.91 pan=-50 element=0 sample=1 loop=4710-4812
+end
+install 2 2
+route 2 8 1
+buses apart
+seg 12 0
+on 2 0 1 75 0.7028
+seg 116 12
+block
+seg 60 0
+off 2
+seg 68 60
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 87 0
+on 35 2 1 49 0.9227
+seg 41 87
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+off 35
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 63 0
+control 0 17 0.4040
+seg 65 63
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 75 0
+volume 6 0.6845
+seg 53 75
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 43 0
+on 8 2 0 86 0.9850
+seg 85 43
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 90 0
+on 25 2 0 52 0.1890
+seg 38 90
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
+seg 128 0
+block
