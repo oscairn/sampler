@@ -149,7 +149,7 @@ fn sound_format_v1() {
     a.elements[0][Param::Fine] = 64 - 1; // 98.4375 cents: 98
     let b = a.expand(&wd).unwrap();
     assert!(b.regions.len() == 2 && b.regions[1].keys.1 == 30 && b.regions[1].tune == 500 + 9800);
-    // more than 1,024 regions
+    // more than 1,024 regions now expands (up to 4,096); more than 4,096 is refused
     let many: Vec<KeyBank> = (0..1025u32)
         .map(|i| {
             let v = (1 + i % 127) as u8;
@@ -161,8 +161,26 @@ fn sound_format_v1() {
     a.elements[0][Param::KeyHi] = 127;
     a.regions.clear();
     a.elements[1][Param::Waveform] = 1; // both elements on it: 2,050 regions
+    let expanded = a.expand(&big).unwrap();
+    assert_eq!(expanded.regions.len(), 2050);
+    // round-trip a sound with >1,024 regions and samples through blob and text
+    let mut wide = SoundData::default();
+    wide.elements.push(oscairn_sample_voice::params::Element::default());
+    for i in 0..2048u16 {
+        wide.samples.push(format!("s{i}.osp").into_bytes());
+        wide.regions.push(oscairn_sample_voice::sound::Region { sample: i, ..Default::default() });
+    }
+    let wide_blob = wide.to_blob();
+    assert_eq!(SoundData::from_blob(&wide_blob).unwrap(), wide);
+    assert_eq!(SoundData::from_text(wide.to_text().as_bytes()).unwrap(), wide);
+    // 5 elements on the 1,025-bank waveform: 5,125 > 4,096 regions -> refused
+    for _ in 0..3 {
+        let mut el = oscairn_sample_voice::params::Element::default();
+        el[Param::Waveform] = 1;
+        a.elements.push(el);
+    }
     let err = a.expand(&big).err().unwrap();
-    assert!(err.contains("1024"), "{err}");
+    assert!(err.contains("4096"), "{err}");
 }
 
 #[test]

@@ -33,7 +33,7 @@ What the engine plays of the reference's sample engine today, in short. The para
 
 | Area | Played today | Not yet (reported, not approximated) |
 |---|---|---|
-| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 73 elements | regions or samples past 1024; host rates of 88.2 kHz and above 132.3 kHz |
+| Samples and regions | 16-bit PCM, mono and stereo, any source rate; forward loops; regions stream from sample packs; 8-tap interpolation; waveforms expanded into regions (sound format v1); key and velocity limits, with the element's velocity cross fade; coarse and fine tune; region level and pan; up to 73 elements and 4,096 regions/samples | regions or samples past 4,096; host rates of 88.2 kHz and above 132.3 kHz |
 | Element selection | trigger modes normal, key-off, cycle, random and the switch modes; element groups; key-on delay time and tempo-synced note length | legato trigger mode (`xa_control=1`) |
 | Filter | all types 0 to 21 (including single/dual band-pass, notch, dual low/high-pass, low+band-pass, 9/18 thru, and 21 flat with element EQ); cutoff, resonance, gain, key follow, velocity sensitivities, high-pass cutoff in types 4 and 5, dual filter `fil_distance` (`75 * distance` cents), cutoff scaling break points | - |
 | Envelopes | amplitude, filter and pitch envelopes with their velocity and key time laws; half damper | - |
@@ -183,7 +183,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box destination 379 (`boxN_dst=379`) | 14 | 14 | yes | host/external: VCM Rotary Parameter 3 / Speed Control (377-400 are host effect parameters) |
 | controller box source 20 (`boxN_src=20`) | 13 | 20 | yes | read: the host sends the motion sequence lane as `motion3`; at 0, a lane that is off, it plays as the reference (acceptance (z)); a running lane needs the host; core test `motion_lane_sources` |
 | Key Controller Set 2 | 13 | 17 | yes | done: `key_box2_*`, `key_box_sw2`; core test `key_controller_sets` |
-| Regions or samples past 1024 | 10 | 10 | yes | open |
+| Regions or samples past 1024 | 10 | 10 | yes | done in the format and the engine, up to 4,096 regions and samples; the converter still leaves out those past 1,024; core test `sound_format_v1` |
 | controller box curve 19 (`boxN_curve=19`) | 9 | 28 | yes | partly done (0.9.11): parameters 0, 1, 2 measured; not counted again |
 | filter type 17 (`fil_type=17`) | 9 | 9 | yes | open |
 | controller box destination 70 (`boxN_dst=70`) | 8 | 9 | yes | done: Element PEG Hold Time, raw index steps (span 128), read at note-on; measured on reference (acceptance l); core test `peg_feg_time_box_dests` |
