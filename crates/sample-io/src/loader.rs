@@ -14,6 +14,7 @@ use std::time::Instant;
 use oscairn_sample_voice::playback::view::{Loop, GUARD_POST, GUARD_PRE, OVERREAD};
 use oscairn_sample_voice::playback::SampleView;
 use oscairn_sample_voice::sound::{parse_id, KeyBank, Region, SoundData, WaveformData};
+use samplepack::pack::MAX_PACK;
 use samplepack::waveform::{Waveform, MAX_BYTES};
 
 use crate::lock;
@@ -369,7 +370,7 @@ fn keep(r: &Region, sample: usize, record: &Record, whole: bool, buffers: &mut B
 }
 
 /// Reads the buffers no other sound had, after a second read-ahead batch for what lies past the windows, in ascending
-/// order.
+/// order. A buffer larger than the largest pack is refused: a pack of a few MB can state billions of frames.
 fn read_missing(d: &SoundData, records: &[Record], buffers: &mut Buffers) -> Result<(), String> {
     let mut missing: Vec<_> = buffers.made.iter_mut().filter(|(.., pcm)| pcm.is_none()).collect();
     missing.sort_by(|(a, ..), (b, ..)| a.cmp(b));
@@ -380,7 +381,11 @@ fn read_missing(d: &SoundData, records: &[Record], buffers: &mut Buffers) -> Res
     for (span, sample, pcm) in missing {
         let record = &records[*sample];
         let c = record.info().channels as usize;
-        let mut buffer = vec![0; (span.pre + span.count + span.post) as usize * c];
+        let frames = u64::from(span.pre) + u64::from(span.count) + u64::from(span.post);
+        if frames * c as u64 * 2 > MAX_PACK as u64 {
+            return Err(format!("{}: too long to keep in memory", name(&d.samples[*sample])));
+        }
+        let mut buffer = vec![0; frames as usize * c];
         let frames = &mut buffer[span.pre as usize * c..][..span.count as usize * c];
         record
             .read(span.from, frames, &mut decoder)
