@@ -134,7 +134,9 @@ fn filter_types() {
         (16, 512, 0, 446), (16, 640, 0, 1175), (16, 768, 0, 2816), (16, 512, 32, 446), (16, 512, 64, 446), (16, 512, 96, 446),
     ];
     let mut bad = Vec::new();
-    for (ty, cutoff, res, hz) in points {
+    // the same sections at every host rate (the allpass above 44.1 kHz)
+    let rates = [44100.0, 48000.0, 88200.0, 96000.0, 176400.0, 192000.0];
+    for (sr, (ty, cutoff, res, hz)) in rates.into_iter().flat_map(|sr| points.map(|p| (sr, p))) {
         let (q_hz, h) = (f64::from(hz), f64::from(laws::filter_cutoff_hz(cutoff, 0.0)));
         let d = f64::from(laws::filter_damping(res));
         let want = match ty {
@@ -155,14 +157,17 @@ fn filter_types() {
             _ => section_db(q_hz, h, d, 3) + 6.02, // 16: the same twice the amplitude (+6 dB)
         };
         let el = format!("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type={ty} fil_cutoff={cutoff} fil_resonance={res}");
-        let mut tone = Rig::with(&el, sine(44100, q_hz, 44100.0, 16384.0), 1, 44100.0, Some("0-44100"), 44100.0, "");
+        let mut tone = Rig::with(&el, sine(44100, q_hz, 44100.0, 16384.0), 1, 44100.0, Some("0-44100"), sr, "");
         tone.engine.set_interpolation(Interpolation::Hermite);
         tone.engine.note_on(0, 0, 0, 60, 1.0);
-        let x = tone.run(44100);
+        let n = sr as usize;
+        let x = tone.run(n);
         let got = 20.0
-            * (rms_of(&x, 22050, 44100) / (16384.0 * unit() * f64::from(laws::filter_gain(230)) / 2f64.sqrt())).log10();
+            * (rms_of(&x, n / 2, n) / (16384.0 * unit() * f64::from(laws::filter_gain(230)) / 2f64.sqrt())).log10();
         if (got - want).abs() > 0.3 {
-            bad.push(format!("type {ty} cutoff {cutoff} resonance {res} at {hz} Hz: {got:.2} dB, want {want:.2}"));
+            bad.push(format!(
+                "{sr}: type {ty} cutoff {cutoff} resonance {res} at {hz} Hz: {got:.2} dB, want {want:.2}"
+            ));
         }
     }
     none(&bad);
@@ -251,6 +256,37 @@ fn filter_types() {
         }
     }
     none(&bad);
+}
+
+// The cutoff in Hz is the same at every host rate: the frequency where type 1 without resonance has fallen 12 dB, found by
+// tones, against the sections' own response.
+#[test]
+fn cutoff_at_high_rates() {
+    // where a falling response crosses -12 dB, in Hz
+    let crossing = |db: &dyn Fn(f64) -> f64, h: f64| {
+        let (mut lo, mut hi) = (h / 8.0, h * 8.0);
+        for _ in 0..14 {
+            let mid = (lo * hi).sqrt();
+            *(if db(mid) > -12.0 { &mut lo } else { &mut hi }) = mid;
+        }
+        (lo * hi).sqrt()
+    };
+    for sr in [48000.0, 88200.0, 96000.0, 176400.0, 192000.0] {
+        for cutoff in [512, 640, 704] {
+            let h = f64::from(laws::filter_cutoff_hz(cutoff, 0.0));
+            let d = f64::from(laws::filter_damping(0));
+            let want = crossing(&|hz| section_db(hz, h, d, 0) + section_db(hz, h, 1.0, 0), h);
+            let el = format!("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type=1 fil_cutoff={cutoff} fil_resonance=0");
+            let level = |hz: f64| {
+                let mut r = Rig::with(&el, sine(22050, hz, 44100.0, 16384.0), 1, 44100.0, None, sr, "");
+                r.engine.note_on(0, 0, 0, 60, 1.0);
+                let n = (sr * 0.4) as usize;
+                let full = 16384.0 * unit() * f64::from(laws::filter_gain(230)) / 2f64.sqrt();
+                20.0 * (rms_of(&r.run(n), n / 2, n) / full).log10()
+            };
+            near!(1200.0 * (crossing(&level, h) / want).log2(), 0.0, 15.0);
+        }
+    }
 }
 
 #[test]

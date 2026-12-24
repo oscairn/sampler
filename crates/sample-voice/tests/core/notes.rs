@@ -2,7 +2,7 @@
 //! Notes: triggers, releases, the pedal, rates and the floating-point environment.
 use oscairn_sample_voice::{laws, measured};
 
-use crate::rig::{constant, unit, Rig};
+use crate::rig::{constant, sine, unit, Rig};
 
 // Key-off elements (element trigger mode 2) start when the note ends, at the note's key and velocity, and
 // release 2.0 s after they start (the fork's K42).
@@ -543,4 +543,39 @@ fn part_offsets() {
     ));
     assert!(offset == written);
     assert!(offset != plain);
+}
+
+// A slot cut for a new note: what it would have played next fades over 16 frames, whatever its filter, also when another
+// is cut while that fade runs.
+#[test]
+fn cut_fades() {
+    let step = |o: &[f32]| (1..o.len() / 2).map(|i| (o[2 * i] - o[2 * i - 2]).abs()).fold(0.0, f32::max);
+    for ty in 0..=20 {
+        for sr in [44100.0, 48000.0, 192000.0] {
+            let el = format!("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fileg_depth=0 fil_type={ty} fil_cutoff=512 fil_resonance=32 eq_type=3");
+            let source = sine(44100, 330.0, 44100.0, 16384.0); // beside the notches
+            let mut r = Rig::with(&el, source, 1, 44100.0, Some("0-44100"), sr, "");
+            r.engine.note_on(0, 0, 0, 60, 1.0);
+            r.engine.note_on(1, 0, 0, 60, 1.0);
+            r.run(4096);
+            let mut held = r.run_with(1024, 1, &[]);
+            let peak = held.iter().fold(0.0, |m: f32, x| m.max(x.abs()));
+            assert!(peak > 1e-3, "type {ty}");
+            // on to a crest, where a cut without a fade steps the most
+            while held[held.len() - 2] < 0.95 * peak {
+                held.extend(r.run_with(1, 1, &[]));
+            }
+            let from = held.len() - 2;
+            r.engine.cut(0);
+            assert!(!r.engine.voice(0).sounding && r.engine.voice(1).sounding);
+            held.extend(r.run_with(5, 1, &[]));
+            r.engine.cut(1);
+            held.extend(r.run_with(24, 1, &[]));
+            // two fades of half the crest each, over the tone's own steps
+            let most = step(&held[..from]) + peak / 16.0;
+            assert!(step(&held[from..]) <= 1.1 * most, "type {ty} at {sr}: {} of {peak}", step(&held[from..]));
+            assert!(held[from + 2 * (1 + 5 + 16)..].iter().all(|x| *x == 0.0), "type {ty}");
+            assert!(r.engine.idle());
+        }
+    }
 }

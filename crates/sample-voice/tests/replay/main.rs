@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The engine against the C++ one it was ported from (0.12.1): random sounds, notes, controllers, parameters, models and
 //! streams, each script played by both. `scripts/<n>.f32` is what the C++ engine played (built without fused
-//! multiply-adds; every eighth frame).
+//! multiply-adds; every eighth frame), but for 1013's: that is this engine's, since 88.2 kHz has its own filter sections
+//! (the C++ engine played the 44.1 kHz ones there; the two were the same until then).
 mod script;
 
 /// Of a value, or of full scale when it is less. (The C++ engine's own vector and scalar builds differ by up to 7e-6 here.)

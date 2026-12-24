@@ -44,7 +44,7 @@ impl Counters {
     }
 }
 
-/// The tail of voices stolen from a full pool, a fade over one control step's frames.
+/// The tail of voices cut for new ones, a fade over one control step's frames.
 #[derive(Default)]
 struct Tail {
     buses: [[[f32; SUB]; 2]; OUTPUTS],
@@ -360,6 +360,16 @@ impl Engine {
         frames
     }
 
+    /// Ends the slot's note for a new one: its layers' last levels fade over 16 frames, and the slot is free at once.
+    pub fn cut(&mut self, voice: usize) {
+        for k in 0..self.playing(voice).map_or(0, |s| s.layers.len()) {
+            if let Some((pool, i)) = self.layer(voice, k) {
+                self.leave_tail(pool, i);
+            }
+        }
+        self.kill(voice);
+    }
+
     /// Ends the slot's note now.
     pub fn kill(&mut self, voice: usize) {
         if voice >= MAX_VOICES {
@@ -394,21 +404,35 @@ impl Engine {
             a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then((a.2, a.3).cmp(&(b.2, b.3)))
         });
         let Some(i) = least else { return };
-        let v = &p.voices[i];
-        if let Some(x) = v.reader.peek(p.heads.position(i)).filter(|_| !v.fresh && !v.reader.ended()) {
-            let now = [0, 1].map(|side| x[side] * p.rows.g[i] * p.rows.gain[side][i]);
-            if now != [0.0; 2] {
-                for (tail, now) in self.tail.buses[usize::from(v.bus)].iter_mut().zip(now) {
-                    for (s, y) in tail.iter_mut().enumerate() {
-                        *y += now * (SUB - s - 1) as f32 / SUB as f32;
-                    }
-                }
-                self.tail.left = SUB;
-            }
-        }
+        self.leave_tail(pool, i);
+        let v = &self.pools[pool].voices[i];
         self.cx.slots[usize::from(v.slot)].drop_layer(Layer { pool: pool as u8, id: v.id });
         self.pools.free(pool, i, &mut self.cx.streams);
         self.count_skipped();
+    }
+
+    /// Fades what a voice about to end would play next over 16 frames.
+    fn leave_tail(&mut self, pool: usize, i: usize) {
+        let p = &self.pools[pool];
+        let v = &p.voices[i];
+        if v.fresh {
+            return;
+        }
+        // past its source's end the filter still rings
+        let x = v.reader.peek(p.heads.position(i)).filter(|_| !v.reader.ended()).unwrap_or_default();
+        let now = kernels::next_frame(p, i, x.map(|x| x * p.rows.g[i]));
+        if now == [0.0; 2] {
+            return;
+        }
+        // a tail part way through goes on from where it is
+        let played = SUB - self.tail.left;
+        self.tail.buses.iter_mut().flatten().for_each(|t| t.rotate_left(played));
+        self.tail.left = SUB;
+        for (tail, now) in self.tail.buses[usize::from(v.bus)].iter_mut().zip(now) {
+            for (s, y) in tail.iter_mut().enumerate() {
+                *y += now * (SUB - s - 1) as f32 / SUB as f32;
+            }
+        }
     }
 
     // ---- controllers ----
