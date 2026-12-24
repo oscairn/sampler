@@ -204,7 +204,7 @@ What stays in memory, per region (frames from the region's start):
   costs more than the largest window). A looping voice then streams the frames between its head and
   the loop once, and from its first pass on reads only memory: its stream goes back to the pool;
 - regions whose record uses blocks other than 256, 512 or 1,024 frames are decoded whole
-  (the host's packer writes 1,024).
+  (the host's packer writes 1,024); one that would take more than 1 GiB, the largest pack, is refused.
 
 What stays in memory is shared by every sound of the process that plays the same frames of the same
 record (a waveform used by many sounds keeps one copy of each head and loop body); `oscairn.memory`
