@@ -699,7 +699,7 @@ fn sizes() -> Result<()> {
         2 * plan::FILTERS
     );
     let (engine, all) = (size_of::<Engine>(), Engine::heap_bytes());
-    println!("engine {engine} bytes, pools {} bytes, streams {POOL_BYTES} bytes", all - POOL_BYTES);
+    println!("engine {engine} bytes, slots and pools {} bytes, streams {POOL_BYTES} bytes", all - POOL_BYTES);
     Ok(())
 }
 

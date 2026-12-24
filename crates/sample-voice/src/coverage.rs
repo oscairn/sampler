@@ -7,7 +7,7 @@ use crate::boxes::{self, Curve};
 use crate::lfo;
 use crate::params::{Param, Part, BOXES, KEY_BOXES};
 use crate::plan::Filter;
-use crate::sound::SoundData;
+use crate::sound::{Region, SoundData, MAX_ELEMENTS};
 use crate::MAX_LAYERS;
 
 /// What a gap is about.
@@ -26,12 +26,35 @@ pub struct Gap {
     pub why: &'static str,
 }
 
-/// The most regions a note may start.
+/// The most regions a note may start: every covering region of the other elements, and of each group's cycle and
+/// random elements one element's (a note plays one of each; note.rs, `select`). Only a region's lowest key and velocity
+/// can add one.
 fn most_layers(d: &SoundData) -> usize {
+    let lowest = |of: fn(&Region) -> i32| {
+        let mut all: Vec<i32> = d.regions.iter().map(of).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let velocities = lowest(|r| i32::from(r.velocities.0).max(1));
     let mut most = 0;
-    for key in 0..128 {
-        for velocity in 1..128 {
-            most = most.max(d.regions.iter().filter(|r| r.covers(key, velocity)).count());
+    for key in lowest(|r| i32::from(r.keys.0)) {
+        for &velocity in &velocities {
+            let mut of = [0usize; MAX_ELEMENTS];
+            for r in d.regions.iter().filter(|r| r.covers(key, velocity)) {
+                of[usize::from(r.element).min(MAX_ELEMENTS - 1)] += 1;
+            }
+            let (mut sum, mut one) = (0, [[0usize; 2]; 8]);
+            for (e, &n) in d.elements.iter().zip(&of) {
+                match e[Param::TriggerMode] {
+                    m @ 3..=4 => {
+                        let one = &mut one[(e[Param::ElementGroup] - 1).clamp(0, 7) as usize][m as usize - 3];
+                        *one = n.max(*one);
+                    }
+                    _ => sum += n,
+                }
+            }
+            most = most.max(sum + one.as_flattened().iter().sum::<usize>());
         }
         if most > MAX_LAYERS {
             break;

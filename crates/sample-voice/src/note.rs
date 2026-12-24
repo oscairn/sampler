@@ -411,7 +411,7 @@ impl Engine {
             }
             let cx = &mut self.cx;
             let slot = &mut cx.slots[voice];
-            if slot.layers.len() >= MAX_LAYERS {
+            if slot.layers.len() + slot.pending.len() >= MAX_LAYERS {
                 self.count_skipped();
                 continue;
             }
@@ -425,7 +425,7 @@ impl Engine {
             if delay <= 0 {
                 let side = slot.other_side;
                 self.start_layer(voice, &s, i, side);
-            } else if slot.layers.len() + slot.pending.len() < MAX_LAYERS {
+            } else {
                 slot.pending.push(Pending { region: i as u16, at: cx.clock + delay });
             }
         }

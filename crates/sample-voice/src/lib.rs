@@ -52,7 +52,7 @@ pub const MAX_VOICES: usize = 64;
 /// Sound slots.
 pub const MAX_SOUNDS: usize = 8;
 /// Regions a note may start.
-pub const MAX_LAYERS: usize = 16;
+pub const MAX_LAYERS: usize = 40;
 /// Element voices of one plan.
 pub const POOL_VOICES: usize = 128;
 /// Frames between control steps, from each block's start.
