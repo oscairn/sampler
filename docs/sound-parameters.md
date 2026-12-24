@@ -179,6 +179,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 164 | `key_box_sw2` | 0..1 | 1 | Key Controller Set 2 Switch |
 | 165 | `key_box_sw3` | 0..1 | 1 | Key Controller Set 3 Switch |
 | 166 | `key_box_sw4` | 0..1 | 1 | Key Controller Set 4 Switch |
+| 167 | `pan_random_shape` | 0..5 | 0 | Random Pan Shape (not a reference parameter: 0 the reference, 1 even, 2 centre, 3 edge, 4 bias left, 5 bias right) |
 
 ## Part parameters
 

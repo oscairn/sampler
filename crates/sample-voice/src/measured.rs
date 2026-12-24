@@ -213,6 +213,35 @@ pub fn random_pan_steps(depth: i32, draw: u8) -> i32 {
     0 // every distribution's weights sum to 256: not reached
 }
 
+/// Raw pan steps of a random pan shape other than the reference's (`pan_random_shape` 1-5): over the reference
+/// distribution's reach at the depth, from two 16-bit uniform draws `a` and `b`.
+pub fn shaped_pan_steps(depth: i32, shape: i32, a: u32, b: u32) -> i32 {
+    if depth <= 0 {
+        return 0;
+    }
+    let weight = &pan_draw::WEIGHT[usize::from(pan_draw::ROW[depth.min(127) as usize])];
+    let w = weight.iter().rposition(|&x| x != 0).unwrap_or(0) as i32;
+    let n = 2 * w + 1;
+    // a magnitude 0..=w from 15 bits, its sign from the 16th
+    let signed = |m: u32| {
+        let k = ((m * (w as u32 + 1)) >> 15) as i32;
+        if a & 0x8000 != 0 {
+            -k
+        } else {
+            k
+        }
+    };
+    let (lo, hi) = (a.min(b), a.max(b));
+    match shape {
+        1 => ((a * n as u32) >> 16) as i32 - w,
+        2 => signed((a & 0x7fff).min(b & 0x7fff)),
+        3 => signed((a & 0x7fff).max(b & 0x7fff)),
+        4 => ((lo * n as u32) >> 16) as i32 - w,
+        5 => ((hi * n as u32) >> 16) as i32 - w,
+        _ => 0,
+    }
+}
+
 /// Raw pan steps of the alternate pan depth (-64..63; +63 moves 64), on the parameter's side or the other
 /// (docs/acceptance.md (v)).
 pub fn alternate_pan_steps(depth: i32, other_side: bool) -> i32 {
