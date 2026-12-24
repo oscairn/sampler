@@ -190,7 +190,7 @@ To write this format instead of SFZ for element parts:
 - the part LFO raw (`plfo_wave`, `plfo_speed`, `plfo_phase`, `plfo_tempo_sync`, `plfo_tempo_speed`, `plfo_delay`, `plfo_fade_in`,
   `plfo_hold`, `plfo_fade_out`, `plfo_keyon_reset`, `plfo_dst1`-`3` (the reference's LFO destination number),
   `plfo_depth1`-`3`, `plfo_user_cycle`, `plfo_user_slope`, `plfo_user_step1`-`16` (as displayed, -64..+63),
-  `plfo_random_speed`) and each element's `plfo_box_sw1`-`3`, `plfo_ratio1`-`3` and `plfo_phase_offset` (0-5);
+  `plfo_random_speed`, `plfo_loop`) and each element's `plfo_box_sw1`-`3`, `plfo_ratio1`-`3` and `plfo_phase_offset` (0-5);
 - the part's cutoff, resonance and filter envelope depth offsets raw as displayed (`part_cutoff`, `part_resonance`,
   `part_feg_depth`, -64..+63): the engine applies them (8, 2 and 2 steps a unit); do not fold them into the elements;
 - the samples as references relative to the base it gives the sound (the asset library's folder).
