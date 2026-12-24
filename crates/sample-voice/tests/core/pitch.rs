@@ -154,6 +154,77 @@ fn single_retrigger() {
     none(&bad);
 }
 
+// Random pan shape (#44, not a reference parameter): each shape stays within the reference distribution's reach at the
+// depth, with its own lean; shape 0 is the reference's law, bit for bit.
+#[test]
+fn random_pan_shape() {
+    for (depth, reach) in [(1, 1), (16, 11), (64, 37), (127, 63)] {
+        let mut hist = [[0u32; 127]; 6];
+        for i in 0..256u32 {
+            for j in 0..256u32 {
+                let (a, b) = (i * 256 + (j * 97) % 256, j * 256 + (i * 89) % 256);
+                for (shape, h) in hist.iter_mut().enumerate().skip(1) {
+                    let o = measured::shaped_pan_steps(depth, shape as i32, a, b);
+                    assert!(o.abs() <= reach, "shape {shape} depth {depth}: {o}");
+                    h[(o + 63) as usize] += 1;
+                }
+            }
+        }
+        let mean = |h: &[u32; 127]| (0..127).map(|k| f64::from(h[k]) * (k as f64 - 63.0)).sum::<f64>() / 65536.0;
+        let at = |h: &[u32; 127], k: i32| h[(k + 63) as usize];
+        // both ends reached
+        for h in &hist[1..] {
+            assert!(at(h, -reach) + at(h, reach) > 0);
+        }
+        let r = reach as f64;
+        assert!(mean(&hist[1]).abs() < 0.02 * r && mean(&hist[2]).abs() < 0.02 * r && mean(&hist[3]).abs() < 0.02 * r);
+        if reach > 1 {
+            // even: flat; centre: the middle over the edges; edge: the edges over the middle
+            let (lo, hi) =
+                (-reach..=reach).map(|k| at(&hist[1], k)).fold((u32::MAX, 0), |(l, h), c| (l.min(c), h.max(c)));
+            assert!(f64::from(hi) < 1.1 * f64::from(lo));
+            assert!(at(&hist[2], 0) > 4 * at(&hist[2], reach) && at(&hist[3], reach) > 4 * at(&hist[3], 1));
+        }
+        // bias left and right: mirrored leans of a third of the reach
+        assert!(mean(&hist[4]) < -0.3 * r && mean(&hist[5]) > 0.3 * r);
+        assert!((mean(&hist[4]) + mean(&hist[5])).abs() < 0.02 * r);
+    }
+    assert!((1..=5).all(|shape| measured::shaped_pan_steps(0, shape, 1234, 50000) == 0));
+    // through the engine at depth 127, centred: a pan_random_shape=0 sound renders as one without it; over 64 notes the
+    // reference leans left, even balances, the biases lean their way
+    let sides = |shape: &str| {
+        let mut r = Rig::with(
+            &format!("ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=0 pan_random=127 {shape}"),
+            sine(44100, 441.0, 44100.0, 16384.0),
+            1,
+            44100.0,
+            Some("0-44100"),
+            44100.0,
+            "",
+        );
+        let (mut out, mut left, mut right) = (Vec::new(), 0, 0);
+        for _ in 0..64 {
+            r.engine.note_on(0, 0, 0, 60, 1.0);
+            let o = r.run(256);
+            let l: f64 = o.iter().step_by(2).map(|&x| f64::from(x).powi(2)).sum();
+            let rr: f64 = o.iter().skip(1).step_by(2).map(|&x| f64::from(x).powi(2)).sum();
+            left += i32::from(l > rr * 1.01);
+            right += i32::from(rr > l * 1.01);
+            r.engine.note_off(0);
+            out.extend(o);
+            out.extend(r.run(64));
+        }
+        (out, left, right)
+    };
+    let reference = sides("");
+    assert!(sides("pan_random_shape=0").0 == reference.0);
+    assert!(reference.1 > 3 * reference.2);
+    let even = sides("pan_random_shape=1");
+    assert!((even.1 - even.2).abs() < 16, "{} {}", even.1, even.2);
+    let (left, right) = (sides("pan_random_shape=4"), sides("pan_random_shape=5"));
+    assert!(left.1 > 2 * left.2 && right.2 > 2 * right.1, "{} {} {} {}", left.1, left.2, right.1, right.2);
+}
+
 // Random pan depth (the reference's law, docs/acceptance.md (u)): whole raw pan steps from the depth's distribution, the
 // draw a byte of the reference's 8-bit generator (two steps an element voice, the first the draw), added to the element's
 // pan and the key bank's before the balance law.
