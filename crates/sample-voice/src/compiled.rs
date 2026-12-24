@@ -243,13 +243,18 @@ impl Compiled {
             audio.push((view, plan));
         }
         // the costliest note: every region it starts
-        let mut note_cost = 0f64;
-        for key in 0..128 {
-            for velocity in (1..128).step_by(6) {
-                let layers = d.regions.iter().zip(&audio).filter(|(r, _)| r.covers(key, velocity));
-                note_cost = note_cost.max(layers.map(|(_, (_, plan))| plan.voice_cost(Interpolation::Sinc)).sum());
+        // keys 0..127 by velocities 1, 7, .. 127; each region adds to the cells it covers (not every cell scanning every
+        // region: that was most of a large sound's compile, #30)
+        let mut cells = [[0f64; 22]; 128];
+        for (r, (_, plan)) in d.regions.iter().zip(&audio) {
+            let cost = plan.voice_cost(Interpolation::Sinc);
+            let (keys, vel) = (r.keys, r.velocities);
+            let velocities = usize::from(vel.0.max(1) + 4) / 6..=usize::from(vel.1.min(127).saturating_sub(1)) / 6;
+            for row in cells.iter_mut().take(usize::from(keys.1) + 1).skip(usize::from(keys.0)) {
+                row.iter_mut().take(velocities.end() + 1).skip(*velocities.start()).for_each(|c| *c += cost);
             }
         }
+        let note_cost = cells.iter().flatten().fold(0f64, |m, &c| m.max(c));
         let boxes = controller_boxes(d);
         let boxed = boxes.iter().fold(0, |m, b| m | 1 << b.dest as u32);
         let on = |dest: Dest| boxes.iter().any(|b| b.dest == dest);
