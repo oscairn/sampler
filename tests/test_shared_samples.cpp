@@ -225,16 +225,16 @@ TEST(declared_context_bytes_cover_a_duplicate_context) {
     }
 }
 
-// A waveform file of `count` key banks, each on four keys of its own, all playing the tone from frame `first` + the bank's
-// number (so every bank has a buffer of its own), installed as <id>.owf in the test library.
+// A waveform file of `count` key banks (up to 64), each on two keys of its own, all playing the tone from frame `first` +
+// the bank's number (so every bank has a buffer of its own), installed as <id>.owf in the test library.
 static std::string writeBanks(const char* tone, int count, uint32_t first) {
     uint8_t id[32];
     for (int k = 0; k < 32; ++k) id[k] = uint8_t(std::stoi(g_tones.at(tone).id.substr(2 * k, 2), nullptr, 16));
     std::vector<sp_key_bank> banks(count);
     for (int i = 0; i < count; ++i) {
         banks[i] = {};
-        banks[i].key_lo = uint8_t(4 * i); banks[i].key_hi = uint8_t(4 * i + 3); banks[i].vel_lo = 1; banks[i].vel_hi = 127;
-        banks[i].root = uint8_t(4 * i); banks[i].start = first + uint32_t(i);
+        banks[i].key_lo = uint8_t(2 * i); banks[i].key_hi = uint8_t(2 * i + 1); banks[i].vel_lo = 1; banks[i].vel_hi = 127;
+        banks[i].root = uint8_t(2 * i); banks[i].start = first + uint32_t(i);
     }
     std::vector<uint8_t> file(20 + 72 * size_t(count));
     size_t n = 0;
@@ -247,18 +247,18 @@ static std::string writeBanks(const char* tone, int count, uint32_t first) {
     return hex;
 }
 
-// The same at the format's maxima: 73 elements and 1,024 regions with a sample reference each, and the same through 32
-// waveforms of 32 key banks (expanded to 1,024 regions). Each region has a buffer of its own where the format lets it.
+// The same at the format's maxima: 73 elements and 4,096 regions with a sample reference each, and the same through 64
+// waveforms of 64 key banks (expanded to 4,096 regions). Each region has a buffer of its own where the format lets it.
 TEST(declared_context_bytes_cover_a_duplicate_context_of_a_largest_sound) {
     std::string plain = "oscairn-sampler-sound/0\n";
-    for (int i = 0; i < 1024; ++i) plain += "sample stereo.osp\n";
+    for (int i = 0; i < 4096; ++i) plain += "sample stereo.osp\n";
     for (int e = 0; e < 73; ++e) plain += "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=50\n";
-    for (int i = 0; i < 1024; ++i)
+    for (int i = 0; i < 4096; ++i)
         plain += "region key=0-127 root=60 element=" + std::to_string(i % 73) + " sample=" + std::to_string(i) +
                  " loop=" + std::to_string(5000 + i) + "-" + std::to_string(5200 + i) + "\n";
     std::string expanded = "oscairn-sampler-sound/1\n", elements;
-    for (int w = 0; w < 32; ++w) {
-        const std::string wf = writeBanks("short", 32, uint32_t(32 * w));
+    for (int w = 0; w < 64; ++w) {
+        const std::string wf = writeBanks("stereo", 64, uint32_t(64 * w));
         CHECK(!wf.empty());
         expanded += "waveform " + wf + "\n";
         elements += "element ampeg_decay1=127 ampeg_decay2=127 ampeg_release=5 waveform=" + std::to_string(w + 1) + "\n";

@@ -30,7 +30,7 @@ semitones; 0) and `fine` (-64 to +63, raw; 0). The element's level and pan stay 
 `amp_pan`.
 
 Validation refuses: a wrong magic, version, flags or size, a CRC mismatch, counts above the limits
-(1024 samples, 73 elements, 1024 regions, 73 waveforms), no element, a part
+(4096 samples, 73 elements, 4096 regions, 73 waveforms; version 0.13.2 and older refuse more than 1024 samples or regions), no element, a part
 or element value outside its range, element indices out of order or unknown, a bad reference, a region
 with a bad range, root, tune (±12,000 cents), level (-144 to +48 dB), pan, element or sample index, a
 loop with start not below end, loop points without a loop, non-zero reserved bytes, trailing bytes; an
@@ -116,7 +116,7 @@ most one region:
 - level, pan, loop, loop points, start and end: b's;
 - an empty key or velocity range gives no region.
 
-A sound whose regions would then exceed 1,024 is refused, as is a key bank whose transpose or tune would
+A sound whose regions would then exceed 4,096 is refused, as is a key bank whose transpose or tune would
 leave its range. Key banks may overlap: a key two banks both reach belongs to the later bank in the
 waveform's canonical order (the earlier bank's range ends one key below the later bank's start), so a note
 starts one region per key, up to the core's 16 regions a note may start; the coverage report names a sound
