@@ -22,10 +22,10 @@ use crate::params::{Element, Param, Part, PartValues, PARAMS, PARAM_COUNT, PARTS
 use oscairn_sample_playback::view::Loop;
 
 pub const FORMAT_VERSION: u16 = 1;
-pub const MAX_SAMPLES: usize = 1024;
+pub const MAX_SAMPLES: usize = 4096;
 /// A drum kit's keys (C0..C6), and any other sound's limit too.
 pub const MAX_ELEMENTS: usize = 73;
-pub const MAX_REGIONS: usize = 1024;
+pub const MAX_REGIONS: usize = 4096;
 pub const MAX_WAVEFORMS: usize = MAX_ELEMENTS;
 pub const MAX_REF_BYTES: usize = 255;
 
