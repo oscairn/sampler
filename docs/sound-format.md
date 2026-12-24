@@ -49,8 +49,7 @@ that key with the measured fade (a straight line in dB, 25 ms per 60 dB; docs/ac
 
 A drum kit is a version 1 sound with the part parameter `drum_kit` = 1 (0, the default, is every other
 sound). Its elements are drum keys, one per key: an element's key is `key_lo` = `key_hi`, a note from 24 to
-96, the reference's 73 keys C0..C6 (research/YamahaMODXRevEng `docs/params/drum-key.md`: key number 00-48,
-C0-C6; `docs/pfm-format.md`: the drum part is `[73] key` blocks). A kit has at most 73 elements; a key
+96, the reference's 73 keys C0..C6. A kit has at most 73 elements; a key
 that is off (the reference's Drum Key Switch) is not written, as the converter drops an element that is
 off. A key plays what any element plays: its regions or its waveform, with up to 73 waveforms in a drum
 kit (one per key when every key carries its own waveform). A sound that is not a kit
