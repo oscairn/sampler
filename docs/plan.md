@@ -18,7 +18,8 @@ sustained pedal run plus repeated 10-note chords; `pcbench dense`).
 | Streams (`STREAMS`) | 128 | 128 (kept) | dense peak 128 (the pool is taken), the I/O thread recycles rings | 2,107,392 bytes |
 
 The refused notes and layers are counted (`Counters::skipped_notes`, read by `pcbench dense`): a note with no slot, a
-layer whose plan's pool is full, a region past a note's 16-layer limit. The sizes are printed by `pcbench sizes`.
+layer whose plan's pool is full, a region past a note's 40-layer limit (`MAX_LAYERS`;
+the stock part that starts most starts 33 a note). The sizes are printed by `pcbench sizes`.
 `pcbench dense` gives a note no slot when all 64 still sound (the shell would take one) and runs no I/O thread, so its
 counts are upper bounds.
 The cost gates (`tools/cost/`) count instructions a block, which the pool's size does not change (the same loops
@@ -207,7 +208,7 @@ Cross Fade, Detune, the filter types and the filter distance (#13), the element 
 | controller box curve 9 (`boxN_curve=9`) | 3 | 3 | yes | done (0.9.10): parameter 0 measured; counted again, 0 parts |
 | controller box destination 381 (`boxN_dst=381`) | 3 | 3 | yes | open |
 | controller box destination 385 (`boxN_dst=385`) | 3 | 3 | yes | open |
-| region (`region`) | 3 | 3 | yes | open |
+| region (`region`) | 3 | 3 | yes | done: a note starts up to 40 regions (the stock part that starts most starts 33), and the report counts one Cycle and one Random element a group; core tests `layer_limit_counts_what_a_note_starts`, `skipped_notes` |
 | controller box curve 10 (`boxN_curve=10`) | 2 | 2 | yes | partly done (0.9.11): parameters 0 and 12 measured; not counted again |
 | controller box curve 12 (`boxN_curve=12`) | 2 | 2 | yes | open |
 | controller box curve 18 (`boxN_curve=18`) | 2 | 2 | yes | partly done (0.9.10): parameter 4 measured; counted again, 1 part; 0.9.11: parameters 7 and 8 measured, not counted again |

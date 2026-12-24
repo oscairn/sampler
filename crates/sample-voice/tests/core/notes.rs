@@ -221,7 +221,7 @@ fn element_number() {
         }
         near!(20.0 * (lv[1] / lv[0]).log10(), if ty == 18 { -5.625 } else { 0.0 }, 1e-4);
     }
-    // a part of more than 8 elements: numbers up to 32 load, and a note starts up to 16 regions (a sound written before
+    // a part of more than 8 elements: numbers up to 32 load, and a note starts all 20 regions (a sound written before
     // the limits grew loads unchanged: sound_format)
     let mut text = String::from("oscairn-sampler-sound/0\nsample s\n");
     for e in 0..20 {
@@ -233,7 +233,7 @@ fn element_number() {
     let mut r = Rig::text(&text, constant(48000, 4000), 48000.0, 48000.0);
     r.engine.note_on(0, 0, 0, 60, 1.0);
     r.run(256);
-    assert!(r.engine.element_voices() == 16);
+    assert!(r.engine.element_voices() == 20);
 }
 
 // Element selection (the fork's law): cycle per group in element order, random per group about evenly, the switch modes by
