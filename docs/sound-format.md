@@ -119,7 +119,7 @@ most one region:
 A sound whose regions would then exceed 4,096 is refused, as is a key bank whose transpose or tune would
 leave its range. Key banks may overlap: a key two banks both reach belongs to the later bank in the
 waveform's canonical order (the earlier bank's range ends one key below the later bank's start), so a note
-starts one region per key, up to the core's 16 regions a note may start; the coverage report names a sound
+starts one region per key, up to the core's 40 regions a note may start; the coverage report names a sound
 that would exceed it.
 
 A waveform's id resolves through the host's `resolve` on the reference `waveform:<id>` to its file;

@@ -75,10 +75,22 @@ fn skipped_notes() {
     }
     assert!(q.engine.element_voices() as usize == POOL_VOICES);
     assert!(q.engine.counters().skipped_notes() == 0);
-    // 17 regions over every key: a note starts 16 (MAX_LAYERS) and the 17th is counted
+    // one region more than MAX_LAYERS over every key: a note starts MAX_LAYERS and the last is counted
     let many = format!("{head}{}", times(region, MAX_LAYERS + 1));
     let mut m = Rig::text(&many, constant(48000, 16384), 48000.0, 48000.0);
     m.engine.note_on(0, 0, 0, 60, 1.0);
     assert!(m.engine.element_voices() as usize == MAX_LAYERS);
     assert!(m.engine.counters().skipped_notes() == 1);
+    // a region held back by its key-on delay takes one of the places: the last of the others is refused, and the held-back
+    // one still starts when it is due
+    let delayed = format!(
+        "{head}element ampeg_decay1=127 ampeg_decay2=127 keyon_delay=40\nregion key=0-127 root=60 element=1 sample=0\n{}",
+        times(region, MAX_LAYERS)
+    );
+    let mut d = Rig::text(&delayed, constant(96000, 16384), 48000.0, 48000.0);
+    d.engine.note_on(0, 0, 0, 60, 1.0);
+    assert!(d.engine.element_voices() as usize == MAX_LAYERS - 1);
+    assert!(d.engine.counters().skipped_notes() == 1);
+    d.run(72000); // 1.5 s; the delay is 1.43 s
+    assert!(d.engine.element_voices() as usize == MAX_LAYERS);
 }

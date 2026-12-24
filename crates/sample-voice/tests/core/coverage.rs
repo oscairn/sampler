@@ -2,7 +2,7 @@
 //! The coverage report.
 use oscairn_sample_voice::coverage::{gaps, Place};
 use oscairn_sample_voice::params::{Param, Part, PARAMS, PARTS};
-use oscairn_sample_voice::SoundData;
+use oscairn_sample_voice::{SoundData, MAX_LAYERS};
 
 use crate::format::PAD;
 
@@ -62,6 +62,38 @@ fn coverage() {
     d.part[Part::Box1Src] = 22;
     let g = gaps(&d);
     assert!(g.len() == 1 && g[0].place == Place::Part(Part::Box1Src as usize));
+}
+
+// The layer limit counts what a note can start: of a group's cycle elements one plays a note, and one of its random
+// elements, so only the other elements' regions add up.
+#[test]
+fn layer_limit_counts_what_a_note_starts() {
+    let sound = |n: usize, element: &str| {
+        let mut t = String::from("oscairn-sampler-sound/0\nsample s\n");
+        for e in 0..n {
+            t += &format!("element {element}\nregion key=0-127 root=60 element={e} sample=0\n");
+        }
+        SoundData::from_text(t.as_bytes()).unwrap()
+    };
+    let over = |d: &SoundData| gaps(d).iter().any(|g| g.place == Place::Regions);
+    assert!(!over(&sound(MAX_LAYERS, "")));
+    assert!(over(&sound(MAX_LAYERS + 1, "")));
+    assert!(!over(&sound(MAX_LAYERS + 1, "xa_control=3"))); // a cycle: one a note
+    assert!(!over(&sound(MAX_LAYERS + 1, "xa_control=4"))); // random: one a note
+
+    // one element more than the limit; turns: the (element, mode, group) of those that take turns
+    let with = |turns: &[(usize, i16, i16)]| {
+        let mut d = sound(MAX_LAYERS + 1, "");
+        for &(e, mode, group) in turns {
+            d.elements[e][Param::TriggerMode] = mode;
+            d.elements[e][Param::ElementGroup] = group;
+        }
+        over(&d)
+    };
+    assert!(with(&[(0, 4, 1)])); // the others fill the limit, and the random one
+    assert!(!with(&[(0, 4, 1), (1, 4, 1)])); // two random elements of a group: one of them
+    assert!(with(&[(0, 4, 1), (1, 4, 2)])); // of two groups: both
+    assert!(with(&[(0, 4, 1), (1, 3, 1)])); // a cycle element beside a random one: both
 }
 
 // docs/coverage.md agrees with gaps(): every parameter id is named in a row of the element or

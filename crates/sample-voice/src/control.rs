@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The control step: every [`SUB`] frames each voice's envelopes, controllers, LFOs and glide become its filter's cutoff,
 //! its step and its gains.
+use alloc::boxed::Box;
 use alloc::sync::Arc;
 
 use crate::boxes::{self, Dest, DESTS, LIVE_DESTS, SPAN};
@@ -11,7 +12,7 @@ use crate::model::Model;
 use crate::params::{Element, Param};
 use crate::plan::Filter;
 use crate::pool::{Pool, Rows, Voice};
-use crate::{laws, lfo, measured, ELEMENT_LEVELS, MAX_LAYERS, MAX_SOUNDS, MAX_VOICES, SUB};
+use crate::{laws, lfo, measured, ELEMENT_LEVELS, MAX_LAYERS, MAX_SOUNDS, SUB};
 #[cfg(not(feature = "std"))]
 use oscairn_sample_playback::math::Real as _;
 use oscairn_sample_playback::{interp::kernel_for, simd::W, Streams, MAX_STEP};
@@ -415,7 +416,8 @@ pub(crate) struct Context {
     pub tempo: f64,
     pub sounds: [Sound; MAX_SOUNDS],
     pub channels: [Channel; 16],
-    pub slots: [Slot; MAX_VOICES],
+    /// MAX_VOICES of them, on the heap: the engine is built on the stack.
+    pub slots: Box<[Slot]>,
     pub streams: Streams,
 }
 

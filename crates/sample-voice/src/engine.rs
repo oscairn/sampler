@@ -5,6 +5,7 @@
 //! segment's shape is exact and only the step into the next segment waits for the next control step. Events act between
 //! pieces at their own frame.
 use alloc::sync::Arc;
+use alloc::vec;
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use crate::boxes::{Dest, SPAN};
@@ -99,7 +100,7 @@ impl Engine {
                 tempo: 120.0,
                 sounds: core::array::from_fn(Sound::new),
                 channels: [Channel::default(); 16],
-                slots: core::array::from_fn(|_| Slot::default()),
+                slots: vec![Slot::default(); MAX_VOICES].into(),
                 streams,
             },
             interpolation: Interpolation::Sinc,
@@ -798,7 +799,7 @@ impl Engine {
 
     /// Bytes an engine holds beyond itself, the streams' pool included: all of it from [`Engine::new`] on.
     pub fn heap_bytes() -> usize {
-        Pools::BYTES + POOL_BYTES
+        MAX_VOICES * size_of::<Slot>() + Pools::BYTES + POOL_BYTES
     }
 
     // ---- what plays ----
