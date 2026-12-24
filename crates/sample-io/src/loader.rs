@@ -3,10 +3,11 @@
 //! or taken from a sound of the process that holds it), the records read ahead in one batch and their headers read in
 //! ascending order, and for each region what stays in memory and what streams (docs/design.md, "Streaming"). Main thread.
 use std::collections::{BTreeMap, HashMap};
+use std::ffi::OsString;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::Read;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
@@ -156,7 +157,8 @@ type Pcm = Arc<Vec<i16>>;
 /// Frames of a record in memory: `count` from `from` on, with `pre` and `post` zero frames around them.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Span {
-    pack: PathBuf,
+    /// The pack's path, compared as bytes (a path's component by component compare was a large part of a load, #30).
+    pack: OsString,
     record: u64,
     from: u32,
     count: u32,
@@ -206,7 +208,7 @@ impl Buffers {
     fn want(&mut self, sample: usize, record: &Record, frames: std::ops::Range<u32>, guards: (u32, u32)) -> usize {
         let (pack, at) = record.place();
         let (from, count) = (frames.start, frames.end - frames.start);
-        let span = Span { pack: pack.to_owned(), record: at, from, count, pre: guards.0, post: guards.1 };
+        let span = Span { pack: pack.as_os_str().to_owned(), record: at, from, count, pre: guards.0, post: guards.1 };
         *self.by_span.entry(span.clone()).or_insert_with(|| {
             let old = lock(&BUFFERS).get(&span).and_then(Weak::upgrade);
             self.made.push((span, sample, old));
@@ -298,9 +300,15 @@ fn records(
     let by_id: HashMap<&[u8; 32], &Record> = others.iter().flat_map(|s| &s.records).map(|r| (r.id(), r)).collect();
     let mut records: Vec<Option<Record>> = vec![None; d.samples.len()];
     let mut found: Vec<(usize, Found)> = Vec::new();
+    let mut open: HashMap<*const Pack, bool> = HashMap::new();
     for (i, reference) in d.samples.iter().enumerate() {
         let known = sample_id(reference).and_then(|id| by_id.get(&id));
-        let current = |r: &&&Record| Pack::open(r.pack().path()).is_ok_and(|p| Arc::ptr_eq(&p, r.pack()));
+        // whether its pack is still the one open at its path, asked once a pack
+        let current = |r: &&&Record| {
+            *open
+                .entry(Arc::as_ptr(r.pack()))
+                .or_insert_with(|| Pack::open(r.pack().path()).is_ok_and(|p| Arc::ptr_eq(&p, r.pack())))
+        };
         if let Some(&r) = known.filter(current) {
             records[i] = Some(r.clone());
             continue;
@@ -376,7 +384,7 @@ fn read_missing(d: &SoundData, records: &[Record], buffers: &mut Buffers) -> Res
         let frames = &mut buffer[span.pre as usize * c..][..span.count as usize * c];
         record
             .read(span.from, frames, &mut decoder)
-            .map_err(|_| format!("{}: cannot read {}", name(&d.samples[*sample]), span.pack.display()))?;
+            .map_err(|_| format!("{}: cannot read {}", name(&d.samples[*sample]), Path::new(&span.pack).display()))?;
         *pcm = Some(Arc::new(buffer));
     }
     Ok(())
