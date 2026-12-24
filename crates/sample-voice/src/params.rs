@@ -714,4 +714,7 @@ params! {
     KeyBox4Curve "key_box4_curve" 0, 31, 0;
     KeyBox4P1 "key_box4_p1" 0, 127, 5;
     KeyBox4P2 "key_box4_p2" 0, 127, 0;
+    // the part LFO's loop (the reference's LFO Loop Switch): 1 it repeats; 0 it plays one cycle from its start and then holds
+    // the wave's value at that cycle's end. Appended: every part parameter index before it keeps its meaning
+    LfoLoop "plfo_loop" 0, 1, 1;
 }

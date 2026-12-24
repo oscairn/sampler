@@ -293,3 +293,29 @@ fn part_lfo_tempo_sync() {
         assert!(out[0] == out[1]);
     }
 }
+
+// The part LFO with its loop off: one cycle from the start phase, then the wave's value at that cycle's end. A square
+// holds its second half (-112 cents) where the looping one is back at its first (+112); a triangle starting at 120 degrees
+// holds the value it started at; a saw up holds its top.
+#[test]
+fn part_lfo_one_shot() {
+    let hz = f64::from(lfo::hz(40));
+    let per = 44100.0 / hz;
+    let lag = (lfo::LAG * 44100.0) as usize;
+    let cents = |part: &str, from: f64, to: f64| {
+        let t = format!(
+            "oscairn-sampler-sound/0\npart plfo_speed=40 plfo_dst1=65 plfo_depth1=64 {part}\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n"
+        );
+        let mut r = Rig::text(&t, sine(44100, 441.0, 44100.0, 16384.0), 44100.0, 44100.0);
+        r.engine.set_gain(0, 1.0, 0.0);
+        r.engine.note_on(0, 0, 0, 60, 1.0);
+        let o = r.run(44100);
+        sine_cents(&o, lag + (from * per) as usize, lag + (to * per) as usize, 441.0, 44100.0)
+    };
+    near!(cents("plfo_wave=6", 1.1, 1.4), 112.0, 0.5); // looping: the first half again
+    near!(cents("plfo_wave=6 plfo_loop=0", 0.1, 0.4), 112.0, 0.5); // the one cycle plays as the loop's
+    near!(cents("plfo_wave=6 plfo_loop=0", 1.1, 1.4), -112.0, 0.5);
+    near!(cents("plfo_wave=2 plfo_loop=0", 1.1, 1.4), 112.0, 0.5); // saw up (0..1): its top, the full swing
+    near!(cents("plfo_wave=0 plfo_phase=2 plfo_loop=0", 1.1, 1.4), 112.0 * 2.0 / 3.0, 0.5);
+    // the triangle at 1/3 cycle
+}

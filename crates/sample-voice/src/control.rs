@@ -606,6 +606,10 @@ impl Context {
         } else {
             l.phase + t * f64::from(l.hz)
         };
+        if l.one_shot {
+            // measured: the cycle counts from the start (a delay or fade in does not lengthen it); a saw up holds its top
+            phase = phase.min(l.phase + 1.0 - 1e-9);
+        }
         if l.reset == LfoReset::Off {
             phase += PHASE[e[Param::PlfoPhaseOffset] as usize];
         }
