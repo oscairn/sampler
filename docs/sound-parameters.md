@@ -529,3 +529,4 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 342 | `key_box4_curve` | 0..31 | 0 | Key Controller Set 4 curve type |
 | 343 | `key_box4_p1` | 0..127 | 5 | Key Controller Set 4 curve parameter 1 |
 | 344 | `key_box4_p2` | 0..127 | 0 | Key Controller Set 4 curve parameter 2 |
+| 345 | `plfo_loop` | 0..1 | 1 | Part LFO loop (1 repeats; 0 one cycle, then the value at its end) |

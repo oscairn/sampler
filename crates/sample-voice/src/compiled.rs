@@ -92,6 +92,8 @@ pub(crate) struct PartLfo {
     /// Cycles a beat while tempo synced.
     pub sync: Option<f64>,
     pub envelope: lfo::Envelope,
+    /// Loop off: one cycle from the start phase, then the wave's value at that cycle's end.
+    pub one_shot: bool,
 }
 
 /// Portamento's time mode, 0 off.
@@ -175,6 +177,7 @@ impl PartLfo {
                 hold: if hold >= 127 { -1.0 } else { lfo::seconds(hold) },
                 fade_out: lfo::seconds(p.get(Part::LfoFadeOut)),
             },
+            one_shot: p[Part::LfoLoop] == 0,
         }
     }
 }
