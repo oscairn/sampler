@@ -333,6 +333,11 @@ params! {
     KeyBoxSw2 "key_box_sw2" 0, 1, 1;
     KeyBoxSw3 "key_box_sw3" 0, 1, 1;
     KeyBoxSw4 "key_box_sw4" 0, 1, 1;
+
+    // random pan shape (not a reference parameter, #44): 0 the reference's distributions and 8-bit generator (the
+    // default, so every saved sound plays unchanged); 1 even, 2 centre-weighted, 3 edge-weighted, 4 bias left,
+    // 5 bias right, each over the reference distribution's reach at the depth and drawn from the engine's 32-bit generator
+    PanRandomShape "pan_random_shape" 0, 5, 0;
 }
 
 params! {

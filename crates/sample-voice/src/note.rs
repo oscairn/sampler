@@ -595,7 +595,17 @@ impl Engine {
         self.random_pan = measured::pan_draw_step(draw);
         let element_pan = if s.element_pan {
             e.get(Param::AmpPan)
-                + measured::random_pan_steps(e.get(Param::PanRandom), draw)
+                + match e.get(Param::PanRandomShape) {
+                    0 => measured::random_pan_steps(e.get(Param::PanRandom), draw),
+                    // the engine's generator only when a shape draws, so the pitch draws of a sound without one are unchanged
+                    _ if e.get(Param::PanRandom) <= 0 => 0,
+                    shape => measured::shaped_pan_steps(
+                        e.get(Param::PanRandom),
+                        shape,
+                        next_random(&mut self.random) >> 16,
+                        next_random(&mut self.random) >> 16,
+                    ),
+                }
                 + measured::alternate_pan_steps(e.get(Param::PanAlternate), other_side)
                 + measured::scaling_pan_steps(e.get(Param::PanScaling), key)
         } else {
