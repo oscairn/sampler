@@ -297,3 +297,47 @@ fn peg_feg_time_box_dests() {
         assert!(max_diff(&obx, &o32) > 0.01);
     }
 }
+
+/// The costliest note is every region one key and velocity (1, 7, .. 127) starts, summed (#30: counted region by
+/// region, against the cell by cell count it replaced).
+#[test]
+fn note_cost_is_the_most_regions_one_note_starts() {
+    use oscairn_sample_voice::playback::view::{GUARD_POST, GUARD_PRE};
+    use oscairn_sample_voice::playback::SampleView;
+    use oscairn_sample_voice::Compiled;
+    use std::sync::Arc;
+    let d = vec![0; (GUARD_PRE + 100 + GUARD_POST) as usize];
+    let view = SampleView::new(Arc::new(d), 100, 100, 1, 48000.0).unwrap();
+    let cost = |text: &str| {
+        let s = read(text);
+        Compiled::new(&s, vec![view.clone(); s.regions.len()]).unwrap().note_cost
+    };
+    let head = "oscairn-sampler-sound/0\nsample a.osp\nelement\n";
+    let one = cost(&format!("{head}region key=0-127 root=60 element=0 sample=0\n"));
+    assert!(one > 0.0);
+    let mut seed = 12345u32;
+    let mut next = |n: u32| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (seed >> 8) % n
+    };
+    for _ in 0..20 {
+        let regions: Vec<[u32; 4]> = (0..60)
+            .map(|_| {
+                let (k, v) = (next(128), 1 + next(127));
+                [k, k + next(128 - k), v, v + next(128 - v)]
+            })
+            .collect();
+        let mut text = head.to_string();
+        for [k0, k1, v0, v1] in &regions {
+            text += &format!("region key={k0}-{k1} vel={v0}-{v1} root=60 element=0 sample=0\n");
+        }
+        let most = (0..128)
+            .flat_map(|key| (1..128).step_by(6).map(move |vel| (key, vel)))
+            .map(|(key, vel)| {
+                regions.iter().filter(|r| (r[0]..=r[1]).contains(&key) && (r[2]..=r[3]).contains(&vel)).count()
+            })
+            .max()
+            .unwrap();
+        assert_eq!(cost(&text), most as f64 * one);
+    }
+}

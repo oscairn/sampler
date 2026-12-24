@@ -147,10 +147,25 @@ pub(crate) fn good_reference(s: &[u8], v1: bool) -> bool {
 }
 
 fn crc32(bytes: &[u8]) -> u32 {
-    !bytes
-        .iter()
-        .fold(!0u32, |c, &b| (0..8).fold(c ^ u32::from(b), |c, _| (c >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(c & 1))))
+    !bytes.iter().fold(!0u32, |c, &b| CRC_TABLE[usize::from(c as u8 ^ b)] ^ (c >> 8))
 }
+
+/// CRC-32 (reflected, 0xedb88320) a byte at a time: a large sound's blob bit by bit was most of its parse (#30).
+const CRC_TABLE: [u32; 256] = {
+    let mut table = [0; 256];
+    let mut i = 0;
+    while i < 256 {
+        let mut c = i as u32;
+        let mut k = 0;
+        while k < 8 {
+            c = (c >> 1) ^ (0xedb8_8320 & 0u32.wrapping_sub(c & 1));
+            k += 1;
+        }
+        table[i] = c;
+        i += 1;
+    }
+    table
+};
 
 struct Reader<'a> {
     left: &'a [u8],
