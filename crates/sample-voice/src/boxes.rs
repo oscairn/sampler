@@ -51,11 +51,12 @@ pub const fn source_built(source: i32) -> bool {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Curve {
     Linear,
-    Measured(u8),
+    Measured(u16),
 }
 
 impl Curve {
-    /// None for a curve not measured. Parameter 2 counts for type 2 only.
+    /// None for a curve not measured. Parameter 2 shapes every type but 0, 10, 16 and 17, which read the same whatever it is
+    /// (measured).
     pub fn of(bank: i32, kind: i32, p1: i32, p2: i32) -> Option<Self> {
         if bank != 0 {
             return None;
@@ -63,13 +64,14 @@ impl Curve {
         if kind == 0 && p1 == 5 {
             return Some(Self::Linear);
         }
+        let p2 = if matches!(kind, 0 | 10 | 16 | 17) { 0 } else { p2 };
         CURVES
-            .iter()
-            .position(|c| i32::from(c.kind) == kind && i32::from(c.p1) == p1 && (kind != 2 || i32::from(c.p2) == p2))
-            .map(|k| Self::Measured(k as u8))
+            .binary_search_by_key(&(kind, p1, p2), |c| (c.kind.into(), c.p1.into(), c.p2.into()))
+            .ok()
+            .map(|k| Self::Measured(k as u16))
     }
 
-    /// The curve's value at c (0..1024), negative for the falling types.
+    /// The curve's value at c (0..1024).
     pub fn at(self, c: f32) -> f32 {
         let Self::Measured(k) = self else { return c };
         let y = &CURVES[usize::from(k)].y;
@@ -156,4 +158,21 @@ pub fn key_dest(reference: i32) -> Option<Dest> {
         11 => Dest::Hpf,
         _ => return None,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The table is in order without a repeat (it is searched by halves), and each row is the one its own parameters find.
+    #[test]
+    fn curve_table_is_sound() {
+        assert!(CURVES.windows(2).all(|w| (w[0].kind, w[0].p1, w[0].p2) < (w[1].kind, w[1].p1, w[1].p2)));
+        for (i, c) in CURVES.iter().enumerate() {
+            let at = (c.kind, c.p1, c.p2);
+            assert!(c.y.iter().all(|y| (0..=1024).contains(y)), "{at:?}");
+            let found = Curve::of(0, c.kind.into(), c.p1.into(), c.p2.into());
+            assert_eq!(found, Some(Curve::Measured(i as u16)), "{at:?}");
+        }
+    }
 }
