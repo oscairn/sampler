@@ -16,9 +16,8 @@ use oscairn_sample_playback::simd::Vf;
 
 const RADIANS: f32 = (2.0 * core::f64::consts::PI / REFERENCE_RATE) as f32;
 
-/// The reference-rate delay at the host's rate: the allpass alone (rates between 44.1 and 132.3 kHz that are no whole
-/// multiple), or a unit delay (44.1 kHz).
-// shortcut: other rates play the plain 44.1 kHz sections
+/// The reference-rate delay at the host's rate: the allpass (every rate above 44.1 kHz), or a unit delay (44.1 kHz).
+// shortcut: rates below 44.1 kHz play the plain 44.1 kHz sections, until a host asks for one
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FilterRate {
     allpass: bool,
@@ -29,8 +28,7 @@ pub(crate) struct FilterRate {
 impl FilterRate {
     pub fn new(rate: f64) -> Self {
         let r = rate / REFERENCE_RATE;
-        let whole = r.round();
-        let allpass = (1.0..3.0).contains(&r) && (r - whole).abs() > 1e-9;
+        let allpass = r - 1.0 > 1e-9;
         let theta = 2.0 * core::f64::consts::PI * 18000.0 / REFERENCE_RATE;
         let phi = theta / r;
         let alpha = (theta - 2.0 * phi) / 2.0;

@@ -24,6 +24,10 @@ impl Lane {
     pub fn of(voices: usize) -> impl Iterator<Item = Lane> {
         (0..voices.min(POOL_VOICES)).step_by(W).map(Lane)
     }
+    /// The lane voice `i` is in.
+    pub fn with(i: usize) -> Lane {
+        Lane(i / W * W)
+    }
     #[inline(always)]
     pub fn first(self) -> usize {
         self.0

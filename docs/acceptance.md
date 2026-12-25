@@ -1020,7 +1020,7 @@ in cents; the sine itself reads +1.5 to +2 with no box. The other sources' maps:
 | D17 | Filter gain 230 with type 0 wide open | the engine 0.21 dB above the reference (i) | open (the fork's law) |
 | D18 | An amplitude envelope release box whose source moves during the release | the reference changes the release's rate; the engine keeps the rate taken at the note-off | open |
 | D19 | The part LFO's level law at element ratios above 0, in particular on the negative half of a wave | not measured; the engine's may differ | open |
-| D9 | 88.2 kHz and rates above 132.3 kHz play the plain 44.1 kHz filter sections | response scaled by the rate | not covered |
+| D9 | Host rates above 44.1 kHz | the filter sections' response within 0.3 dB of the 44.1 kHz one's at every measured point (48, 88.2, 96, 176.4, 192 kHz); rates below 44.1 kHz play the plain sections, their response scaled by the rate | resolved from 44.1 kHz up; below it not covered |
 | D19 | Two high-pass sections (type 6) at resonance 88 and above: the reference saturates | its peaks 43-55 dB with harmonics; the engine linear, to 62 dB (t) | open (as type 0, the fork's K24) |
 | D20 | Type 3's section where it passes the top of the table with resonance 56 and above, and at cutoff 512 | up to 22 dB beside the peak at cutoffs 592-688, 17.7 dB at 512 (t) | open: the reference's section above 7290 Hz is not a stable 44.1 kHz section |
 | D21 | Type 10's passband | the engine 0.5-1.2 dB louder at width 64 in three takes (t) | open (the fork's law) |
