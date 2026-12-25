@@ -531,6 +531,34 @@ static void restrike(Inst& a, int n) {
 // Single: a key struck again ends the sound's earlier note on it, held by the pedal, with the measured dB fade (25 ms
 // per 60 dB down to the release's end, not the 3 ms choke a give-up uses) and its NOTE_END; one voice sounds, at one
 // strike's level. Multi: the notes stack, as for a sound saved without the parameter (the default is multi).
+// With all 64 slots busy a new note takes one at once: the note it cuts fades over 16 frames, without a click.
+TEST(note_65_cuts_a_slot_without_a_click) {
+    Inst a;
+    a.block(128, {on(0, 1, 0, 57)});
+    std::vector<Bytes> ev;
+    for (int i = 0; i < 63; ++i) ev.push_back(on(0, 2 + i, 1, int16_t(12 + i)));
+    for (int i = 0; i < 63; ++i) ev.push_back(volume(0, 2 + i, 1, int16_t(12 + i), 0));  // held, silent
+    a.block(128, ev);
+    a.run(1024);  // (within 50 ms, so that the silent ones still count as held)
+    a.block(128, {off(0, 1, 0, 57)});  // the one heard is released: it goes first
+    // on to just past a crest, where a cut without a fade steps the most
+    const auto last = [&](size_t back) { return a.L[a.L.size() - back]; };
+    a.block(1);
+    for (int i = 0; i < 500 && !(last(1) > 0 && last(1) < last(2) && last(2) >= last(3)); ++i) a.block(1);
+    CHECK_EQ(a.voices(), 64u);
+    const float crest = last(1);
+    CHECK(crest > 1e-3f);
+    const size_t from = a.L.size();
+    a.block(128, {on(0, 65, 0, 57, 0.01)});
+    CHECK_EQ(a.ends(1), 1);
+    CHECK_EQ(a.endsTotal(), 1);
+    CHECK_EQ(a.voices(), 64u);
+    float step = 0;
+    for (size_t i = from; i < from + 32; ++i) step = std::max(step, std::fabs(a.L[i] - a.L[i - 1]));
+    CHECK(step < 0.1f * crest);  // a sixteenth a frame
+    CHECK(std::fabs(a.L[from + 7]) > 0.3f * crest);  // half way down
+}
+
 TEST(key_assign_single_ends_the_earlier_note_on_its_key) {
     const int n = 8;
     Inst a;

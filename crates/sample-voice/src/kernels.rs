@@ -142,6 +142,25 @@ fn shape<const C: usize, const F: u8, const E: bool>(
     }
 }
 
+/// What voice `i` would play next, left and right, for the source frame `x` (its envelope in): through the filter and the
+/// EQ as they stand, and the gains.
+pub(crate) fn next_frame(p: &Pool, i: usize, x: [f32; 2]) -> [f32; 2] {
+    macro_rules! each { ($($f:literal)*) => { [$(next::<$f>),*] }; }
+    type Next = fn(&Rows, usize, usize, f32) -> f32;
+    static NEXT: [Next; FILTERS] = each!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17);
+    let next = NEXT[p.plan.filter as usize];
+    from_fn(|side| next(&p.rows, i, side.min(usize::from(p.plan.channels) - 1), x[side]) * p.rows.gain[side][i])
+}
+
+fn next<const F: u8>(r: &Rows, i: usize, c: usize, x: f32) -> f32 {
+    let l = Lane::with(i);
+    let q = r.sections[0].load(l);
+    let h = if own_second(Filter::ALL[F as usize]) { r.sections[1].load(l) } else { q };
+    let [mut a, mut b] = from_fn(|section| from_fn(|k| r.state[section][c][k].load(l)));
+    let y = chain::<F>(&q, &h, Vf::splat(x), &mut a, &mut b).to_array()[i - l.first()];
+    r.eq[0][i] * y + r.eq_state[c][0][i]
+}
+
 #[inline(always)]
 fn zero_section() -> Section<Vf> {
     let z = Vf::zero();

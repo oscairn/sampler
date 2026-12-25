@@ -422,7 +422,8 @@ impl Audio {
         self.engine.note_on(v, k, a.channel as usize, i32::from(a.key), velocity as f32);
     }
 
-    /// A free slot; when there is none one is cut: the note furthest into its fade, else the least important.
+    /// A free slot; when there is none one is cut, its last level fading over 16 frames: the note furthest into its fade,
+    /// else the least important.
     fn free_voice(&mut self, shared: &Shared, incoming: u32) -> usize {
         if let Some(v) = self.notes.iter().position(|n| n.is_none()) {
             return v;
@@ -437,6 +438,7 @@ impl Audio {
             victim(&notes, &Limits::default(), Some(incoming), None)
         });
         let v = v.or_else(|| playing().min_by_key(|(_, n)| n.serial).map(|(v, _)| v)).unwrap_or(0);
+        self.engine.cut(v);
         self.finish(shared, v, self.now);
         v
     }
