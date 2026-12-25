@@ -495,7 +495,10 @@ element level (sines at element levels 127, 100, 64, 32), the source stepped thr
   of type 2 were the analog engine's measurements of the same boxes. Since 0.9.10 the engine plays 35 curves (81 since 0.9.11) measured on the
   reference at the wheel's 128 values (a box on a pitch at ratio +8: about 1 of 1024; `crates/sample-voice/src/curves.rs`), straight between
   them; they agree with those 17-point tables at their points within 5 of 1024 (11 for the analog engine's, whose points
-  sat at its earlier source map's values). The curves' shapes do not depend on the engine: the same table serves the three.
+  sat at its earlier source map's values). Measured again against a take without a box, the 19 curves that start at the top
+  (types 3, 14, 16 and 17, type 4 with 0 and 2, type 10 with 12) come down to 0 from there: they had been stored against their
+  value at rest, 1024 too low (617 for type 4 with 2). Parameter 2 shapes every type but 0, 10, 16 and 17 (14 settings of those
+  measured, no value differs); the table has 271 curves. The curves' shapes do not depend on the engine: the same table serves the three.
 - Channel pressure (box source 2) enters a box through the same map as the wheel and moves it while the note holds
   (2026-12-05, `data/measurements/box-source-2-2026-12-05`: a Sine at key 69, one box to the fine tune at ratio +63, the
   source stepped 0, 8, ..., 120, 127 every 0.3 s; the pressure take equals the wheel take at every value, largest
