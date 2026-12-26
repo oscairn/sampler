@@ -95,6 +95,18 @@ pub fn decay_seconds_per_60db(i: i32) -> f32 {
     tables::DECAY_SECONDS_PER_60DB[index(i)]
 }
 
+/// The slope, in dB a second, a decay plays for one of `slope` (its distance over the full-scale segment's time):
+/// measured to come in steps, eight an octave, and never slower than 0.57, so a long decay over a few dB ends early.
+/// `to_silence`: decay 2 to level 0, one step faster.
+pub fn decay_slope(slope: f64, to_silence: bool) -> f64 {
+    const UNIT: f64 = 1.01283; // the steps are 8 to 15 of it in the octave from 8.1 dB a second
+    const SLOWEST: f64 = 0.5625;
+    let step = |x: f64| x.log2().floor().exp2() / 8.0;
+    let x = (slope / UNIT).max(SLOWEST);
+    let x = (x / step(x)).round() * step(x);
+    UNIT * if to_silence { x + step(x) } else { x }
+}
+
 /// Seconds the release at an index (32 and up) takes per 60 dB.
 pub fn release_seconds_per_60db(i: i32) -> f32 {
     tables::RELEASE_SECONDS_PER_60DB[index(i)]

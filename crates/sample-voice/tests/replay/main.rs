@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 //! The engine against the C++ one it was ported from (0.12.1): random sounds, notes, controllers, parameters, models and
 //! streams, each script played by both. `scripts/<n>.f32` is what the C++ engine played (built without fused
-//! multiply-adds; every eighth frame), but for 1013's: that is this engine's, since 88.2 kHz has its own filter sections
-//! (the C++ engine played the 44.1 kHz ones there; the two were the same until then).
+//! multiply-adds; every eighth frame) in 1027, 1029, 1030 and 1039. The others are this engine's, the same as the C++
+//! one's until it left them on purpose: 1013 for the filter sections at 88.2 kHz, and all eight (1003, 1013, 1015, 1019,
+//! 1025, 1033, 1034, 1040) for the decays' measured slopes (`laws::decay_slope`).
 mod script;
 
 /// Of a value, or of full scale when it is less. (The C++ engine's own vector and scalar builds differ by up to 7e-6 here.)

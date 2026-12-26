@@ -165,8 +165,10 @@ impl AmpEnvelope {
         let floor = f64::from(model.amp_floor_db);
         self.target = to_db(f64::from(laws::level_gain(level)), floor);
         self.db = to_db(self.gain, floor);
-        let per_60db = f64::from(laws::decay_seconds_per_60db(time)) * f64::from(model.decay_scale);
-        self.line(per_60db * (-floor / 60.0) * rate);
+        let distance = (self.target - self.db).abs();
+        let full_scale = f64::from(laws::decay_seconds_per_60db(time)) * (-floor / 60.0);
+        let slope = laws::decay_slope(distance / full_scale, self.stage == Stage::Decay2 && level == 0);
+        self.line(distance / slope * f64::from(model.decay_scale) * rate);
     }
 
     /// A straight line in dB to the target.
