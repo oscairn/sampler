@@ -29,6 +29,46 @@ fn attack_shape() {
     near!(out[2 * 9000], unit, 1e-6);
 }
 
+// A decay's slope, measured on the reference (docs/acceptance.md (aa)): one of eight steps an octave, never slower than
+// 0.57 dB a second (so decay 1 over the 0.4 dB to level 124 is over in 0.7 s at time 120, not in 100), and a step
+// faster for decay 2 to level 0. Read from the sounding level, in dB a second.
+#[test]
+fn decay_slopes() {
+    // times and levels of decay 1 and 2, the seconds between which to read, the reference's slope there
+    let cases = [
+        ([88, 0, 127, 0], [0.5, 4.0], -14.18),
+        ([88, 64, 127, 64], [0.5, 4.0], -1.90),
+        ([104, 64, 127, 64], [0.5, 4.0], -0.569),
+        ([120, 112, 127, 112], [0.5, 3.0], -0.569),
+        ([127, 0, 127, 0], [0.5, 4.0], -0.569),
+        ([0, 127, 88, 64], [0.5, 4.0], -1.90),
+        ([0, 127, 86, 0], [0.5, 4.0], -18.23),
+        ([0, 127, 88, 0], [0.5, 4.0], -15.19),
+        ([0, 127, 112, 0], [0.5, 4.0], -1.898),
+        ([0, 64, 88, 0], [0.5, 4.0], -13.17),
+        ([0, 64, 112, 127], [0.5, 4.0], 0.571),
+        ([120, 124, 115, 0], [0.1, 0.5], -0.569), // an electric piano's two decays
+        ([120, 124, 115, 0], [1.5, 4.0], -1.518),
+        ([120, 124, 110, 0], [1.5, 4.0], -2.28),
+    ];
+    for (decays @ [t1, l1, t2, l2], [from, to], want) in cases {
+        let mut r = Rig::new(
+            &format!(
+                "ampeg_attack=0 ampeg_decay1={t1} ampeg_decay1_level={l1} ampeg_decay2={t2} ampeg_decay2_level={l2}"
+            ),
+            constant(48000, 16384),
+            1,
+            48000.0,
+            Some("100-40000"),
+        );
+        r.engine.note_on(0, 0, 0, 60, 1.0);
+        let out = r.run(4 * 48000 + 128);
+        let db = |t: f64| 20.0 * f64::from(out[2 * (t * 48000.0) as usize]).log10();
+        let slope = (db(to) - db(from)) / (to - from);
+        assert!((slope / want - 1.0).abs() < 0.005, "{decays:?}: {slope} dB a second, not {want}");
+    }
+}
+
 // The envelope level (dB) at which a released voice of output gain `gain` (with its source at full scale, at full
 // envelope) ends: its output at -96 dBFS, or the release's own end, -96.45 dB, whichever comes first.
 fn quiet_db(gain: f64) -> f64 {

@@ -38,7 +38,8 @@ up to 16 frames runs, per lane:
 Control steps fall every 16 frames from the start of each host block, wherever events split it, so
 a block renders the same split or not (tested). At a control step each voice's envelopes advance in
 double precision to that frame: a straight line in amplitude for attacks, short releases and fades,
-a straight line in dB for decays and releases, the fork's segment rules and tables exactly. The
+a straight line in dB for decays and releases, by the fork's segment rules and tables, the decays
+in the reference's slope steps (`docs/acceptance.md` (aa)). The
 per-sample chain then carries the amplitude from there, so a segment's shape is the fork's sample for
 sample; only the start of the next segment waits for the next control step (at most 15 frames).
 The pitch and filter envelopes (straight lines in cents) are read at each control step's first frame,

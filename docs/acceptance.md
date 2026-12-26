@@ -1001,6 +1001,34 @@ in cents; the sine itself reads +1.5 to +2 with no box. The other sources' maps:
 - Not measured: lanes 2-4 on their own, the lane's map between its ends (its steps never hold still in these takes).
 - Engine: core test `motion_lane_sources`, ABI test `motion_lanes_drive_their_boxes_and_are_not_saved`.
 
+## (aa) The amplitude envelope's decay slopes against the reference
+
+Run ep-decay-2026-12-26: a looped saw at key 48, filter thru, effects off, held 3-5 s, 76 takes over decay times 72-127 (40 and 64
+for where they end) and levels 0-127; the slope of a line through the level in dB. Then an electric piano part at keys 36-84.
+
+- A decay's slope is its distance over the full-scale segment's time, as before, but it comes in steps: eight an octave, 8 to
+  15 times 1.0128 dB a second and their doublings and halvings. The decay table's own times (from index 31) are such steps.
+- It is never slower than 0.57 dB a second, falling or rising, whatever the time. Decay 1 at time 120 from level 127 to 124
+  (0.4 dB) is over in 0.7 s; the engine took over 100 s, so such a sound never reached its decay 2.
+- Decay 2 to level 0 plays one step faster than the same decay 1 does.
+
+| decay | reference, dB a second | engine before | engine now |
+|---|---|---|---|
+| 1, time 88, 127 to 0 | -14.18 | -14.18 | -14.18 |
+| 1, time 104, 127 to 64 | -0.569 | -0.473 | -0.570 |
+| 1, time 120, 127 to 112 | -0.569 | -0.022 | -0.570 |
+| 2, time 112, 64 to 127 | +0.571 | +0.236 | +0.570 |
+| 2, time 88, 127 to 0 | -15.19 | -14.18 | -15.19 |
+| 2, time 86, 127 to 0 | -18.23 | -16.20 | -18.23 |
+| 2, time 115, 124 to 0 | -1.518 | not reached | -1.519 |
+
+The electric piano (decays 120 to 124 and 115 to 0, time key follow +6), engine minus reference over 0.25 s windows, its change
+from 0.5 s to 4.5 s after the onset: before +6.1, +6.4, +7.7, +8.4 and +9.6 dB at keys 36, 48, 60, 72 and 84; now
++0.2, 0.0, +0.2, +0.5 and +0.6 dB, as with its envelope flat (the part's box on a running sequence lane left out: D32).
+
+- Engine: `decay_slope` in `crates/sample-voice/src/laws.rs`; core test `decay_slopes`.
+- Not measured: decay times below 72 (their slopes are assumed to come in the same steps), and the level a decay to 0 ends at.
+
 ## Known differences (this engine's register)
 
 | # | what | size | status |
@@ -1037,6 +1065,7 @@ in cents; the sine itself reads +1.5 to +2 with no box. The other sources' maps:
 | D30 | Random pan depth's draw sequence (`pan_random`) | the reference's LFOs step the same 8-bit generator as the voices (one step about every 1.2 s in the probe, more at a fast part LFO), so its pan bytes move between the generator's odd and even states; the engine's LFOs do not, so from a reset its voices take the odd states only: at depth 127, 51 of 64 left against the reference's 63% in the takes ((u)) | open (which LFOs draw, and when, is not measured) |
 | D31 | Band types 8 and 16 at resonance 64 and above | the engine's peak up to 1 dB taller than the reference's at resonance 96, 1.4 Hz lower; the 1/6-octave residual beside the peak (type 8 7.0 dB) is mostly the band method (t2) | open (a finer take would settle the last dB) |
 | D32 | A controller box on a running motion sequence lane (sources 18-21) | the reference steps the lane; the engine plays the value the host sends, and the lane's rest (0) when none does ((z)). `notCovered` does not report it: the sound does not say whether its lanes run | open (the host's) |
+| D33 | Where decay 1 ends | the reference ends a moving decay 1 (time above 0) one 0.375 dB step below its level's, and holds that when decay 2 has the same level; the engine ends on the level ((aa)'s run, levels 8-127, up and down) | open |
 
 Analysis scripts and renders: the measuring machine's scratch area (`acc.py`, `acc2.py`,
 `refcmp.py`); not in this repository.
