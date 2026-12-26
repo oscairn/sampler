@@ -64,6 +64,42 @@ fn coverage() {
     assert!(g.len() == 1 && g[0].place == Place::Part(Part::Box1Src as usize));
 }
 
+// Part LFO destinations 0-69, on every slot, and controller box destinations 1-87 and 377-400 are each played or reported as
+// the host's; the numbers skipped in those ranges are the reference's reserved ones.
+#[test]
+fn destinations_are_played_or_the_hosts() {
+    let base = SoundData::from_text(PAD.as_bytes()).unwrap();
+    let check = |d: &SoundData, at: usize, host: bool, what: &str| {
+        let g = gaps(d);
+        if host {
+            assert!(g.len() == 1 && g[0].place == Place::Part(at) && g[0].why.contains("the host's"), "{what}: {g:?}");
+        } else {
+            assert!(g.is_empty(), "{what}: {g:?}");
+        }
+    };
+    for slot in 0..3 {
+        let at = Part::LfoDst1 as usize + 2 * slot;
+        for dst in (0..=23).chain(32..=55).chain(64..=69) {
+            let mut d = base.clone();
+            d.part.0[at] = dst;
+            d.part.0[Part::LfoDepth1 as usize + 2 * slot] = 32;
+            check(&d, at, dst < 64, &format!("part LFO slot {} on {dst}", slot + 1));
+        }
+    }
+    let mut base = base;
+    for slot in 0..3 {
+        base.part.0[Part::LfoDst1 as usize + 2 * slot] = 65; // a box on a slot's depth (57-59) makes the slot move
+    }
+    for dst in (1..=48).chain(50..=87).chain(377..=400) {
+        let mut d = base.clone();
+        d.part[Part::Box1Src] = 1;
+        d.part[Part::Box1Dst] = dst;
+        d.part[Part::Box1Ratio] = 32;
+        let host = matches!(dst, 1..=51 | 55 | 377..=400);
+        check(&d, Part::Box1Dst as usize, host, &format!("box on {dst}"));
+    }
+}
+
 // The layer limit counts what a note can start: of a group's cycle elements one plays a note, and one of its random
 // elements, so only the other elements' regions add up.
 #[test]
