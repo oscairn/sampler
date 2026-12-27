@@ -520,7 +520,7 @@ impl Engine {
     }
 
     /// A box source of the sound's own, 0..1, by the reference's number: 6 the ribbon, 8-15 knobs 1-8, 16 and 17 switches
-    /// 1 and 2, 18-21 motion sequence lanes 1-4.
+    /// 1 and 2, 18-21 motion sequence lanes 1-4, 22-37 envelope followers 1-16.
     pub fn set_control(&mut self, sound: usize, source: usize, x: f32) {
         let Some(s) = self.cx.sounds.get_mut(sound).filter(|_| source < CONTROLS && !x.is_nan()) else { return };
         s.moves.controls[source] = x.clamp(0.0, 1.0);
