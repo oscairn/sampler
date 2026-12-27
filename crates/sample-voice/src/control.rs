@@ -44,8 +44,8 @@ fn controller(x: f32) -> f32 {
     boxes::source((x * 127.0).round() as i32)
 }
 
-/// The box sources of the sound's own the caller sets (the reference's numbers, 6 and 8-21).
-pub const CONTROLS: usize = 22;
+/// The box sources of the sound's own the caller sets (the reference's numbers, 6 and 8-37).
+pub const CONTROLS: usize = 38;
 
 /// Part-level offsets, -64..63.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -118,10 +118,10 @@ pub const KNOB1: usize = 3;
 pub const BUS: usize = 25;
 /// The part offsets: saved by key, only when not 0.
 pub const PART_OFFSETS: std::ops::Range<usize> = 64..69;
-/// The values a state lists by position. What comes after is saved by key or, the motion lanes, not at all: they are a
-/// signal the host makes, 0 while a lane is off.
+/// The values a state lists by position. What comes after is saved by key or, the motion lanes and envelope followers,
+/// not at all: they are signals the host makes, 0 when off or silent.
 pub const LISTED: usize = PART_OFFSETS.start;
-pub const SOUND_PARAMS: usize = 73;
+pub const SOUND_PARAMS: usize = 89;
 
 /// A sound's parameters, in the order of the engine's work and the state's list.
 pub static PARAMS: [Param; SOUND_PARAMS] = numbered([
@@ -198,6 +198,22 @@ pub static PARAMS: [Param; SOUND_PARAMS] = numbered([
     source("Motion Lane 2", "motion2", 0.0, false, 19),
     source("Motion Lane 3", "motion3", 0.0, false, 20),
     source("Motion Lane 4", "motion4", 0.0, false, 21),
+    source("Envelope Follower 1", "follower1", 0.0, false, 22),
+    source("Envelope Follower 2", "follower2", 0.0, false, 23),
+    source("Envelope Follower 3", "follower3", 0.0, false, 24),
+    source("Envelope Follower 4", "follower4", 0.0, false, 25),
+    source("Envelope Follower 5", "follower5", 0.0, false, 26),
+    source("Envelope Follower 6", "follower6", 0.0, false, 27),
+    source("Envelope Follower 7", "follower7", 0.0, false, 28),
+    source("Envelope Follower 8", "follower8", 0.0, false, 29),
+    source("Envelope Follower 9", "follower9", 0.0, false, 30),
+    source("Envelope Follower 10", "follower10", 0.0, false, 31),
+    source("Envelope Follower 11", "follower11", 0.0, false, 32),
+    source("Envelope Follower 12", "follower12", 0.0, false, 33),
+    source("Envelope Follower 13", "follower13", 0.0, false, 34),
+    source("Envelope Follower 14", "follower14", 0.0, false, 35),
+    source("Envelope Follower 15", "follower15", 0.0, false, 36),
+    source("Envelope Follower 16", "follower16", 0.0, false, 37),
 ]);
 
 const fn numbered(mut list: [Param; SOUND_PARAMS]) -> [Param; SOUND_PARAMS] {
@@ -247,13 +263,20 @@ mod tests {
     fn ids_are_the_published_ones() {
         let id = |key: &str| PARAMS.iter().find(|p| p.key == key).map(|p| p.id);
         let published = [("level", 0), ("knob1", 3), ("cutoff", 14), ("bus", 25), ("element1_level", 27)];
-        let later =
-            [("element32_level", 58), ("feg_attack", 59), ("feg_release", 64), ("part_cutoff", 66), ("motion4", 74)];
+        let later = [
+            ("element32_level", 58),
+            ("feg_attack", 59),
+            ("feg_release", 64),
+            ("part_cutoff", 66),
+            ("motion4", 74),
+            ("follower1", 75),
+            ("follower16", 90),
+        ];
         for (key, n) in published.into_iter().chain(later) {
             assert_eq!(id(key), Some(n), "{key}");
         }
         assert!(PARAMS.iter().enumerate().all(|(i, p)| index_of(p.id) == Some(i)));
-        assert!([SHEDS_ID, MODEL_ID, 75, u32::MAX].iter().all(|&id| index_of(id).is_none()));
+        assert!([SHEDS_ID, MODEL_ID, 91, u32::MAX].iter().all(|&id| index_of(id).is_none()));
         assert_eq!((PARAMS[BUS].key, PARAMS[26].key), ("bus", "element1_level"));
         assert!(PARAMS
             .iter()

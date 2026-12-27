@@ -655,7 +655,8 @@ static PARAMETERS: clap_plugin_params = clap_plugin_params {
 };
 
 /// Roles for the role banks; groups for the knobs (1), the ribbon and the switches (2), the tunings and the high-pass
-/// cutoff (3), the element LFO's depths (4), the element levels (5), the part offsets (6) and the motion lanes (7).
+/// cutoff (3), the element LFO's depths (4), the element levels (5), the part offsets (6), the motion lanes (7) and the
+/// envelope followers (8).
 /// The decays without a role are those whose role another one has.
 fn hint(target: Target) -> oscairn_param_hint {
     use oscairn_role::*;
@@ -666,7 +667,8 @@ fn hint(target: Target) -> oscairn_param_hint {
         Target::Polyphony => (0, 0, 0),
         Target::Source(8..=15) => (0, 1, 0),
         Target::Source(6 | 16 | 17) => (0, 2, 0),
-        Target::Source(_) => (0, 7, 0),
+        Target::Source(18..=21) => (0, 7, 0),
+        Target::Source(_) => (0, 8, 0),
         Target::Bus => (OSCAIRN_ROLE_OUTPUT_BUS, 0, 0),
         Target::Element(_) => (0, 5, 0),
         Target::Part(_) => (0, 6, 0),

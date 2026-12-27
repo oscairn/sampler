@@ -8,13 +8,14 @@ use oscairn_sample_voice::{lfo, SoundData};
 use crate::format::PAD;
 use crate::rig::{none, rms_of, sine, sine_cents, Rig};
 
-// The motion sequence lanes as box sources 18-21 (measured: docs/acceptance.md (z)): a lane that is off reads 0, so a
-// unipolar box adds nothing and a bipolar one holds half its swing below; a lane's value moves the box while a note holds.
-// The foot switch and the envelope followers stay reported, and a host-owned destination is named as the host's.
+// The motion sequence lanes (18-21) and envelope followers 1-16 (22-37) as box sources (measured: docs/acceptance.md (z)):
+// a lane that is off or a silent follower reads 0, so a unipolar box adds nothing and a bipolar one holds half its swing
+// below; a driven value moves the box while a note holds. The foot switch (5) and the A/D and master followers (38-39)
+// stay reported, and a host-owned destination is named as the host's.
 #[test]
 fn motion_lane_sources() {
     let mut bad = Vec::new();
-    for src in 18..=21 {
+    for src in (18..=21).chain([22, 25, 29, 37]) {
         for pol in [0, 1] {
             let t = format!(
                 "oscairn-sampler-sound/0\npart box1_src={src} box1_dst=68 box1_ratio=63 box1_pol={pol}\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n"
@@ -45,11 +46,11 @@ fn motion_lane_sources() {
         g.first().map_or(String::new(), |g| g.why.to_string())
     };
     let source = |src: i32| why(&format!("box1_src={src} box1_dst=68 box1_ratio=32"));
-    for src in 18..=21 {
-        assert!(source(src).is_empty());
+    for src in 18..=37 {
+        assert!(source(src).is_empty(), "source {src} should be covered");
     }
     assert!(source(5).contains("foot switch"));
-    for src in [22, 25, 29, 39] {
+    for src in [38, 39] {
         assert!(source(src).contains("envelope follower"));
     }
     assert!(!source(40).is_empty());

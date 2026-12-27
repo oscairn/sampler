@@ -70,8 +70,8 @@ pub fn gaps(d: &SoundData) -> Vec<Gap> {
     if most_layers(d) > MAX_LAYERS {
         add(Place::Regions, "a note starts more regions than a note may (the rest do not sound)");
     }
-    // The controller boxes' destinations, sources and curves measured; the foot switch and the envelope followers are
-    // not built, and a host-owned destination is the host's to move.
+    // The controller boxes' destinations, sources and curves measured; the foot switch and the A/D and master envelope
+    // followers are not built, and a host-owned destination is the host's to move.
     let mut slot_moves = [false; 3]; // a box on a part LFO slot's depth makes it move
     for k in 0..BOXES {
         let b = d.part.controller_box(k);
@@ -95,7 +95,7 @@ pub fn gaps(d: &SoundData) -> Vec<Gap> {
         } else if !boxes::source_built(source) {
             add(
                 Place::Part(b.at),
-                if (22..=39).contains(&source) {
+                if (38..=39).contains(&source) {
                     "a controller box source only the host can make (an envelope follower)"
                 } else {
                     "a controller box source not built (the foot switch, or a number the reference has no source for)"
