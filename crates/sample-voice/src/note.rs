@@ -261,7 +261,11 @@ fn amp_envelope(e: &Element, st: &Steering, slot: &Slot, key: i32, clock: i64, r
 /// The layer's constant gain but its element's level: velocity, level scaling, the region's level, staging.
 fn constant_gain(e: &Element, region_level: i32, filtered: bool, slot: &Slot, key: i32) -> f32 {
     let [sensitivity, offset, curve] = e.run(Param::AmpVelSens);
-    let mut g = laws::Velocity { sensitivity, offset, curve }.gain(slot.velocity_fine);
+    let mut g = if let Some(vg) = slot.model.vel_gain(slot.velocity) {
+        vg
+    } else {
+        laws::Velocity { sensitivity, offset, curve }.gain(slot.velocity_fine)
+    };
     let offsets = e.run::<4>(Param::AmpScalingOffset1);
     let key_follow = e.get(Param::AmpKeyFollow);
     if key_follow != 0 || offsets != [0; 4] {
@@ -532,6 +536,11 @@ impl Engine {
     /// Starts region `region` of the slot's note; its pool and index there. None when every stream is taken.
     fn start_layer(&mut self, voice: usize, s: &Compiled, region: usize, other_side: bool) -> Option<(usize, usize)> {
         let r = &s.regions[region];
+        let elem_idx = usize::from(r.element);
+        if elem_idx < crate::zen::ZEN_PARTIALS && (s.zen_elements >> elem_idx) & 1 != 0 {
+            self.start_zen_partial(voice, s, region, other_side);
+            return None;
+        }
         let (view, plan) = &s.audio[region];
         let pool = plan.pool();
         if self.pools[pool].full() {
@@ -682,7 +691,7 @@ impl Engine {
             level_rest,
             volume: 1.0,
             pan_raw,
-            pan: laws::balance_gains(pan_raw),
+            pan: model.pan_gains(pan_raw),
             elfo_ratios,
             elfo_phase: 0.0,
             ends: false,
@@ -703,7 +712,7 @@ impl Engine {
         rows.top[i] = model.top_cents(kind, resonance);
         v.set_filter(rows, i, plan.filter, kind, scaled, resonance, model);
         // the boxes move the base index, the scaling stays: cents over it
-        v.key_cents += laws::cutoff_cents(scaled) - laws::cutoff_cents(base_cutoff);
+        v.key_cents += model.cutoff_cents(scaled) - model.cutoff_cents(base_cutoff);
         if plan.filter.dual() {
             rows.offset[i] = 75.0 * full_ratio(e.get(Param::FilDistance));
         }
@@ -722,6 +731,157 @@ impl Engine {
         slot.on = true;
         self.pools.add(pool, v);
         Some((pool, i))
+    }
+
+    /// Starts a ZEN-Core extension partial (VA/SuperSAW/Noise, Pair Structure, LFO2, or StepLFO) in `self.zen`.
+    fn start_zen_partial(&mut self, voice: usize, s: &Compiled, region: usize, other_side: bool) {
+        let r = &s.regions[region];
+        let elem_idx = usize::from(r.element);
+        let (view, plan) = &s.audio[region];
+        let cx = &mut self.cx;
+        let slot = &cx.slots[voice];
+        let sound = usize::from(slot.sound);
+        let state = &cx.sounds[sound];
+        let model = &slot.model;
+        let e = &s.elements[elem_idx];
+        let st = Steering {
+            sound: s,
+            moves: &state.moves,
+            channel: &cx.channels[usize::from(slot.channel)],
+            pressure: &0.0,
+        };
+        let (key, velocity) = (i32::from(slot.key), slot.velocity);
+        let osc_type = crate::osc::OscType::of(e.get(Param::OscType));
+
+        // Pitch calculation: PCM uses region root; VA/SuperSAW/Noise uses MIDI note frequency (A4=69 -> 440 Hz).
+        let (follow, center) = (e.get(Param::PitchKeyFollow), e.get(Param::PitchKeyFollowCenter));
+        let root = i32::from(r.root);
+        let by_key_pcm = if follow == 96 {
+            100.0 * (key - root) as f32
+        } else {
+            100.0 * (center - root) as f32 + measured::pitch_key_follow_cents(follow) * (key - center) as f32
+        };
+        let mut extra_cents = r.tune as f32 / 100.0
+            + 100.0 * f32::from(r.transpose)
+            + measured::pitch_velocity_cents(e.get(Param::PitchVelSens), velocity)
+            + s.detune_cents
+            + measured::fine_key_follow_cents(e.get(Param::Fine), e.get(Param::FineKeyFollow), key);
+        if !s.kit {
+            extra_cents += measured::micro_tuning_cents(s.tuning[0], s.tuning[1], key);
+        }
+        if e[Param::PitchRandom] != 0 {
+            extra_cents += measured::random_pitch_cents(e.get(Param::PitchRandom), next_random(&mut self.random) >> 8);
+        }
+        let pcm_step = 2f64.powf(f64::from(by_key_pcm + extra_cents) / 1200.0) * (f64::from(view.rate()) / cx.rate);
+        let va_key_cents = if follow == 96 {
+            100.0 * (key - 69) as f32
+        } else {
+            100.0 * (center - 69) as f32 + measured::pitch_key_follow_cents(follow) * (key - center) as f32
+        };
+        let va_cents = va_key_cents + extra_cents + 100.0 * e.get(Param::Coarse) as f32 + e.get(Param::Fine) as f32;
+        let base_freq_hz = (440.0 * 2f64.powf(f64::from(va_cents) / 1200.0)) as f32;
+
+        let kind = e.get(Param::FilType);
+        let filtered = plan.filter != Filter::Thru || kind == 21;
+        let level_rest = constant_gain(e, r.level, filtered, slot, key);
+
+        let draw = measured::pan_draw_step(self.random_pan);
+        self.random_pan = measured::pan_draw_step(draw);
+        let element_pan = if s.element_pan {
+            e.get(Param::AmpPan)
+                + measured::random_pan_steps(e.get(Param::PanRandom), draw)
+                + measured::alternate_pan_steps(e.get(Param::PanAlternate), other_side)
+                + measured::scaling_pan_steps(e.get(Param::PanScaling), key)
+        } else {
+            64
+        };
+        let bank_pan = (f32::from(r.pan) / 10000.0 * 63.0).round() as i32;
+        let pan_raw = (element_pan + bank_pan).clamp(1, 127);
+
+        let cutoff = e.get(Param::FilCutoff);
+        let base_cutoff = (cutoff + 8 * state.moves.part(PartOffset::Cutoff)).clamp(0, 1023) as f32;
+        let scaling =
+            measured::cutoff_scaling_steps(e.run(Param::FilScalingKey1), e.run(Param::FilScalingOffset1), key);
+        let scaled = (base_cutoff + scaling).clamp(0.0, 1023.0);
+        let key_cents = (e.get(Param::FilKeyFollow) - 64) as f32 * 3.125 * (key - 60) as f32
+            + laws::cutoff_velocity_cents(cutoff, e.get(Param::FilVelSens), velocity)
+            + model.cutoff_offset_cents
+            + (model.cutoff_cents(scaled) - model.cutoff_cents(base_cutoff));
+        let resonance =
+            measured::resonance_at_velocity(e.get(Param::FilResonance), e.get(Param::FilResVelSens), velocity);
+        let high_cents = measured::hpf_key_cents(e.get(Param::FilHpfKeyFollow), key);
+
+        let amp = amp_envelope(e, &st, slot, key, cx.clock, cx.rate);
+        let seed = next_random(&mut self.random);
+        let bus = if s.split_outputs && state.split {
+            match e[Param::ElementConnection] {
+                k @ 1..=2 => k as u8,
+                _ => state.bus,
+            }
+        } else {
+            state.bus
+        };
+
+        let zslot = &mut self.zen.slots[voice];
+        zslot.active = true;
+        zslot.sound = slot.sound;
+        zslot.channel = slot.channel;
+        zslot.pair_structure = s.pair_structure;
+        zslot.pair_depth = s.pair_depth;
+
+        let p = &mut zslot.partials[elem_idx];
+        *p = crate::zen::ZenPartial {
+            active: true,
+            releasing: false,
+            element: elem_idx as u8,
+            region: region as u16,
+            bus,
+            inverted: model.inverted,
+            osc_type,
+            osc: crate::osc::OscState::new(seed),
+            base_freq_hz,
+            pcm_pos: 0.0,
+            pcm_base_step: pcm_step.min(MAX_STEP),
+            pcm_step: pcm_step.min(MAX_STEP),
+            pcm_ended: false,
+            pcm_prev: 0.0,
+            release_base: amp.release_time,
+            amp,
+            filter_env: FILTER.start(e, &st, key, velocity, cx.clock, cx.rate),
+            pitch_env: PITCH.start(e, &st, key, velocity, cx.clock, cx.rate),
+            level: level_rest * laws::level_gain(e.get(Param::AmpLevel)),
+            volume: 1.0,
+            pan_raw,
+            pan: model.pan_gains(pan_raw),
+            gain: [0.0; 2],
+            filter: plan.filter,
+            base_cutoff,
+            key_cents,
+            top_cents: model.top_cents(kind, resonance),
+            offset_cents: if plan.filter.dual() {
+                75.0 * full_ratio(e.get(Param::FilDistance))
+            } else if plan.filter.spread() {
+                laws::filter_offset_cents(kind, scaled, resonance)
+            } else {
+                0.0
+            },
+            resonance,
+            start_clock: cx.clock,
+            start_beat: cx.beat,
+            lfo_seed: seed,
+            ..crate::zen::ZenPartial::default()
+        };
+        if plan.filter.fixed_high() {
+            let hz = laws::filter_cutoff_hz(e.get(Param::FilHpfCutoff), high_cents);
+            p.set_fixed_high(hz, f64::from(model.filter_top_hz), &cx.filter_rate);
+        }
+        // Initialize output gain cleanly for the first piece (avoid click from 0->gain if instant attack).
+        let norm_level = p.level * 32768.0 * if p.inverted { -1.0 } else { 1.0 };
+        let sound_gain = [state.moves.gain * state.moves.pan[0], state.moves.gain * state.moves.pan[1]];
+        p.gain = [norm_level * p.pan[0] * sound_gain[0], norm_level * p.pan[1] * sound_gain[1]];
+
+        self.zen.active_mask |= 1u64 << voice;
+        cx.slots[voice].on = true;
     }
 }
 

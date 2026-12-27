@@ -42,9 +42,15 @@ pub enum Filter {
     DualNotch,
     /// Types 19 and 20: a low-pass and a band-pass section in parallel.
     LowBand,
+    /// Type 22: peaking resonant filter (PKG): flat passband with resonant bell peak at cutoff.
+    Peaking,
+    /// Type 23: 12 dB/oct smooth analog low-pass filter (LPF2).
+    Lpf2,
+    /// Type 24: 12 dB/oct ladder-style resonant low-pass filter (LPF3).
+    Lpf3,
 }
 
-pub const FILTERS: usize = 18;
+pub const FILTERS: usize = 21;
 
 impl Filter {
     pub const ALL: [Self; FILTERS] = [
@@ -66,6 +72,9 @@ impl Filter {
         Self::DualHigh,
         Self::DualNotch,
         Self::LowBand,
+        Self::Peaking,
+        Self::Lpf2,
+        Self::Lpf3,
     ];
 
     /// The sections of the reference's filter type; None: a type not built (it plays as [`Filter::Thru`]).
@@ -89,6 +98,9 @@ impl Filter {
             16 => Self::DualBand,
             17 => Self::DualNotch,
             19 | 20 => Self::LowBand,
+            22 => Self::Peaking,
+            23 => Self::Lpf2,
+            24 => Self::Lpf3,
             _ => return None,
         })
     }
@@ -144,12 +156,12 @@ impl Plan {
         #[rustfmt::skip]
         const COST: [[[u16; FILTERS]; 2]; 2] = [
             [
-                [5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511, 9080, 9511, 8617, 9080, 8617, 9511, 9511, 9511, 9511],
-                [7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357, 10985, 11357, 10249, 10985, 10249, 11357, 11357, 11357, 11357],
+                [5785, 9080, 9241, 8364, 9703, 9161, 9347, 8617, 9511, 9080, 9511, 8617, 9080, 8617, 9511, 9511, 9511, 9511, 8617, 8617, 8617],
+                [7502, 10985, 11157, 10343, 11499, 10947, 10987, 10249, 11357, 10985, 11357, 10249, 10985, 10249, 11357, 11357, 11357, 11357, 10249, 10249, 10249],
             ],
             [
-                [6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667, 12128, 12667, 10783, 12128, 10783, 12667, 12667, 12667, 12667],
-                [8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309, 13879, 14309, 12455, 13879, 12455, 14309, 14309, 14309, 14309],
+                [6811, 12128, 12284, 10882, 12793, 11767, 12337, 10783, 12667, 12128, 12667, 10783, 12128, 10783, 12667, 12667, 12667, 12667, 10783, 10783, 10783],
+                [8826, 13879, 14109, 12663, 14415, 13385, 13815, 12455, 14309, 13879, 14309, 12455, 13879, 12455, 14309, 14309, 14309, 14309, 12455, 12455, 12455],
             ],
         ];
         f64::from(

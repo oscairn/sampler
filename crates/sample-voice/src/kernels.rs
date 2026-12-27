@@ -78,13 +78,25 @@ fn chain<const F: u8>(q: &Section<Vf>, h: &Section<Vf>, x: Vf, a: &mut State, b:
         Filter::DualLow => q.step(x, a).low + h.step(x, b).low,
         Filter::DualHigh => q.step(x, a).high + h.step(x, b).high,
         Filter::LowBand => q.step(x, a).low + h.step(x, b).band,
+        Filter::Peaking => {
+            // Peaking resonant filter: passband unity + resonant bell peak from SVF bandpass tap.
+            let t = q.step(x, a);
+            x + t.band
+        }
+        Filter::Lpf2 => q.step(x, a).low,
+        Filter::Lpf3 => {
+            // 12 dB/oct ladder-style resonant LPF with subtle soft saturation (16-bit sample scale).
+            let y = q.step(x, a).low;
+            let abs_y = y.max(Vf::zero() - y);
+            y / (Vf::splat(1.0) + Vf::splat(0.15 / 32768.0) * abs_y)
+        }
     }
 }
 
 /// Whether the second section has its own coefficients (else it is the first again).
 const fn own_second(f: Filter) -> bool {
     use Filter::*;
-    !matches!(f, Thru | LowPass2 | HighHigh | High | Band2 | Band1 | Notch2 | Notch1)
+    !matches!(f, Thru | LowPass2 | HighHigh | High | Band2 | Band1 | Notch2 | Notch1 | Peaking | Lpf2 | Lpf3)
 }
 
 /// A lane's frames through its filter, its EQ (`E`) and its gains into the mix; a mono voice to both sides.
@@ -147,7 +159,7 @@ fn shape<const C: usize, const F: u8, const E: bool>(
 pub(crate) fn next_frame(p: &Pool, i: usize, x: [f32; 2]) -> [f32; 2] {
     macro_rules! each { ($($f:literal)*) => { [$(next::<$f>),*] }; }
     type Next = fn(&Rows, usize, usize, f32) -> f32;
-    static NEXT: [Next; FILTERS] = each!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17);
+    static NEXT: [Next; FILTERS] = each!(0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20);
     let next = NEXT[p.plan.filter as usize];
     from_fn(|side| next(&p.rows, i, side.min(usize::from(p.plan.channels) - 1), x[side]) * p.rows.gain[side][i])
 }
@@ -213,7 +225,7 @@ fn run<I: Interpolator, const C: usize, const F: u8, const R: bool>(p: &mut Pool
 
 macro_rules! filters {
     ($i:ty, $c:literal, $r:literal) => {
-        filters!($i, $c, $r; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17)
+        filters!($i, $c, $r; 0 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20)
     };
     ($i:ty, $c:literal, $r:literal; $($f:literal)*) => { [$(run::<$i, $c, $f, $r>),*] };
 }
@@ -258,6 +270,10 @@ fn design_lane(filter: Filter, r: &mut Rows, l: Lane, rate: &FilterRate) {
         Filter::PoleHigh => design_pole(at, rate),
         Filter::LowPole => design((cents + offset).min(top), damping, rate),
         Filter::Band => design((cents + offset).min(top), None, rate),
+        // LPF2: smooth 12 dB/oct analog LPF (gentler damping floor)
+        Filter::Lpf2 => design(at, Some(r.damping.load(l).max(Vf::splat(0.55))), rate),
+        // LPF3: ladder-style 12 dB/oct resonant LPF (tighter Q)
+        Filter::Lpf3 => design(at, Some((r.damping.load(l) * Vf::splat(0.75)).max(Vf::splat(0.08))), rate),
         _ => design(at, damping, rate),
     };
     r.sections[0].store(l, &first);

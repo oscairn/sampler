@@ -483,3 +483,69 @@ TEST(model_layout_and_type_declaration) {
     CHECK(typeDoc.find("\"org.oscairn.sampler.model\"") != std::string::npos);
     CHECK(typeDoc.find("\".osampler-model\"") != std::string::npos);
 }
+
+TEST(roland_zencore_model_loads_and_sets_widget_model_kind) {
+    const std::string modelPath =
+        PCM_SOURCE_DIR "/Models-Roland/Roland ZEN-Core.osampler-model/model.json";
+    ModelHost mh;
+    const auto zenItem = makeItem("org.oscairn.sampler.roland-zencore", "Roland ZEN-Core", kShaA, modelPath);
+    mh.items = {zenItem};
+    ModelInst inst(mh, false);
+    CHECK(inst.setItem(&zenItem));
+
+    // Load a 4-partial ZEN-Core hybrid sound (VA Saw + SuperSAW + Ring + PKG/LPF2/LPF3 + elfo2 + estep).
+    const std::string zenSnd =
+        "oscairn-sampler-sound/0\n"
+        "part pair01_structure=2 pair01_depth=96 pair23_structure=4 pair23_depth=64\n"
+        "sample " + sampleRef("mono") + "\n"
+        "element osc_type=1 fil_type=22 fil_cutoff=512 fil_resonance=64 elfo2_pitch_depth=16 ampeg_attack=0\n"
+        "element osc_type=5 osc_detune=48 osc_mix=96 fil_type=23 fil_cutoff=700 ampeg_attack=0\n"
+        "element osc_type=2 osc_pw=40 fil_type=24 fil_cutoff=600 fil_resonance=80 estep_mode=1 estep_amp_depth=24 estep_step1=-40 estep_step2=40 ampeg_attack=0\n"
+        "element osc_type=6 fil_type=23 fil_cutoff=500 ampeg_attack=0\n"
+        "region key=0-127 root=60 element=0 sample=0\n"
+        "region key=0-127 root=60 element=1 sample=0\n"
+        "region key=0-127 root=60 element=2 sample=0\n"
+        "region key=0-127 root=60 element=3 sample=0\n";
+    Stream s;
+    s.data = stateWith(zenSnd);
+    CHECK(inst.state->load(inst.p, &s.in));
+    CHECK(inst.setItem(&zenItem));
+
+    // Verify elements widget-data feed reports model_kind == 1.0 (ZEN-Core Partials 1-4).
+    struct FeedInfo {
+        clap_id id;
+        char name[64];
+        uint32_t max_length;
+        uint32_t follows;
+    };
+    struct WidgetData {
+        uint32_t (CLAP_ABI* feed_count)(const clap_plugin_t*);
+        bool (CLAP_ABI* feed)(const clap_plugin_t*, uint32_t, FeedInfo*);
+        uint32_t (CLAP_ABI* feed_read)(const clap_plugin_t*, clap_id, float*, uint32_t);
+    };
+    const auto* wd = static_cast<const WidgetData*>(
+        inst.p->get_extension(inst.p, "oscairn.widget-data/draft-1"));
+    CHECK(wd != nullptr);
+    if (wd) {
+        FeedInfo info{};
+        CHECK(wd->feed(inst.p, 0, &info));
+        std::vector<float> buf(info.max_length, 0.0f);
+        const uint32_t got = wd->feed_read(inst.p, info.id, buf.data(), uint32_t(buf.size()));
+        CHECK(got >= 4u);
+        CHECK_EQ(buf[0], 4.0f);  // 4 active partials
+        CHECK_EQ(buf[2], 1.0f);  // model_kind == 1.0 (ZEN-Core Partials)
+        CHECK_EQ(buf[3], 1.0f);  // has_sound
+    }
+
+    // Play a note and confirm finite, audible output with zero audio-thread allocations.
+    const long allocs = inst.block(512, {on(0, 1, 0, 60, 0.9)}, true);
+    CHECK_EQ(allocs, 0L);
+    float peak = 0.0f;
+    bool allFinite = true;
+    for (float x : inst.L) {
+        allFinite &= std::isfinite(x);
+        peak = std::max(peak, std::fabs(x));
+    }
+    CHECK(allFinite);
+    CHECK(peak > 0.02f);
+}

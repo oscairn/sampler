@@ -24,3 +24,4 @@ mod mods;
 mod notes;
 mod pitch;
 mod streaming;
+mod zencore;

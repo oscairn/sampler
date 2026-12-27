@@ -137,6 +137,48 @@
       "minimum": 0.001,
       "maximum": 0.1,
       "description": "Portamento glide clock step in seconds. Default: 440/44100 (~0.009977324)."
+    },
+    "filter_cutoff_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven cutoff law: [raw_index (0..1023), hz (5..24000)] knots."
+    },
+    "filter_res_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven resonance law: [raw_res (0..127), svf_damping (0.02..4)] knots."
+    },
+    "env_time_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven envelope time law: [raw_time (0..127), seconds (0..120)] knots."
+    },
+    "vel_curve_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven velocity curve: [velocity (1..127), gain (0..2)] knots."
+    },
+    "pan_law_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven pan law: [raw_pan (0..127), left_gain (0..2)] knots."
+    },
+    "lfo_rate_knots": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "type": "array", "minItems": 2, "maxItems": 2, "items": { "type": "number" } },
+      "description": "Optional data-driven LFO rate law: [raw_speed (0..127), hz (0..100)] knots."
     }
   }
 }
