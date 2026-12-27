@@ -115,7 +115,9 @@ impl AmpEnvelope {
             Stage::Attack => {
                 self.ramp = true;
                 self.target = f64::from(laws::level_gain(self.levels[1]));
-                let seconds = f64::from(laws::attack_seconds(self.times[0]))
+                let base_sec =
+                    model.env_time_seconds(self.times[0]).unwrap_or_else(|| laws::attack_seconds(self.times[0]));
+                let seconds = f64::from(base_sec)
                     * f64::from(laws::attack_duration_factor(self.levels[0], self.levels[1]))
                     * f64::from(model.attack_scale);
                 let distance = self.target - self.gain;
@@ -141,7 +143,10 @@ impl AmpEnvelope {
                 // the floor must not climb back to it, or re-entries every few blocks would hold the voice for ever
                 let end = f64::from(model.release_end_db);
                 let per_60db = self.fixed_release.unwrap_or_else(|| {
-                    f64::from(laws::release_seconds_per_60db(self.release_time)) * f64::from(model.release_scale)
+                    let base_sec = model
+                        .env_time_seconds(self.release_time)
+                        .unwrap_or_else(|| laws::release_seconds_per_60db(self.release_time));
+                    f64::from(base_sec) * f64::from(model.release_scale)
                 });
                 self.db = to_db(self.gain, end);
                 self.target = end;
@@ -166,7 +171,8 @@ impl AmpEnvelope {
         self.target = to_db(f64::from(laws::level_gain(level)), floor);
         self.db = to_db(self.gain, floor);
         let distance = (self.target - self.db).abs();
-        let full_scale = f64::from(laws::decay_seconds_per_60db(time)) * (-floor / 60.0);
+        let base_sec = model.env_time_seconds(time).unwrap_or_else(|| laws::decay_seconds_per_60db(time));
+        let full_scale = f64::from(base_sec) * (-floor / 60.0);
         let slope = laws::decay_slope(distance / full_scale, self.stage == Stage::Decay2 && level == 0);
         self.line(distance / slope * f64::from(model.decay_scale) * rate);
     }

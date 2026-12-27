@@ -119,6 +119,17 @@ impl SampleView {
     pub fn head(&self) -> u32 {
         self.head
     }
+
+    /// Reads one resident sample in `[-1, 1]` from the in-memory head (or `None` if past `head`).
+    #[inline]
+    pub fn sample_f32(&self, channel: usize, frame: usize) -> Option<f32> {
+        let c = usize::from(self.channels);
+        if frame >= self.head as usize || channel >= c {
+            return None;
+        }
+        let idx = (GUARD_PRE as usize + frame) * c + channel;
+        self.data.get(idx).map(|&s| f32::from(s) * (1.0 / 32768.0))
+    }
     pub fn channels(&self) -> u8 {
         self.channels
     }

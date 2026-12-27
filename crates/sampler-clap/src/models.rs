@@ -6,7 +6,7 @@ use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use oscairn_sample_voice::Model;
+use oscairn_sample_voice::{KnotTable, Model};
 use serde_json::{Map, Value};
 
 pub const FORMAT: &str = "org.oscairn.sampler.model";
@@ -69,6 +69,42 @@ const SETTINGS: [Setting; 14] = [
     ("glide_tick_seconds", 0.001, 0.1, |m| &mut m.glide_tick_seconds),
 ];
 
+type TableSetting = (&'static str, f64, f64, f64, f64, fn(&mut Model) -> &mut KnotTable);
+const TABLES: [TableSetting; 6] = [
+    ("filter_cutoff_knots", 0.0, 1023.0, 5.0, 24000.0, |m| &mut m.filter_cutoff_knots),
+    ("filter_res_knots", 0.0, 127.0, 0.02, 4.0, |m| &mut m.filter_res_knots),
+    ("env_time_knots", 0.0, 127.0, 0.0, 120.0, |m| &mut m.env_time_knots),
+    ("vel_curve_knots", 1.0, 127.0, 0.0, 2.0, |m| &mut m.vel_curve_knots),
+    ("pan_law_knots", 0.0, 127.0, 0.0, 2.0, |m| &mut m.pan_law_knots),
+    ("lfo_rate_knots", 0.0, 127.0, 0.0, 100.0, |m| &mut m.lfo_rate_knots),
+];
+
+fn parse_knots(key: &str, v: &Value, x_min: f64, x_max: f64, y_min: f64, y_max: f64) -> Result<KnotTable, String> {
+    let arr = v.as_array().ok_or_else(|| format!("`{key}` is not an array"))?;
+    if !(2..=oscairn_sample_voice::model::MAX_KNOTS).contains(&arr.len()) {
+        return Err(format!("`{key}` must have 2 to {} knots", oscairn_sample_voice::model::MAX_KNOTS));
+    }
+    let mut pairs = [(0.0f32, 0.0f32); oscairn_sample_voice::model::MAX_KNOTS];
+    let mut prev_x = f64::NEG_INFINITY;
+    for (i, item) in arr.iter().enumerate() {
+        let pair = item.as_array().filter(|p| p.len() == 2).ok_or_else(|| format!("`{key}[{i}]` must be [x, y]"))?;
+        let x = pair[0].as_f64().ok_or_else(|| format!("`{key}[{i}][0]` is not a finite number"))?;
+        let y = pair[1].as_f64().ok_or_else(|| format!("`{key}[{i}][1]` is not a finite number"))?;
+        if !(x_min..=x_max).contains(&x) {
+            return Err(format!("`{key}[{i}][0]` is {x}: {x_min} to {x_max}"));
+        }
+        if !(y_min..=y_max).contains(&y) {
+            return Err(format!("`{key}[{i}][1]` is {y}: {y_min} to {y_max}"));
+        }
+        if x <= prev_x {
+            return Err(format!("`{key}` x values must be strictly increasing"));
+        }
+        prev_x = x;
+        pairs[i] = (x as f32, y as f32);
+    }
+    Ok(KnotTable::from_pairs(&pairs[..arr.len()]))
+}
+
 fn known(fields: &Map<String, Value>, place: &str, allowed: impl Fn(&str) -> bool) -> Result<(), String> {
     fields.keys().find(|k| !allowed(k)).map_or(Ok(()), |k| Err(format!("unknown field `{place}{k}`")))
 }
@@ -86,7 +122,7 @@ fn parse(json: &[u8]) -> Result<Entry, String> {
     let root: Value = serde_json::from_slice(json).map_err(|e| format!("not valid JSON: {e}"))?;
     let root = root.as_object().ok_or("not a JSON object")?;
     let others = ["format", "version", "info", "polarity"];
-    known(root, "", |k| others.contains(&k) || SETTINGS.iter().any(|s| s.0 == k))?;
+    known(root, "", |k| others.contains(&k) || SETTINGS.iter().any(|s| s.0 == k) || TABLES.iter().any(|t| t.0 == k))?;
     match root.get("format") {
         None => return Err(format!("no `format`: a sampler model says \"format\": \"{FORMAT}\"")),
         Some(f) if f != FORMAT => return Err(format!("`format` is not \"{FORMAT}\": not a sampler model")),
@@ -132,6 +168,10 @@ fn parse(json: &[u8]) -> Result<Entry, String> {
             return Err(format!("`{key}` is {v}: {min} to {max}"));
         }
         *setting(&mut model) = v as f32;
+    }
+    for (key, x_min, x_max, y_min, y_max, setting) in TABLES {
+        let Some(v) = root.get(key) else { continue };
+        *setting(&mut model) = parse_knots(key, v, x_min, x_max, y_min, y_max)?;
     }
     Ok(Entry { id: id.into(), name: name.into(), sha256: String::new(), model })
 }
@@ -298,8 +338,30 @@ mod tests {
                 with("").replace("sampler.model", "x"),
                 "`format` is not \"org.oscairn.sampler.model\": not a sampler model",
             ),
+            (with(r#","filter_cutoff_knots":[[0,20]]"#), "`filter_cutoff_knots` must have 2 to 16 knots"),
+            (
+                with(r#","filter_cutoff_knots":[[500,1000],[500,2000]]"#),
+                "`filter_cutoff_knots` x values must be strictly increasing",
+            ),
         ] {
             assert_eq!(parse(json.as_bytes()).unwrap_err(), why);
         }
+    }
+
+    #[test]
+    fn roland_zencore_model_file_loads_with_tables() {
+        let path = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../Models-Roland/Roland ZEN-Core.osampler-model/model.json"
+        ));
+        let entry = read(path).expect("Roland ZEN-Core model.json should parse cleanly");
+        assert_eq!(entry.id, "org.oscairn.sampler.roland-zencore");
+        assert_eq!(entry.name, "Roland ZEN-Core");
+        assert!(!entry.model.filter_cutoff_knots.is_empty());
+        assert!(!entry.model.filter_res_knots.is_empty());
+        assert!(!entry.model.env_time_knots.is_empty());
+        assert!(!entry.model.vel_curve_knots.is_empty());
+        assert!(!entry.model.pan_law_knots.is_empty());
+        assert!(!entry.model.lfo_rate_knots.is_empty());
     }
 }

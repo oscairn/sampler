@@ -30,6 +30,7 @@ pub mod lfo;
 pub mod measured;
 pub mod model;
 mod note;
+pub mod osc;
 mod pan_draw;
 pub mod params;
 pub mod plan;
@@ -37,15 +38,18 @@ mod pool;
 pub mod sound;
 mod tables;
 pub mod text;
+pub mod zen;
 
 pub use compiled::Compiled;
 pub use control::{PartOffset, CONTROLS};
 pub use engine::{Counters, Engine, VoiceOutput, VoiceState};
 pub use kernels::Buses;
-pub use model::Model;
+pub use model::{KnotTable, Model};
+pub use osc::OscType;
 pub use oscairn_sample_playback as playback;
 pub use plan::{Filter, Interpolation, Plan};
 pub use sound::SoundData;
+pub use zen::PairStructure;
 
 /// The caller's voice slots (notes); a note plays every region it hits.
 pub const MAX_VOICES: usize = 64;

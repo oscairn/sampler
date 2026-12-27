@@ -19,6 +19,7 @@ use crate::model::Model;
 use crate::params::Param;
 use crate::plan::{Filter, Interpolation, Plan, POOLS};
 use crate::pool::{Pool, Pools, Voice};
+use crate::zen::ZenPool;
 use crate::{ELEMENT_LEVELS, MAX_SOUNDS, MAX_VOICES, OUTPUTS, SUB};
 use oscairn_sample_playback::simd::Vf;
 use oscairn_sample_playback::stream::POOL_BYTES;
@@ -70,6 +71,7 @@ pub struct VoiceOutput {
 
 pub struct Engine {
     pub(crate) pools: Pools,
+    pub(crate) zen: ZenPool,
     pub(crate) cx: Context,
     interpolation: Interpolation,
     pub(crate) next_id: u16,
@@ -92,6 +94,7 @@ impl Engine {
     pub fn new(streams: Streams) -> Self {
         let mut e = Self {
             pools: Pools::default(),
+            zen: ZenPool::default(),
             cx: Context {
                 rate: 48000.0,
                 filter_rate: FilterRate::new(48000.0),
@@ -153,6 +156,7 @@ impl Engine {
                 }
             }
         }
+        self.zen.kill_sound(sound);
         let s = &mut self.cx.sounds[sound];
         s.forget_notes();
         core::mem::replace(&mut s.compiled, compiled)
@@ -287,9 +291,12 @@ impl Engine {
             let index = (v.release_base + shift).clamp(0, 127);
             self.cx.release(p, i, index); // everything up to the frame before this one; the release starts here
         }
+        self.zen.release_slot(voice, &self.cx);
         let slot = &mut self.cx.slots[voice];
         slot.mono_held = false; // a held key whose voice was cut: the note ends here
-        slot.settle();
+        if !self.zen.has_slot(voice) {
+            slot.settle();
+        }
         // mono mode: the newest held key starts again when the sounding note ends
         if self.cx.sounds[sound].mono_note == Some(voice as u8) && self.cx.is_mono(sound, channel) {
             self.cx.sounds[sound].mono_note = None;
@@ -375,6 +382,7 @@ impl Engine {
         if voice >= MAX_VOICES {
             return;
         }
+        self.zen.kill_slot(voice);
         let slot = core::mem::take(&mut self.cx.slots[voice]);
         self.pending_slots -= u32::from(!slot.pending.is_empty());
         for l in slot.layers.iter() {
@@ -461,6 +469,7 @@ impl Engine {
         if self.playing(voice).is_none() {
             return;
         }
+        self.zen.set_volume(voice, gain);
         for k in 0..self.cx.slots[voice].layers.len() {
             let Some((pool, i)) = self.layer(voice, k) else { continue };
             let p = &mut self.pools[pool];
@@ -576,7 +585,7 @@ impl Engine {
                     PartOffset::Cutoff if p.plan.filter != Filter::Thru => {
                         let (cutoff, resonance) = (v.cutoff(&s.moves, 0.0), v.at(Dest::Resonance, 0.0, 127.0) as i32);
                         let kind = e.get(Param::FilType);
-                        v.set_cutoff(&mut p.rows, i, p.plan.filter, kind, cutoff, resonance);
+                        v.set_cutoff(&mut p.rows, i, p.plan.filter, kind, cutoff, resonance, model);
                         v.dirty = true;
                     }
                     PartOffset::Sustain => {
@@ -608,6 +617,7 @@ impl Engine {
                 self.pools.free(k, last, &mut self.cx.streams);
             }
         }
+        self.zen.reset();
         self.cx.slots.iter_mut().for_each(|s| *s = Slot::default());
         for (k, s) in self.cx.sounds.iter_mut().enumerate() {
             s.forget_notes();
@@ -653,7 +663,7 @@ impl Engine {
     }
 
     fn silent(&self) -> bool {
-        self.pending_slots == 0 && self.pools.silent() && self.tail.left == 0
+        self.pending_slots == 0 && self.pools.silent() && self.zen.silent() && self.tail.left == 0
     }
 
     #[inline(never)]
@@ -705,6 +715,14 @@ impl Engine {
             let main = &mut out.buffers[usize::from(out.of[0])];
             for (buffer, mix) in main.iter_mut().zip(&mix) {
                 buffer[done..done + n].iter_mut().zip(mix).for_each(|(y, x)| *y += x.sum());
+            }
+            if !self.zen.silent() {
+                let mut finished = self.zen.render_piece(&self.cx, out, done, n);
+                while finished != 0 {
+                    let v = finished.trailing_zeros() as usize;
+                    finished &= finished - 1;
+                    self.cx.slots[v].settle();
+                }
             }
             self.play_tail(out, done, n);
             self.cx.advance(n as i64);
@@ -823,7 +841,7 @@ impl Engine {
 
     /// Bytes an engine holds beyond itself, the streams' pool included: all of it from [`Engine::new`] on.
     pub fn heap_bytes() -> usize {
-        MAX_VOICES * size_of::<Slot>() + Pools::BYTES + POOL_BYTES
+        MAX_VOICES * size_of::<Slot>() + Pools::BYTES + ZenPool::BYTES + POOL_BYTES
     }
 
     // ---- what plays ----
@@ -833,7 +851,7 @@ impl Engine {
         self.cx.slots.iter().filter(|s| s.on).count() as u32
     }
     pub fn element_voices(&self) -> u32 {
-        self.pools.iter().map(|p| p.voices.len() as u32).sum()
+        self.pools.iter().map(|p| p.voices.len() as u32).sum::<u32>() + self.zen.active_voices()
     }
     /// The plan with the most element voices now, and how many.
     pub fn fullest_pool(&self) -> (Plan, u32) {
@@ -854,6 +872,14 @@ impl Engine {
             state.releasing &= p.voices[i].releasing;
             state.level = state.level.max(p.rows.g[i].abs() * p.voices[i].volume);
         }
+        if self.zen.has_slot(voice) {
+            for zp in &self.zen.slots[voice].partials {
+                if zp.active {
+                    state.releasing &= zp.releasing;
+                    state.level = state.level.max(zp.amp.gain.abs() as f32 * zp.volume);
+                }
+            }
+        }
         state
     }
 
@@ -865,6 +891,15 @@ impl Engine {
             o.layers += 1;
             // level is per 16-bit sample value
             o.gain = o.gain.max(p.rows.g[i].abs() * v.level * 32768.0 * v.volume * sound);
+        }
+        if self.zen.has_slot(voice) {
+            let sound = self.cx.sounds[usize::from(self.zen.slots[voice].sound)].moves.gain;
+            for zp in &self.zen.slots[voice].partials {
+                if zp.active {
+                    o.layers += 1;
+                    o.gain = o.gain.max(zp.amp.gain.abs() as f32 * zp.level * 32768.0 * zp.volume * sound);
+                }
+            }
         }
         o
     }
