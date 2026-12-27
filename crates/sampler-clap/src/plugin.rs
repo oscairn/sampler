@@ -543,6 +543,75 @@ impl Plugin {
         let own = size_of::<Self>() + Engine::heap_bytes() + size_of::<Decoder>();
         [own as u64, most_context_bytes() as u64, m.asset_bytes()]
     }
+
+    /// Snapshot of the shown sound's elements for the `elements` widget-data feed:
+    /// 4 header floats (`active_count`, `total_elements`, `model_kind`, `has_sound`), followed by
+    /// 32 element records of 12 floats each:
+    /// `[active, key_lo, key_hi, vel_lo, vel_hi, amp_level, pan, coarse, fine, cutoff, resonance, wave_idx]`.
+    pub fn widget_elements(&self, m: &Main, out: &mut [f32]) -> usize {
+        use oscairn_sample_voice::params::Param;
+        const HEADER: usize = 4;
+        const SLOTS: usize = 32;
+        const STRIDE: usize = 12;
+        const TOTAL: usize = HEADER + SLOTS * STRIDE;
+
+        let n = out.len().min(TOTAL);
+        out[..n].fill(0.0);
+        if n < HEADER {
+            return n;
+        }
+        let slot = self.shared.shown_slot.load(Relaxed).min(CONTEXTS - 1);
+        let ctx = &m.contexts[slot];
+        let is_zencore = ctx.model.id.contains("zencore") || ctx.model.id.contains("zen-core");
+        out[2] = if is_zencore { 1.0 } else { 0.0 };
+
+        let Some(sound) = ctx.sound.as_deref() else {
+            return n;
+        };
+        let total = sound.data.elements.len();
+        let active = total.min(SLOTS);
+        out[0] = active as f32;
+        out[1] = total as f32;
+        out[3] = 1.0;
+
+        for (e, el) in sound.data.elements.iter().take(SLOTS).enumerate() {
+            let base = HEADER + e * STRIDE;
+            if base + STRIDE > n {
+                break;
+            }
+            let (mut klo, mut khi) = (el[Param::KeyLo] as i32, el[Param::KeyHi] as i32);
+            let (mut vlo, mut vhi) = (el[Param::VelLo] as i32, el[Param::VelHi] as i32);
+            let mut has_region = false;
+            for r in &sound.data.regions {
+                if usize::from(r.element) == e {
+                    let (rk0, rk1) = (i32::from(r.keys.0), i32::from(r.keys.1));
+                    let (rv0, rv1) = (i32::from(r.velocities.0), i32::from(r.velocities.1));
+                    if !has_region {
+                        (klo, khi, vlo, vhi) = (rk0, rk1, rv0, rv1);
+                        has_region = true;
+                    } else {
+                        klo = klo.min(rk0);
+                        khi = khi.max(rk1);
+                        vlo = vlo.min(rv0);
+                        vhi = vhi.max(rv1);
+                    }
+                }
+            }
+            out[base] = 1.0;
+            out[base + 1] = klo.clamp(0, 127) as f32;
+            out[base + 2] = khi.clamp(0, 127) as f32;
+            out[base + 3] = vlo.clamp(1, 127) as f32;
+            out[base + 4] = vhi.clamp(1, 127) as f32;
+            out[base + 5] = el[Param::AmpLevel] as f32;
+            out[base + 6] = el[Param::AmpPan] as f32;
+            out[base + 7] = el[Param::Coarse] as f32;
+            out[base + 8] = el[Param::Fine] as f32;
+            out[base + 9] = el[Param::FilCutoff] as f32;
+            out[base + 10] = el[Param::FilResonance] as f32;
+            out[base + 11] = el[Param::Waveform] as f32;
+        }
+        n
+    }
 }
 
 fn most_context_bytes() -> usize {
