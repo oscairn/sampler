@@ -129,7 +129,7 @@ impl Engine {
 
     /// Sets the host's rate and ends every voice. Not on the audio thread while it renders.
     pub fn prepare(&mut self, rate: f64) {
-        self.cx.rate = if rate > 0.0 { rate } else { 48000.0 };
+        self.cx.rate = if rate.is_finite() && rate > 0.0 { rate } else { 48000.0 };
         self.cx.filter_rate = FilterRate::new(self.cx.rate);
         self.reset();
     }
@@ -889,5 +889,22 @@ impl Context {
             }
             _ => s.bus,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Engine;
+    use oscairn_sample_playback::stream::streams;
+
+    #[test]
+    fn prepare_falls_back_on_non_finite_or_non_positive_rate() {
+        let mut engine = Engine::new(streams(None).0);
+        for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY, 0.0, -48000.0] {
+            engine.prepare(bad);
+            assert_eq!(engine.cx.rate, 48000.0, "rate={bad:?}");
+        }
+        engine.prepare(44100.0);
+        assert_eq!(engine.cx.rate, 44100.0);
     }
 }
