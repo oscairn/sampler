@@ -38,6 +38,10 @@ pub const PLUGIN_NAME: &CStr = c"Oscairn Sampler";
 const CLAP_VERSION: clap_version = clap_version { major: 1, minor: 2, revision: 10 };
 /// This plugin's own extension ([`Streaming`]).
 pub const STREAMING: &CStr = c"org.oscairn.sampler.streaming/draft-1";
+/// Host widget-data feed extension (`oscairn/core/clap-ext/include/oscairn-clap/widget-data.h`).
+pub const WIDGET_DATA: &CStr = c"oscairn.widget-data/draft-1";
+const ELEMENTS_FEED_ID: clap_id = 1;
+const ELEMENTS_FEED_LEN: u32 = 4 + 32 * 12;
 const VERSION: &CStr = match CStr::from_bytes_with_nul(concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes()) {
     Ok(v) => v,
     Err(_) => c"0",
@@ -468,6 +472,7 @@ unsafe extern "C" fn get_extension(_: *const clap_plugin, id: *const c_char) -> 
             table(&DEPENDENCIES)
         }
         _ if is(&[ids::OSCAIRN_EXT_ITEM_CHOICE]) => table(&ITEM_CHOICE),
+        _ if is(&[WIDGET_DATA]) => table(&WIDGET_DATA_TABLE),
         _ if is(&[STREAMING]) => table(&STREAMING_TABLE),
         _ => std::ptr::null(),
     }
@@ -1025,6 +1030,53 @@ unsafe extern "C" fn item_get(
 }
 static ITEM_CHOICE: oscairn_plugin_item_choice =
     oscairn_plugin_item_choice { set_item: Some(item_set), get_item: Some(item_get) };
+
+// ---- widget data feeds (`oscairn.widget-data/draft-1`) ----
+
+#[repr(C)]
+struct OscairnFeedInfo {
+    id: clap_id,
+    name: [c_char; 64],
+    max_length: u32,
+    follows: u32,
+}
+
+#[repr(C)]
+struct OscairnPluginWidgetData {
+    feed_count: Option<unsafe extern "C" fn(*const clap_plugin) -> u32>,
+    feed: Option<unsafe extern "C" fn(*const clap_plugin, u32, *mut OscairnFeedInfo) -> bool>,
+    feed_read: Option<unsafe extern "C" fn(*const clap_plugin, clap_id, *mut f32, u32) -> u32>,
+}
+
+unsafe extern "C" fn widget_feed_count(_: *const clap_plugin) -> u32 {
+    1
+}
+unsafe extern "C" fn widget_feed(_: *const clap_plugin, index: u32, info: *mut OscairnFeedInfo) -> bool {
+    if index != 0 || info.is_null() {
+        return false;
+    }
+    let out = unsafe { &mut *info };
+    out.id = ELEMENTS_FEED_ID;
+    out.name = [0; 64];
+    copy("elements", &mut out.name);
+    out.max_length = ELEMENTS_FEED_LEN;
+    out.follows = 0; // OSCAIRN_FEED_FOLLOWS_PARAMETERS
+    true
+}
+unsafe extern "C" fn widget_feed_read(p: *const clap_plugin, feed_id: clap_id, out: *mut f32, capacity: u32) -> u32 {
+    if p.is_null() || out.is_null() || feed_id != ELEMENTS_FEED_ID {
+        return 0;
+    }
+    let (s, m) = unsafe { on_main(p) };
+    // SAFETY: host provides `capacity` floats at `out`.
+    let buf = unsafe { list_mut(out, capacity) };
+    s.widget_elements(m, buf) as u32
+}
+static WIDGET_DATA_TABLE: OscairnPluginWidgetData = OscairnPluginWidgetData {
+    feed_count: Some(widget_feed_count),
+    feed: Some(widget_feed),
+    feed_read: Some(widget_feed_read),
+};
 
 // ---- this plugin's own extension ----
 
