@@ -460,15 +460,24 @@ impl Voice {
         resonance: i32,
         m: &Model,
     ) {
-        r.damping[i] = laws::filter_damping(resonance) * m.resonance_scale;
+        r.damping[i] = m.filter_damping(resonance);
         if filter.spread() {
             r.top[i] = m.top_cents(kind, resonance);
         }
-        self.set_cutoff(r, i, filter, kind, cutoff, resonance);
+        self.set_cutoff(r, i, filter, kind, cutoff, resonance, m);
     }
     /// Its cutoff alone.
-    pub fn set_cutoff(&mut self, r: &mut Rows, i: usize, filter: Filter, kind: i32, cutoff: f32, resonance: i32) {
-        r.cutoff[i] = laws::cutoff_cents(cutoff) + self.key_cents;
+    pub fn set_cutoff(
+        &mut self,
+        r: &mut Rows,
+        i: usize,
+        filter: Filter,
+        kind: i32,
+        cutoff: f32,
+        resonance: i32,
+        m: &Model,
+    ) {
+        r.cutoff[i] = m.cutoff_cents(cutoff) + self.key_cents;
         if filter.spread() {
             r.offset[i] = laws::filter_offset_cents(kind, cutoff, resonance);
         }
@@ -644,7 +653,7 @@ impl Context {
         }
         if v.reached(lfo::Dest::Pan) {
             let pan = ((v.pan_raw + pan_moved) as f32 + by(lfo::Dest::Pan)).clamp(1.0, 127.0);
-            v.pan = laws::balance_gains(pan as i32);
+            v.pan = slot.model.pan_gains(pan as i32);
         }
         LfoMoves {
             pitch: by(lfo::Dest::Pitch),
@@ -727,7 +736,7 @@ impl Context {
             if st.moves(Dest::Pan) {
                 pan_moved = st.steps(Some(e), Dest::Pan);
                 if !v.reached(lfo::Dest::Pan) {
-                    v.pan = laws::balance_gains((v.pan_raw + pan_moved).clamp(1, 127));
+                    v.pan = model.pan_gains((v.pan_raw + pan_moved).clamp(1, 127));
                 }
             }
             elfo = st.element_lfo(e, v.elfo_ratios);
@@ -781,7 +790,7 @@ impl Context {
             }
             if elfo_filter != 0.0 && filter != Filter::Thru {
                 let cutoff = v.cutoff(moves, part.cutoff + elfo_filter * w);
-                p.rows.cutoff[i] = laws::cutoff_cents(cutoff) + v.key_cents;
+                p.rows.cutoff[i] = model.cutoff_cents(cutoff) + v.key_cents;
                 v.filter_moves = true;
             }
         } else if filter_boxed
@@ -789,7 +798,7 @@ impl Context {
             && !v.reached(lfo::Dest::Cutoff)
             && !v.reached(lfo::Dest::Resonance)
         {
-            p.rows.cutoff[i] = laws::cutoff_cents(v.cutoff(moves, 0.0)) + v.key_cents;
+            p.rows.cutoff[i] = model.cutoff_cents(v.cutoff(moves, 0.0)) + v.key_cents;
             v.filter_moves = true;
         }
         if filter != Filter::Thru && filter_cents != v.designed_cents {

@@ -82,3 +82,34 @@ TEST(no_allocation_in_process_while_streaming) {
     CHECK(a.streaming->sheds(a.p) > 0);
     CHECK_EQ(a.voices(), 0u);
 }
+
+TEST(no_allocation_in_process_zencore) {
+    if (!allocGuardAvailable()) { std::printf("  allocation guard unavailable in this build: not checked\n"); return; }
+    Inst a;
+    const std::string snd =
+        "oscairn-sampler-sound/0\n"
+        "part pair01_structure=3 pair01_depth=96 pair23_structure=2 pair23_depth=127\n"
+        "sample " + sampleRef("mono") + "\n"
+        "element osc_type=1 fil_type=22 fil_cutoff=512 fil_resonance=64 elfo2_pitch_depth=20 ampeg_attack=0 ampeg_release=20\n"
+        "element osc_type=5 osc_detune=64 osc_mix=96 fil_type=24 fil_cutoff=650 fil_resonance=72 ampeg_attack=0 ampeg_release=20\n"
+        "element osc_type=2 osc_pw=48 fil_type=23 fil_cutoff=500 estep_mode=1 estep_filter_depth=24 estep_step1=-48 estep_step2=48 ampeg_attack=0 ampeg_release=20\n"
+        "element osc_type=7 fil_type=23 fil_cutoff=700 ampeg_attack=0 ampeg_release=20\n"
+        "region key=0-127 root=60 element=0 sample=0\n"
+        "region key=0-127 root=60 element=1 sample=0\n"
+        "region key=0-127 root=60 element=2 sample=0\n"
+        "region key=0-127 root=60 element=3 sample=0\n";
+    CHECK(a.load(stateWith(snd)));
+    a.block(128);  // warm up
+    a.guard = true;
+    long worst = 0;
+    auto go = [&](uint32_t frames, std::vector<Bytes> ev = {}) {
+        a.block(frames, ev);
+        worst = std::max(worst, a.allocations);
+    };
+    for (int i = 0; i < 40; ++i) {
+        go(128, {on(0, 1 + i, 0, int16_t(48 + i % 24)), off(64, 1 + i, 0, int16_t(48 + i % 24))});
+    }
+    for (int i = 0; i < 20; ++i) go(128);
+    a.guard = false;
+    CHECK_EQ(worst, 0);
+}

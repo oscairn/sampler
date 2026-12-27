@@ -56,7 +56,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 41 | `pitcheg_keytime_center` | 0..127 | 60 | pitch envelope |
 | 42 | `pitcheg_veldepth` | -64..63 | 0 | pitch envelope |
 | 43 | `pitcheg_veldepth_curve` | 0..4 | 2 | pitch envelope |
-| 44 | `fil_type` | 0..21 | 18 | Filter Type |
+| 44 | `fil_type` | 0..24 | 18 | Filter Type (0..21 standard, 22 PKG peaking, 23 LPF2 12 dB smooth, 24 LPF3 12 dB ladder) |
 | 45 | `fil_cutoff` | 0..1023 | 1023 | Filter Cutoff Frequency |
 | 46 | `fil_resonance` | 0..127 | 0 | Filter Cutoff Frequency |
 | 47 | `fil_hpf_cutoff` | 0..1023 | 0 | HPF Cutoff Frequency |
@@ -180,6 +180,43 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 165 | `key_box_sw3` | 0..1 | 1 | Key Controller Set 3 Switch |
 | 166 | `key_box_sw4` | 0..1 | 1 | Key Controller Set 4 Switch |
 | 167 | `pan_random_shape` | 0..5 | 0 | Random Pan Shape (not a reference parameter: 0 the reference, 1 even, 2 centre, 3 edge, 4 bias left, 5 bias right) |
+| 168 | `osc_type` | 0..7 | 0 | Element oscillator mode (0 PCM, 1 VA Saw, 2 VA Square/PWM, 3 VA Tri, 4 VA Sine, 5 SuperSAW, 6 Noise White, 7 Noise Pink) |
+| 169 | `osc_pw` | 0..127 | 64 | VA Square/PWM pulse width |
+| 170 | `osc_detune` | 0..127 | 32 | SuperSAW detune spread |
+| 171 | `osc_mix` | 0..127 | 64 | SuperSAW side-saw mix level |
+| 172 | `elfo2_wave` | 0..8 | 0 | Element LFO 2 wave (0 Sine, 1 Tri, 2 SawUp, 3 SawDown, 4 Square, 5 Trapezoid, 6 S&H, 7 Random, 8 Step16) |
+| 173 | `elfo2_speed` | 0..127 | 38 | Element LFO 2 speed (or tempo-sync note index) |
+| 174 | `elfo2_tempo_sync` | 0..1 | 0 | Element LFO 2 tempo sync |
+| 175 | `elfo2_delay` | 0..127 | 0 | Element LFO 2 delay |
+| 176 | `elfo2_fade` | 0..127 | 0 | Element LFO 2 fade-in |
+| 177 | `elfo2_pitch_depth` | -64..63 | 0 | Element LFO 2 pitch depth |
+| 178 | `elfo2_filter_depth` | -64..63 | 0 | Element LFO 2 filter cutoff depth |
+| 179 | `elfo2_amp_depth` | -64..63 | 0 | Element LFO 2 amplitude depth |
+| 180 | `elfo2_pan_depth` | -64..63 | 0 | Element LFO 2 pan depth |
+| 181 | `estep_mode` | 0..1 | 0 | Per-element 16-step LFO enable |
+| 182 | `estep_speed` | 0..127 | 38 | Per-element 16-step LFO speed |
+| 183 | `estep_tempo_sync` | 0..1 | 0 | Per-element 16-step LFO tempo sync |
+| 184 | `estep_slope` | 0..3 | 0 | Per-element 16-step LFO slope (0 hold, 1 rising, 2 falling, 3 all) |
+| 185 | `estep_cycle` | 1..16 | 16 | Per-element 16-step LFO step count |
+| 186 | `estep_pitch_depth` | -64..63 | 0 | Per-element 16-step LFO pitch depth |
+| 187 | `estep_filter_depth` | -64..63 | 0 | Per-element 16-step LFO filter cutoff depth |
+| 188 | `estep_amp_depth` | -64..63 | 0 | Per-element 16-step LFO amplitude depth |
+| 189 | `estep_step1` | -64..63 | 0 | Per-element 16-step LFO step 1 |
+| 190 | `estep_step2` | -64..63 | 0 | Per-element 16-step LFO step 2 |
+| 191 | `estep_step3` | -64..63 | 0 | Per-element 16-step LFO step 3 |
+| 192 | `estep_step4` | -64..63 | 0 | Per-element 16-step LFO step 4 |
+| 193 | `estep_step5` | -64..63 | 0 | Per-element 16-step LFO step 5 |
+| 194 | `estep_step6` | -64..63 | 0 | Per-element 16-step LFO step 6 |
+| 195 | `estep_step7` | -64..63 | 0 | Per-element 16-step LFO step 7 |
+| 196 | `estep_step8` | -64..63 | 0 | Per-element 16-step LFO step 8 |
+| 197 | `estep_step9` | -64..63 | 0 | Per-element 16-step LFO step 9 |
+| 198 | `estep_step10` | -64..63 | 0 | Per-element 16-step LFO step 10 |
+| 199 | `estep_step11` | -64..63 | 0 | Per-element 16-step LFO step 11 |
+| 200 | `estep_step12` | -64..63 | 0 | Per-element 16-step LFO step 12 |
+| 201 | `estep_step13` | -64..63 | 0 | Per-element 16-step LFO step 13 |
+| 202 | `estep_step14` | -64..63 | 0 | Per-element 16-step LFO step 14 |
+| 203 | `estep_step15` | -64..63 | 0 | Per-element 16-step LFO step 15 |
+| 204 | `estep_step16` | -64..63 | 0 | Per-element 16-step LFO step 16 |
 
 ## Part parameters
 
@@ -531,3 +568,7 @@ row must match the `.inc` tables; the meaning column is not checked.
 | 343 | `key_box4_p1` | 0..127 | 5 | Key Controller Set 4 curve parameter 1 |
 | 344 | `key_box4_p2` | 0..127 | 0 | Key Controller Set 4 curve parameter 2 |
 | 345 | `plfo_loop` | 0..1 | 1 | Part LFO loop (1 repeats; 0 one cycle, then the value at its end) |
+| 346 | `pair01_structure` | 0..4 | 0 | Paired-element `(0<->1)` structure (0 Off, 1 Sync, 2 Ring, 3 Xmod, 4 Booster) |
+| 347 | `pair01_depth` | 0..127 | 64 | Paired-element `(0<->1)` structure depth |
+| 348 | `pair23_structure` | 0..4 | 0 | Paired-element `(2<->3)` structure (0 Off, 1 Sync, 2 Ring, 3 Xmod, 4 Booster) |
+| 349 | `pair23_depth` | 0..127 | 64 | Paired-element `(2<->3)` structure depth |

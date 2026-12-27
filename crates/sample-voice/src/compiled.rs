@@ -137,6 +137,12 @@ pub struct Compiled {
     pub(crate) select: bool,
     /// A drum kit: its elements are keys, one per key; element selection does not apply.
     pub(crate) kit: bool,
+    /// Bit `e`: element `e` uses ZEN-Core extensions (VA/SuperSAW/Noise, Pair Structure, LFO2, StepLFO).
+    pub(crate) zen_elements: u128,
+    /// Paired-element Structures for `(0<->1)` and `(2<->3)`.
+    pub(crate) pair_structure: [crate::zen::PairStructure; 2],
+    /// Paired-element Structure depths (0..127) for `(0<->1)` and `(2<->3)`.
+    pub(crate) pair_depth: [i32; 2],
 }
 
 /// The part's phase list: the LFO's start phase and the elements' phase offset.
@@ -259,6 +265,17 @@ impl Compiled {
         let boxed = boxes.iter().fold(0, |m, b| m | 1 << b.dest as u32);
         let on = |dest: Dest| boxes.iter().any(|b| b.dest == dest);
         let depths = [Dest::LfoDepth1, Dest::LfoDepth2, Dest::LfoDepth3].map(on);
+        let mut zen_elements = 0u128;
+        for (i, el) in elements.iter().enumerate() {
+            if i < crate::zen::ZEN_PARTIALS && crate::zen::element_uses_zen(i, el, p) {
+                zen_elements |= 1u128 << i;
+            }
+        }
+        let pair_structure = [
+            crate::zen::PairStructure::of(p.get(Part::Pair01Structure)),
+            crate::zen::PairStructure::of(p.get(Part::Pair23Structure)),
+        ];
+        let pair_depth = [p.get(Part::Pair01Depth), p.get(Part::Pair23Depth)];
         Ok(Self {
             regions: d.regions.clone(),
             audio,
@@ -282,6 +299,9 @@ impl Compiled {
             element_pan: p[Part::ElementPanSw] != 0,
             lfo: PartLfo::of(d, depths),
             kit: d.is_kit(),
+            zen_elements,
+            pair_structure,
+            pair_depth,
         })
     }
 

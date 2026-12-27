@@ -172,7 +172,7 @@ params! {
     PitchEgVelDepth "pitcheg_veldepth" -64, 63, 0;
     PitchEgVelDepthCurve "pitcheg_veldepth_curve" 0, 4, 2;
     // filter
-    FilType "fil_type" 0, 21, 18;
+    FilType "fil_type" 0, 24, 18;
     FilCutoff "fil_cutoff" 0, 1023, 1023;
     FilResonance "fil_resonance" 0, 127, 0;
     FilHpfCutoff "fil_hpf_cutoff" 0, 1023, 0;
@@ -338,6 +338,47 @@ params! {
     // default, so every saved sound plays unchanged); 1 even, 2 centre-weighted, 3 edge-weighted, 4 bias left,
     // 5 bias right, each over the reference distribution's reach at the depth and drawn from the engine's 32-bit generator
     PanRandomShape "pan_random_shape" 0, 5, 0;
+
+    // per-element VA / SuperSAW / Noise oscillator (appended; default 0 = PCM, zero overhead)
+    OscType "osc_type" 0, 7, 0;
+    OscPw "osc_pw" 0, 127, 64;
+    OscDetune "osc_detune" 0, 127, 32;
+    OscMix "osc_mix" 0, 127, 64;
+    // 2nd per-element LFO (appended; all depths default 0 = off)
+    Elfo2Wave "elfo2_wave" 0, 8, 0;
+    Elfo2Speed "elfo2_speed" 0, 127, 38;
+    Elfo2TempoSync "elfo2_tempo_sync" 0, 1, 0;
+    Elfo2Delay "elfo2_delay" 0, 127, 0;
+    Elfo2Fade "elfo2_fade" 0, 127, 0;
+    Elfo2PitchDepth "elfo2_pitch_depth" -64, 63, 0;
+    Elfo2FilterDepth "elfo2_filter_depth" -64, 63, 0;
+    Elfo2AmpDepth "elfo2_amp_depth" -64, 63, 0;
+    Elfo2PanDepth "elfo2_pan_depth" -64, 63, 0;
+    // per-element 16-step LFO (appended; default 0 = off)
+    EstepMode "estep_mode" 0, 1, 0;
+    EstepSpeed "estep_speed" 0, 127, 38;
+    EstepTempoSync "estep_tempo_sync" 0, 1, 0;
+    EstepSlope "estep_slope" 0, 3, 0;
+    EstepCycle "estep_cycle" 1, 16, 16;
+    EstepPitchDepth "estep_pitch_depth" -64, 63, 0;
+    EstepFilterDepth "estep_filter_depth" -64, 63, 0;
+    EstepAmpDepth "estep_amp_depth" -64, 63, 0;
+    EstepStep1 "estep_step1" -64, 63, 0;
+    EstepStep2 "estep_step2" -64, 63, 0;
+    EstepStep3 "estep_step3" -64, 63, 0;
+    EstepStep4 "estep_step4" -64, 63, 0;
+    EstepStep5 "estep_step5" -64, 63, 0;
+    EstepStep6 "estep_step6" -64, 63, 0;
+    EstepStep7 "estep_step7" -64, 63, 0;
+    EstepStep8 "estep_step8" -64, 63, 0;
+    EstepStep9 "estep_step9" -64, 63, 0;
+    EstepStep10 "estep_step10" -64, 63, 0;
+    EstepStep11 "estep_step11" -64, 63, 0;
+    EstepStep12 "estep_step12" -64, 63, 0;
+    EstepStep13 "estep_step13" -64, 63, 0;
+    EstepStep14 "estep_step14" -64, 63, 0;
+    EstepStep15 "estep_step15" -64, 63, 0;
+    EstepStep16 "estep_step16" -64, 63, 0;
 }
 
 params! {
@@ -722,4 +763,9 @@ params! {
     // the part LFO's loop (the reference's LFO Loop Switch): 1 it repeats; 0 it plays one cycle from its start and then holds
     // the wave's value at that cycle's end. Appended: every part parameter index before it keeps its meaning
     LfoLoop "plfo_loop" 0, 1, 1;
+    // paired-element structures for (0<->1) and (2<->3): 0 off, 1 sync, 2 ring, 3 xmod, 4 booster
+    Pair01Structure "pair01_structure" 0, 4, 0;
+    Pair01Depth "pair01_depth" 0, 127, 64;
+    Pair23Structure "pair23_structure" 0, 4, 0;
+    Pair23Depth "pair23_depth" 0, 127, 64;
 }
