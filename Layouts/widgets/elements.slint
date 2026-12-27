@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Responsive Sampler Elements / Partials Overview Table (widget API 1).
+// Bound (32): element1_level..element32_level (IDs 27..58). Feed data[0] ("elements", 4+32*12 floats):
+//   [0..4]: active_count, total_elements, model_kind (0=Elements, 1=ZEN-Core Partials), has_sound
+//   [4+e*12..]: active, key_lo, key_hi, vel_lo, vel_hi, amp_level, pan, coarse, fine, cutoff, res, wave_idx
+// Wide (>= 780px): 10 cols + 2D Key/Vel Layer Map (height >= 400px). Compact (< 780px, 800x480): 7 cols, slim/hidden map.
+import { OscairnWidget, Theme, Stop } from "@oscairn/widget-1.slint";
+
+component Bar {
+    in property <string> label;
+    in property <int> lo;
+    in property <int> hi;
+    in property <bool> on;
+    in property <color> tint;
+    Text { y: 2px; width: parent.width; height: parent.height - 8px; color: on ? Theme.ink : Theme.muted; font-size: Theme.small; vertical-alignment: center; overflow: elide; text: label; }
+    Rectangle {
+        x: 0; y: parent.height - 6px; width: parent.width; height: 3px; background: Theme.raised;
+        Rectangle { x: parent.width * lo / 127; width: max(3px, parent.width * (hi - lo) / 127); height: parent.height; background: on ? tint : Theme.border; }
+    }
+}
+
+component Pill {
+    in property <string> label;
+    in property <color> bg;
+    in property <color> fg;
+    in property <color> bd: bg;
+    in property <bool> bold: true;
+    Rectangle {
+        width: parent.width; height: parent.height; background: bg; border-width: Theme.hair; border-color: bd;
+        Text { width: parent.width; height: parent.height; color: fg; font-size: Theme.small; font-weight: bold ? 700 : 500; horizontal-alignment: center; vertical-alignment: center; text: label; }
+    }
+}
+
+export component Elements inherits OscairnWidget {
+    in property <[float]> values;
+    in property <[string]> texts;
+    in property <[int]> steps;
+    in property <[string]> names;
+    in property <[[float]]> data;
+    in property <int> selected: -1;
+    in property <int> focused: -1;
+    callback begin(int);
+    callback set(int, float);
+    callback end(int);
+    callback choose(int);
+    callback select(int);
+    callback adjust(int, int);
+    callback activate(int);
+
+    property <int> bank: 0;
+    property <bool> wide: root.width >= 780px;
+    property <bool> full-map: root.wide && root.height >= 400px;
+    property <bool> slim-map: !root.full-map && root.height >= 340px;
+    property <int> active-count: Math.round(root.data[0][0]);
+    property <bool> zencore: root.data[0][2] > 0.5;
+    property <bool> has-sound: root.data[0][3] > 0.5;
+    property <int> cur: root.selected >= 0 ? root.selected : (root.bank * 8);
+
+    property <length> hdr-h: root.wide ? 32px : 26px;
+    property <length> col-h: root.wide ? 20px : 18px;
+    property <length> map-h: root.full-map ? 84px : (root.slim-map ? 22px : 0px);
+    property <length> tbl-y: root.hdr-h + root.col-h;
+    property <length> row-h: max(8px, root.height - root.tbl-y - root.map-h) / 8;
+    property <float> fy0: root.height > 1px ? (root.tbl-y / root.height) : 0.12;
+    property <float> frh: root.height > 1px ? (root.row-h / root.height) : 0.1;
+    property <float> fhdr: root.height > 1px ? (root.hdr-h / root.height) : 0.08;
+
+    pure function sy(i: int) -> float { Math.floor(i / 8) == root.bank ? max(0.0, min(0.95, root.fy0 + Math.mod(i, 8) * root.frh)) : 0.0 }
+    pure function st(i: int) -> Stop {
+        {
+            x: Math.floor(i / 8) == root.bank ? 0.0 : (0.56 + Math.floor(i / 8) * 0.105),
+            y: sy(i),
+            w: Math.floor(i / 8) == root.bank ? 1.0 : 0.1,
+            h: Math.floor(i / 8) == root.bank ? max(0.02, min(1.0 - sy(i), root.frh)) : max(0.02, min(0.2, root.fhdr)),
+            label: "Element " + (i + 1), kind: "adjust", index: i,
+        }
+    }
+
+    out property <[Stop]> stops: [
+        st(0), st(1), st(2), st(3), st(4), st(5), st(6), st(7),
+        st(8), st(9), st(10), st(11), st(12), st(13), st(14), st(15),
+        st(16), st(17), st(18), st(19), st(20), st(21), st(22), st(23),
+        st(24), st(25), st(26), st(27), st(28), st(29), st(30), st(31),
+    ];
+
+    adjust(stop, delta) => {
+        if (stop >= 0 && stop < 32) {
+            root.bank = Math.floor(stop / 8);
+            root.choose(stop);
+            root.begin(stop);
+            root.set(stop, max(0, min(1, root.values[stop] + delta * (root.steps[stop] > 0 ? 1 / root.steps[stop] : 0.01))));
+            root.end(stop);
+        }
+    }
+    activate(stop) => { if (stop >= 0 && stop < 32) { root.bank = Math.floor(stop / 8); root.choose(stop); } }
+
+    property <[string]> notes: ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+    property <[string]> banks: ["1-8", "9-16", "17-24", "25-32"];
+    pure function nname(k: int) -> string { root.notes[Math.mod(max(0, min(127, k)), 12)] + (Math.floor(max(0, min(127, k)) / 12) - 2) }
+    pure function on(i: int) -> bool { root.has-sound ? (root.data[0][4 + i * 12] > 0.5) : true }
+    pure function klo(i: int) -> int { root.has-sound ? max(0, min(127, Math.round(root.data[0][5 + i * 12]))) : 0 }
+    pure function khi(i: int) -> int { root.has-sound ? max(klo(i), min(127, Math.round(root.data[0][6 + i * 12]))) : 127 }
+    pure function vlo(i: int) -> int { root.has-sound ? max(1, min(127, Math.round(root.data[0][7 + i * 12]))) : 1 }
+    pure function vhi(i: int) -> int { root.has-sound ? max(vlo(i), min(127, Math.round(root.data[0][8 + i * 12]))) : 127 }
+    pure function pan(i: int) -> int { root.has-sound ? (Math.round(root.data[0][10 + i * 12]) - 64) : 0 }
+    pure function pantxt(p: int) -> string { p == 0 ? "C" : (p < 0 ? ("L" + Math.abs(p)) : ("R" + p)) }
+    pure function tune(i: int) -> string { root.has-sound ? (Math.round(root.data[0][11 + i * 12]) + "/" + Math.round(root.data[0][12 + i * 12]) + "c") : "0/0c" }
+    pure function cut(i: int) -> string { !root.has-sound ? "Open" : (root.data[0][13 + i * 12] >= 1020 ? "Open" : ("" + Math.round(root.data[0][13 + i * 12]))) }
+    pure function res(i: int) -> int { root.has-sound ? Math.round(root.data[0][14 + i * 12] * 100 / 127) : 0 }
+    pure function wave(i: int) -> string {
+        !on(i) ? "— Empty —" : (root.has-sound && root.data[0][15 + i * 12] > 0.5 ? ("Wave #" + Math.round(root.data[0][15 + i * 12])) : (root.zencore ? ("Partial " + (i + 1)) : (i < root.names.length && root.names[i] != "" ? root.names[i] : ("Element " + (i + 1)))))
+    }
+
+    Rectangle { background: Theme.surface; border-radius: Theme.radius; }
+
+    // Header: active count + bank tabs (1-8 / 9-16 / 17-24 / 25-32)
+    Rectangle {
+        x: 0; y: 0; width: root.width; height: root.hdr-h; background: Theme.raised; border-radius: Theme.radius;
+        Pill {
+            x: 8px; y: 4px; width: root.wide ? 168px : 108px; height: root.hdr-h - 8px;
+            bg: Theme.positive.with-alpha(0.16); fg: Theme.positive; bd: Theme.positive.with-alpha(0.5);
+            label: root.has-sound ? (root.zencore ? (root.active-count + " / 4 Partials") : (root.active-count + " Active")) : (root.zencore ? "Partials" : "Elements 1-32");
+        }
+        for b in 4: Rectangle {
+            visible: !root.zencore || b == 0;
+            property <bool> is-cur: root.bank == b;
+            x: root.width - (4 - b) * (root.wide ? 62px : 52px) - 8px; y: 4px;
+            width: root.wide ? 58px : 48px; height: root.hdr-h - 8px;
+            opacity: (!root.has-sound || root.active-count > b * 8 || is-cur) ? 1.0 : 0.35;
+            Pill { width: parent.width; height: parent.height; bg: is-cur ? Theme.accent : Theme.surface; fg: is-cur ? Theme.on-accent : Theme.ink; bd: is-cur ? Theme.accent : Theme.border; bold: is-cur; label: root.banks[b]; }
+            TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.bank = b; } } }
+        }
+    }
+
+    // Column headers (wide: 10 cols; compact: 7 cols)
+    property <[float]> hx: root.wide ? [0.0, 0.05, 0.11, 0.29, 0.42, 0.54, 0.70, 0.78, 0.85, 0.94] : [0.0, 0.07, 0.15, 0.37, 0.0, 0.55, 0.75, 0.0, 0.85, 0.0];
+    property <[float]> hw: root.wide ? [0.05, 0.06, 0.18, 0.13, 0.12, 0.16, 0.08, 0.07, 0.09, 0.06] : [0.07, 0.08, 0.22, 0.18, 0.0, 0.20, 0.10, 0.0, 0.15, 0.0];
+    property <[string]> hl: [root.zencore ? "P#" : "#", "ON", "WAVE", root.wide ? "KEY" : "KEY/VEL", "VEL", "LEVEL", "PAN", "TUNE", root.wide ? "CUT/RES" : "CUTOFF", "EDIT"];
+    for k in 10: Text {
+        visible: root.hw[k] > 0; x: root.hx[k] * root.width; y: root.hdr-h; width: root.hw[k] * root.width; height: root.col-h;
+        color: Theme.muted; font-size: Theme.small; horizontal-alignment: (k >= 2 && k <= 5) ? left : center; vertical-alignment: center; text: root.hl[k];
+    }
+
+    // 8 visible rows
+    for r in 8: Rectangle {
+        property <int> idx: root.bank * 8 + r;
+        property <bool> act: on(idx);
+        property <bool> sel: root.cur == idx;
+        property <color> tint: Theme.operators[r];
+        property <int> k0: klo(idx);
+        property <int> k1: khi(idx);
+        property <int> v0: vlo(idx);
+        property <int> v1: vhi(idx);
+        property <int> pn: pan(idx);
+        x: 0; y: root.tbl-y + r * root.row-h; width: root.width; height: root.row-h;
+        background: sel ? Theme.raised : (Math.mod(r, 2) == 0 ? Theme.surface : Theme.background);
+        border-width: sel ? Theme.stroke : Theme.hair; border-color: sel ? tint : Theme.border;
+        TouchArea { pointer-event(e) => { if (e.kind == PointerEventKind.down) { root.select(idx); root.choose(idx); } } }
+
+        Pill { x: 4px; y: (parent.height - min(parent.height - 6px, 24px)) / 2; width: min(root.hw[0] * root.width - 8px, 28px); height: min(parent.height - 6px, 24px); bg: act ? tint : Theme.raised; fg: act ? Theme.on-accent : Theme.muted; label: root.zencore ? ("P" + (idx + 1)) : (idx + 1); }
+        Pill { x: root.hx[1] * root.width + 2px; y: (parent.height - min(parent.height - 8px, 20px)) / 2; width: root.hw[1] * root.width - 6px; height: min(parent.height - 8px, 20px); bg: act ? Theme.surface : Theme.raised; fg: act ? Theme.positive : Theme.muted; bd: act ? Theme.positive : Theme.border; label: act ? "ON" : "OFF"; }
+        Text { x: root.hx[2] * root.width + 2px; width: root.hw[2] * root.width - 6px; height: parent.height; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: act ? 600 : 400; vertical-alignment: center; overflow: elide; text: wave(idx); }
+        Bar { x: root.hx[3] * root.width + 2px; width: root.hw[3] * root.width - 8px; height: parent.height; lo: k0; hi: k1; on: act; tint: tint; label: root.wide ? (nname(k0) + "-" + nname(k1)) : (nname(k0) + "-" + nname(k1) + " " + v0 + "-" + v1); }
+        Bar { visible: root.wide; x: root.hx[4] * root.width + 2px; width: root.hw[4] * root.width - 8px; height: parent.height; lo: v0; hi: v1; on: act; tint: tint; label: v0 + "-" + v1; }
+        Rectangle {
+            x: root.hx[5] * root.width + 2px; y: 4px; width: root.hw[5] * root.width - 6px; height: parent.height - 8px; background: Theme.raised;
+            Rectangle { x: 0; y: 0; width: parent.width * max(0, min(1, idx < root.values.length ? root.values[idx] : 0.5)); height: parent.height; background: act ? tint.with-alpha(0.6) : Theme.border; }
+            Text { width: parent.width - 4px; height: parent.height; color: Theme.ink; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: idx < root.texts.length ? root.texts[idx] : "0"; }
+            TouchArea {
+                pointer-event(e) => {
+                    if (e.kind == PointerEventKind.down) { root.select(idx); root.choose(idx); root.begin(idx); }
+                    else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { root.end(idx); }
+                }
+                moved => { if (parent.width > 1px) { root.set(idx, max(0, min(1, self.mouse-x / parent.width))); } }
+            }
+        }
+        Rectangle {
+            x: root.hx[6] * root.width + 2px; width: root.hw[6] * root.width - 4px; height: parent.height;
+            Text { y: 2px; width: parent.width; height: parent.height - 8px; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; text: pantxt(pn); }
+            Rectangle { x: 4px; y: parent.height - 6px; width: max(4px, parent.width - 8px); height: 3px; background: Theme.raised;
+                Rectangle { x: parent.width * max(0, min(1, (pn + 64) / 127)) - 2px; y: -1px; width: 4px; height: 5px; background: act ? Theme.ink : Theme.muted; }
+            }
+        }
+        Text { visible: root.wide; x: root.hx[7] * root.width; width: root.hw[7] * root.width; height: parent.height; color: Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; text: tune(idx); }
+        Text { x: root.hx[8] * root.width; width: root.hw[8] * root.width; height: parent.height; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; text: root.wide ? (cut(idx) + "/" + res(idx) + "%") : cut(idx); }
+        Pill { visible: root.wide; x: root.hx[9] * root.width + 2px; y: (parent.height - min(parent.height - 8px, 22px)) / 2; width: max(4px, root.hw[9] * root.width - 6px); height: min(parent.height - 8px, 22px); bg: sel ? Theme.accent : Theme.raised; fg: sel ? Theme.on-accent : Theme.ink; bd: sel ? Theme.accent : Theme.border; bold: sel; label: "Edit"; }
+    }
+
+    // Bottom Key & Velocity Layer Map (full 2D on desktop, slim key strip on compact >= 340px)
+    Rectangle {
+        visible: root.full-map || root.slim-map;
+        x: 0; y: root.height - root.map-h; width: root.width; height: root.map-h;
+        background: Theme.background; border-width: Theme.hair; border-color: Theme.border; border-radius: Theme.radius;
+        Rectangle {
+            visible: root.full-map; x: 0; y: 0; width: parent.width; height: 20px; background: Theme.accent;
+            Text { x: 8px; width: parent.width * 0.65; height: parent.height; color: Theme.on-accent; font-size: Theme.small; font-weight: 700; vertical-alignment: center; overflow: elide; text: (root.zencore ? "Partial " : "Element ") + (root.cur + 1) + " — Key & Velocity Layer Map"; }
+            Text { x: parent.width * 0.65; width: parent.width * 0.35 - 8px; height: parent.height; color: Theme.on-accent; font-size: Theme.small; horizontal-alignment: right; vertical-alignment: center; overflow: elide; text: "Tap row · Drag Level"; }
+        }
+        Rectangle {
+            property <length> py: root.full-map ? 22px : 3px;
+            x: 8px; y: py; width: max(8px, parent.width - 16px); height: max(4px, parent.height - py - (root.full-map ? 14px : 3px));
+            background: Theme.surface;
+            for r in 8: Rectangle {
+                property <int> idx: root.bank * 8 + r;
+                property <bool> sel: root.cur == idx;
+                visible: on(idx);
+                x: parent.width * klo(idx) / 127; width: max(3px, parent.width * (khi(idx) - klo(idx)) / 127);
+                y: root.full-map ? (parent.height * (127 - vhi(idx)) / 127) : (r * 2px);
+                height: root.full-map ? max(3px, parent.height * (vhi(idx) - vlo(idx)) / 127) : max(2px, parent.height - 2px);
+                background: Theme.operators[r].with-alpha(sel ? 0.35 : 0.16);
+                border-width: sel ? Theme.stroke : Theme.hair; border-color: sel ? Theme.ink : Theme.operators[r];
+            }
+        }
+        for o in 5: Text {
+            visible: root.full-map; x: 8px + (parent.width - 16px) * (24 + o * 24) / 127 - 12px; y: parent.height - 14px;
+            width: 24px; height: 14px; color: Theme.muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; text: "C" + (o * 2);
+        }
+    }
+}

@@ -393,8 +393,8 @@ TEST(hidden_settings_md_matches_the_environment) {
         if (env.count(n) != 1) fail("hidden setting " + n + ": in docs/parameters.md, not in the source");
 }
 
-// Layouts/sampler.json is a version 1 oscairn.layout and names only parameters the plugin reports (not the
-// read-only shed count).
+// Layouts/sampler.json and Layouts/sampler-compact.json are version 2 oscairn.layout files and name only
+// parameters the plugin reports (not the read-only shed count).
 TEST(layout_names_real_parameters) {
     Inst a(false);
     std::set<uint32_t> ids;
@@ -407,24 +407,62 @@ TEST(layout_names_real_parameters) {
         if (p.flags & CLAP_PARAM_IS_READONLY) readOnly.insert(p.id);
     }
     if (ids.empty()) fail("the plugin reports no parameters");
-    const std::string layoutText = readAll(PCM_SOURCE_DIR "/Layouts/sampler.json");
-    std::istringstream in(layoutText);
-    std::string line;
-    int header = 0, pages = 0, pickers = 0;
-    while (std::getline(in, line)) {
-        line = trim(line);
-        if (line == "\"format\": \"oscairn.layout\"," || line == "\"version\": 1,") ++header;
-        if (line == "\"element\": \"item-picker\",") ++pickers;
-        if (line.rfind("\"title\": \"", 0) == 0) ++pages;
-        else if (line.rfind("\"id\": ", 0) == 0 && line.rfind("\"id\": \"", 0) != 0) {
-            const uint32_t id = uint32_t(std::strtoul(line.c_str() + 6, nullptr, 10));
-            if (!ids.count(id)) fail("Layouts/sampler.json names parameter " + std::to_string(id) + ", which the plugin lacks");
-            if (readOnly.count(id)) fail("Layouts/sampler.json names the read-only parameter " + std::to_string(id));
+    for (const char* file : {"Layouts/sampler.json", "Layouts/sampler-compact.json"}) {
+        const std::string layoutText = readAll(std::string(PCM_SOURCE_DIR "/") + file);
+        std::istringstream in(layoutText);
+        std::string line;
+        int header = 0, pages = 0, pickers = 0, widgets = 0;
+        while (std::getline(in, line)) {
+            line = trim(line);
+            if (line == "\"format\": \"oscairn.layout\"," || line == "\"version\": 2,") ++header;
+            if (line == "\"element\": \"item-picker\",") ++pickers;
+            if (line == "\"element\": \"widget\",") ++widgets;
+            if (line.rfind("\"title\": \"", 0) == 0) ++pages;
+            else if (line.rfind("\"id\": ", 0) == 0 && line.rfind("\"id\": \"", 0) != 0) {
+                const uint32_t id = uint32_t(std::strtoul(line.c_str() + 6, nullptr, 10));
+                if (!ids.count(id)) fail(std::string(file) + " names parameter " + std::to_string(id) + ", which the plugin lacks");
+                if (readOnly.count(id)) fail(std::string(file) + " names the read-only parameter " + std::to_string(id));
+            }
         }
+        if (header != 2) fail(std::string(file) + ": format oscairn.layout, version 2");
+        if (pages != 5) fail(std::string(file) + " has " + std::to_string(pages) + " pages, expected 5");
+        if (pickers != 1) fail(std::string(file) + " has " + std::to_string(pickers) + " item-picker, expected 1");
+        if (widgets != 1) fail(std::string(file) + " has " + std::to_string(widgets) + " widget, expected 1");
+        if (layoutText.find("\"type\": \"org.oscairn.sampler.model\"") == std::string::npos)
+            fail(std::string(file) + " item-picker does not name org.oscairn.sampler.model");
     }
-    if (header != 2) fail("Layouts/sampler.json: format oscairn.layout, version 1");
-    if (pages != 5) fail("Layouts/sampler.json has " + std::to_string(pages) + " pages, expected 5");
-    if (pickers != 1) fail("Layouts/sampler.json has " + std::to_string(pickers) + " item-picker, expected 1");
-    if (layoutText.find("\"type\": \"org.oscairn.sampler.model\"") == std::string::npos)
-        fail("Layouts/sampler.json item-picker does not name org.oscairn.sampler.model");
+}
+
+TEST(widget_data_elements_feed) {
+    struct FeedInfo {
+        clap_id id;
+        char name[64];
+        uint32_t max_length;
+        uint32_t follows;
+    };
+    struct WidgetData {
+        uint32_t (CLAP_ABI* feed_count)(const clap_plugin_t*);
+        bool (CLAP_ABI* feed)(const clap_plugin_t*, uint32_t, FeedInfo*);
+        uint32_t (CLAP_ABI* feed_read)(const clap_plugin_t*, clap_id, float*, uint32_t);
+    };
+    Inst a(false);
+    const auto* wd = static_cast<const WidgetData*>(a.p->get_extension(a.p, "oscairn.widget-data/draft-1"));
+    CHECK(wd != nullptr);
+    CHECK(wd->feed_count != nullptr && wd->feed != nullptr && wd->feed_read != nullptr);
+    CHECK(wd->feed_count(a.p) == 1);
+    FeedInfo info{};
+    CHECK(wd->feed(a.p, 0, &info));
+    CHECK(std::string(info.name) == "elements");
+    CHECK(info.max_length == 4 + 32 * 12);
+    CHECK(info.follows == 0);
+    std::vector<float> buf(info.max_length, -1.0f);
+    CHECK(wd->feed_read(a.p, info.id, buf.data(), uint32_t(buf.size())) == info.max_length);
+    if (buf[3] > 0.5f) {
+        CHECK(buf[0] >= 1.0f && buf[4] == 1.0f);
+        CHECK(buf[5] >= 0.0f && buf[5] <= buf[6] && buf[6] <= 127.0f);
+        CHECK(buf[7] >= 1.0f && buf[7] <= buf[8] && buf[8] <= 127.0f);
+    } else {
+        CHECK(buf[0] == 0.0f);
+    }
+    CHECK(wd->feed_read(a.p, 999, buf.data(), uint32_t(buf.size())) == 0);
 }
