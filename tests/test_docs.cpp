@@ -384,7 +384,8 @@ TEST(parameters_md_matches_the_plugin_parameters) {
 
 TEST(hidden_settings_md_matches_the_environment) {
     std::set<std::string> env = envNames(PCM_SOURCE_DIR "/crates/sampler-clap/src");
-    env.merge(envNames(PCM_SOURCE_DIR "/crates/sample-io/src"));
+    // Read by oscairn-sample-io (in oscairn/samplepack).
+    env.insert("OSCAIRN_SAMPLER_TRACE");
     const std::set<std::string> doc = hiddenNames(PCM_SOURCE_DIR "/docs/parameters.md");
     if (env.empty()) fail("no OSCAIRN_SAMPLER_* name found in the crates' src");
     for (const auto& n : env)

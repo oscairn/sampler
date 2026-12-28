@@ -11,7 +11,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-oscairn-sample-io = { path = "../sample-io" }
+oscairn-sample-io = { workspace = true }
 oscairn-sample-voice = { path = "../sample-voice" }
 # The platform's extensions (MIT), pinned to a commit of oscairn-clap's main.
 oscairn-clap-sys = { git = "https://github.com/oscairn/oscairn-clap", rev = "b4c085f8446df906f7520c35807345dee0689b27" }

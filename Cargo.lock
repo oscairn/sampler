@@ -43,15 +43,16 @@ dependencies = [
 [[package]]
 name = "oscairn-sample-io"
 version = "0.1.0"
+source = "git+https://github.com/oscairn/samplepack?rev=212a5c14cfb49cae4bec7799042683adeb6688dd#212a5c14cfb49cae4bec7799042683adeb6688dd"
 dependencies = [
- "libc",
- "oscairn-sample-voice",
+ "oscairn-sample-playback",
  "samplepack",
 ]
 
 [[package]]
 name = "oscairn-sample-playback"
 version = "0.1.0"
+source = "git+https://github.com/oscairn/samplepack?rev=212a5c14cfb49cae4bec7799042683adeb6688dd#212a5c14cfb49cae4bec7799042683adeb6688dd"
 dependencies = [
  "libm",
 ]
@@ -103,6 +104,7 @@ dependencies = [
 [[package]]
 name = "samplepack"
 version = "0.1.0"
+source = "git+https://github.com/oscairn/samplepack?rev=212a5c14cfb49cae4bec7799042683adeb6688dd#212a5c14cfb49cae4bec7799042683adeb6688dd"
 
 [[package]]
 name = "serde"

@@ -4,9 +4,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use oscairn_sample_io::loader::{hex, Lap, Trace};
-use oscairn_sample_io::{expand, Samples};
+use oscairn_sample_io::loader::{hex, read_waveforms, Lap, Trace};
+use oscairn_sample_io::{Region as IoRegion, Samples};
 use oscairn_sample_voice::params::Part;
+use oscairn_sample_voice::sound::{KeyBank, WaveformData};
 use oscairn_sample_voice::{Compiled, Model, SoundData};
 
 use crate::host::Host;
@@ -32,11 +33,17 @@ impl Sound {
         host.resolves()?;
         let expanded = match data.waveforms.is_empty() {
             true => None,
-            false => Some(expand(&data, &|reference| host.waveform(reference), trace)?),
+            false => Some(expand_waveforms(&data, &|reference| host.waveform(reference), trace)?),
         };
         trace.add("expand", lap.ms());
         let play = expanded.as_ref().unwrap_or(&data);
-        let samples = Samples::load(play, &|reference| host.sample(reference, &base), whole, trace)?;
+        let io_regions: Vec<IoRegion> = play
+            .regions
+            .iter()
+            .map(|r| IoRegion { sample: usize::from(r.sample), start: r.start, end: r.end, looped: r.looped })
+            .collect();
+        let samples =
+            Samples::load(&play.samples, &io_regions, &|reference| host.sample(reference, &base), whole, trace)?;
         lap.ms();
         let compiled = Arc::new(Compiled::new(play, samples.views().to_vec())?);
         trace.add("compile", lap.ms());
@@ -47,6 +54,42 @@ impl Sound {
     fn knobs(&self) -> [f32; 8] {
         self.data.part.run::<8>(Part::Knob1).map(|raw| raw as f32 / 1023.0)
     }
+}
+
+fn expand_waveforms(
+    d: &SoundData,
+    resolve: &dyn Fn(&str) -> Result<std::path::PathBuf, String>,
+    trace: &mut Trace,
+) -> Result<SoundData, String> {
+    let mut lap = Lap::start();
+    let files = read_waveforms(&d.waveforms, resolve, trace)?;
+    lap.ms();
+    let waveforms: Vec<WaveformData> = files
+        .into_iter()
+        .map(|w| WaveformData {
+            banks: w
+                .banks
+                .into_iter()
+                .map(|b| KeyBank {
+                    keys: b.keys,
+                    velocities: b.velocities,
+                    root: b.root,
+                    transpose: b.transpose,
+                    looped: b.looped,
+                    sample: b.sample,
+                    tune: b.tune,
+                    level: b.level,
+                    pan: b.pan,
+                    start: b.start,
+                    end: b.end,
+                })
+                .collect(),
+            samples: w.samples,
+        })
+        .collect();
+    let expanded = d.expand(&waveforms);
+    trace.add("wf_match", lap.ms());
+    expanded
 }
 
 /// The library files the sounds are made of, each once: waveforms and samples by id, or a path in a library.
