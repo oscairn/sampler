@@ -35,8 +35,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{fence, AtomicBool, Ordering::*};
 use std::sync::Arc;
 
-use oscairn_sample_io::loader::{expand, sample_id, Trace};
-use oscairn_sample_io::{Found, Pack, Samples};
+use oscairn_sample_io::loader::{read_waveforms, sample_id, Trace};
+use oscairn_sample_io::{Found, Pack, Region as IoRegion, Samples};
 use oscairn_sample_voice::coverage::{gaps, Place};
 use oscairn_sample_voice::params::{PARAMS, PARTS};
 use oscairn_sample_voice::playback::stream::{streams, IoState, StreamsIo, POOL_BYTES, STREAMS};
@@ -269,7 +269,12 @@ impl Store {
 
     /// The sound's regions' audio.
     fn load(&self, d: &SoundData, whole: bool) -> Result<Arc<Samples>> {
-        Ok(Samples::load(d, &|r| self.sample(r), whole, &mut Trace::default())?)
+        let io_regions: Vec<IoRegion> = d
+            .regions
+            .iter()
+            .map(|r| IoRegion { sample: usize::from(r.sample), start: r.start, end: r.end, looped: r.looped })
+            .collect();
+        Ok(Samples::load(&d.samples, &io_regions, &|r| self.sample(r), whole, &mut Trace::default())?)
     }
 }
 
@@ -281,7 +286,31 @@ fn sound(path: &str, store: Option<&Store>) -> Result<SoundData> {
         return Ok(d);
     }
     let store = store.ok_or("the sound plays waveforms: give the store")?;
-    Ok(expand(&d, &|r| store.waveform(r), &mut Trace::default())?)
+    let files = read_waveforms(&d.waveforms, &|r| store.waveform(r), &mut Trace::default())?;
+    let waveforms: Vec<sound::WaveformData> = files
+        .into_iter()
+        .map(|w| sound::WaveformData {
+            banks: w
+                .banks
+                .into_iter()
+                .map(|b| sound::KeyBank {
+                    keys: b.keys,
+                    velocities: b.velocities,
+                    root: b.root,
+                    transpose: b.transpose,
+                    looped: b.looped,
+                    sample: b.sample,
+                    tune: b.tune,
+                    level: b.level,
+                    pan: b.pan,
+                    start: b.start,
+                    end: b.end,
+                })
+                .collect(),
+            samples: w.samples,
+        })
+        .collect();
+    Ok(d.expand(&waveforms)?)
 }
 
 fn interpolation(name: &str) -> Interpolation {

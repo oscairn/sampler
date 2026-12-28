@@ -152,4 +152,4 @@ value, is the default.
 | `OSCAIRN_SAMPLER_MAX_VOICES_PER_SOUND` | a whole decimal number 1 to 64 | no cap | each sound's voice cap (the same) |
 | `OSCAIRN_SAMPLER_INTERPOLATION` | `hermite` | unset | `hermite` plays Hermite interpolation; anything else leaves the default interpolation (`crates/sampler-clap/src/plugin.rs`) |
 | `OSCAIRN_SAMPLER_DECODE_WHOLE` | `1` | unset | `1` decodes every region whole when a sound loads, so nothing streams; anything else streams (`crates/sampler-clap/src/plugin.rs`, `decode_whole`) |
-| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`crates/sample-io/src/loader.rs`) |
+| `OSCAIRN_SAMPLER_TRACE` | `1` | unset | `1` prints a line on stderr for each sound prepared; anything else is silent (`oscairn-sample-io`, `loader.rs`) |

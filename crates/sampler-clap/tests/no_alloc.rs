@@ -53,7 +53,7 @@ unsafe extern "C" fn resolve(
     _: *mut c_char,
     _: u32,
 ) -> bool {
-    let pack = concat!(env!("CARGO_MANIFEST_DIR"), "/../sample-io/tests/sweep.osp\0").as_bytes();
+    let pack = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/sweep.osp\0").as_bytes();
     assert!(pack.len() <= capacity as usize);
     unsafe { path.copy_from_nonoverlapping(pack.as_ptr().cast(), pack.len()) };
     true
