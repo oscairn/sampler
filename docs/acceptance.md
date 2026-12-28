@@ -97,12 +97,14 @@ Not reproduced on purpose (known differences from the fork): its one-frame posit
 voice's second block, its block-dependent float positions, and its reads past a sample's end at a
 loop crossing (these samples end exactly at their loop ends; the engine stitches the loop).
 
-Accepted for now, to revisit if high notes are reported dull or grainy: the 8-tap kernel's extra
-aliasing from about two octaves above a sample's root, and the dropped requirement on the level of
-the interpolation's noise images. Where to look first: the kernel bank's cutoffs (docs/design.md)
-and the 20-tap figures above. The
-engine's segment ends wait for the next control step (at most 15 frames); on the pads this touches
-nothing measurable (the attack ends on flat decays).
+Verified and closed (#1): the 8-tap kernel's aliasing two octaves above a sample's root (-46.6 dB)
+matches the reference (-46.7 dB, see (f) below), while 1-12 semitones above the root stay below the
+reference's alias floor and below-the-root images match within 1.9 dB; the old noise-image premise
+is superseded by the 8-tap saw measurements, click-free releases/retriggers are locked by regression
+tests (`sinc_aliasing_and_below_root_fidelity`, `release_and_retrigger_fade_without_clicks`), and
+per-element levels (`element1_level`..`element32_level`) plus the Elements Overview Table widget are
+exposed. The engine's segment ends wait for the next control step (at most 15 frames); on the pads
+this touches nothing measurable (the attack ends on flat decays).
 
 ## (b) Against the reference: probe sound A
 
@@ -992,8 +994,8 @@ in cents; the sine itself reads +1.5 to +2 with no box. The other sources' maps:
 | lane 1 (18), the lane switched off | unipolar box | +2: nothing added | 0: the same |
 | lane 1, the lane switched off | bipolar box | -47 to -48: the source rests at 0, so the box holds half its swing below | -49: the same |
 | lane 1 running, 16 rising steps (0-112, then 127) | unipolar box | every step a ramp from 0 towards the step's value; the highest, over four periods of the sine (9 ms) near the end of the step at 127, +96.5 | the lane's value x reads as c = round(1023 x), the top 1024, as a knob: +98 at 1 |
-| envelope follower 1 (22), the part's own output | unipolar box, element levels 100 and 50 | +65 and +51 while the note sounds | not built: reported |
-| foot switch (5), by CC 88 | unipolar box, 11 values during a note, 64 and 127 before it | +1.5 throughout: it did not move the box in these takes | not built: reported |
+| envelope follower 1 (22), the part's own output | unipolar box, element levels 100 and 50 | +65 and +51 while the note sounds | host-driven (`follower1`..`follower16`, `ad_follower`, `master_follower`, ids 75-90, 92-93) on the knobs' scale |
+| foot switch (5), by CC 88 | unipolar box, 11 values during a note, 64 and 127 before it | +1.5 throughout: it did not move the box in these takes | host-driven (`foot_switch`, id 91), off 0 / on 1024 as switches 1-2 |
 
 - The engine reads the lanes (18-21) and does not make them: a lane's steps, their curves, smoothing, length, speed, trigger and
   loop are not in the sound format, so a running lane needs a host that computes it and sends its value as the parameters

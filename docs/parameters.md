@@ -35,13 +35,16 @@ the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
 | 70 | Part AEG Release | `part_aeg_release` | -64..63, stepped | 0 | the part's amplitude envelope release offset (2 index steps per unit), added to each element's release time and clamped to 0..127 (read at note-off) |
 | 71-74 | Motion Lane 1-4 | `motion1`..`motion4` | 0..1 | 0 | the part's motion sequence lane N as a controller box source (sources 18-21), as the host computes it; a box sees round(value x 1023), the top as 1024; 0 is a lane that is off; not saved |
 | 75-90 | Envelope Follower 1-16 | `follower1`..`follower16` | 0..1 | 0 | part N's envelope follower as a controller box source (sources 22-37), as the host computes it; a box sees round(value x 1023), the top as 1024; 0 is silence; not saved |
+| 91 | Foot Switch | `foot_switch` | 0 or 1, stepped | 0 | the foot switch as a controller box source (5): off 0, on 1024; not saved |
+| 92 | A/D Envelope Follower | `ad_follower` | 0..1 | 0 | the A/D input envelope follower as a controller box source (38), as the host computes it; a box sees round(value x 1023), the top as 1024; 0 is silence; not saved |
+| 93 | Master Envelope Follower | `master_follower` | 0..1 | 0 | the master bus envelope follower as a controller box source (39), as the host computes it; a box sees round(value x 1023), the top as 1024; 0 is silence; not saved |
 
 A host passes no MIDI controller for the ribbon, the knobs or the switches (only CC 1, 2, 4, 11, 64-67, 120, 123 and
 pitch bend reach a plugin), so they are parameters. The maps were measured on the reference through a box on the fine
 tune (`docs/acceptance.md` (m)): a stored knob value enters a box as itself, the ribbon as its controller (CC 16) by
-the controllers' map, the switches as their controllers at 0 and 127. The motion sequence lanes and envelope followers
-1-16 are parameters for the same reason: the engine does not run the sequence or follow other parts' audio, the host
-sends each lane's or follower's value ((z)). A knob starts at the sound's stored value
+the controllers' map, the switches (and foot switch) as their controllers at 0 and 127. The motion sequence lanes and
+envelope followers (1-16, A/D and master) are parameters for the same reason: the engine does not run the sequence or
+follow other parts' audio, the host sends each lane's or follower's value ((z)). A knob starts at the sound's stored value
 (`prepare` text, or a state that holds no knobs); a value given in the `prepare` shell line or its parameter list wins.
 
 ## Box destinations (ids 14-24, 59-64)
@@ -134,7 +137,7 @@ with the high-pass cutoff a third, the motion lanes a group of their own, and th
 ## State
 
 The CLAP state `oscairn-sampler-state 6` and the sound-contexts snapshot `oscairn-sampler-contexts/6` save ids 0-25, 27-58
-and 59-64 (not the modulation, nor the motion lanes 71-74 or envelope followers 75-90, which load at 0), then the sound, followed by optional trailing tokens when non-default: `model=<id>` (and `model_sha256=<sha256>` when known) when the model is not built-in Oscairn, and `part_cutoff=<n>`, `part_aeg_attack=<n>`, `part_aeg_decay=<n>`, `part_aeg_sustain=<n>`, `part_aeg_release=<n>` when any of ids 66-70 is non-zero. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
+and 59-64 (not the modulation, nor the motion lanes 71-74, envelope followers 75-90 and 92-93, or foot switch 91, which load at 0), then the sound, followed by optional trailing tokens when non-default: `model=<id>` (and `model_sha256=<sha256>` when known) when the model is not built-in Oscairn, and `part_cutoff=<n>`, `part_aeg_attack=<n>`, `part_aeg_decay=<n>`, `part_aeg_sustain=<n>`, `part_aeg_release=<n>` when any of ids 66-70 is non-zero. A state 5 (ids 0-25, 27-58 and 59-60) still loads, with the envelope times
 at 0; so do a state 4 (ids 0-25 and 27-58), a state 3 (ids 0-25), a state 2 (ids 0-24)
 and a state 1 (ids 0-2 only), on Main and with their knobs at the sound's values; an older snapshot does not.
 

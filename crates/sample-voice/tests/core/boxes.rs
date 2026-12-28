@@ -8,14 +8,14 @@ use oscairn_sample_voice::{lfo, SoundData};
 use crate::format::PAD;
 use crate::rig::{none, rms_of, sine, sine_cents, Rig};
 
-// The motion sequence lanes (18-21) and envelope followers 1-16 (22-37) as box sources (measured: docs/acceptance.md (z)):
-// a lane that is off or a silent follower reads 0, so a unipolar box adds nothing and a bipolar one holds half its swing
-// below; a driven value moves the box while a note holds. The foot switch (5) and the A/D and master followers (38-39)
-// stay reported, and a host-owned destination is named as the host's.
+// The motion sequence lanes (18-21), envelope followers 1-16, A/D and master (22-39), and foot switch (5) as box
+// sources (docs/acceptance.md (z)): a lane that is off, a silent follower, or an unpressed foot switch reads 0, so a
+// unipolar box adds nothing and a bipolar one holds half its swing below; a driven value moves the box while a note
+// holds. Every reference source (0-39) is built; only out-of-range numbers and host-owned destinations are reported.
 #[test]
 fn motion_lane_sources() {
     let mut bad = Vec::new();
-    for src in (18..=21).chain([22, 25, 29, 37]) {
+    for src in (18..=21).chain([22, 25, 29, 37, 38, 39]) {
         for pol in [0, 1] {
             let t = format!(
                 "oscairn-sampler-sound/0\npart box1_src={src} box1_dst=68 box1_ratio=63 box1_pol={pol}\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n"
@@ -35,6 +35,24 @@ fn motion_lane_sources() {
             }
         }
     }
+    // Foot switch (source 5): binary switch (off < 0.5 -> 0, on >= 0.5 -> 1024), matching Switch 1/2.
+    for pol in [0, 1] {
+        let t = format!(
+            "oscairn-sampler-sound/0\npart box1_src=5 box1_dst=68 box1_ratio=63 box1_pol={pol}\nsample s\nelement ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n"
+        );
+        let mut r = Rig::text(&t, sine(44100, 441.0, 44100.0, 16384.0), 44100.0, 44100.0);
+        r.engine.note_on(0, 0, 0, 60, 1.0);
+        let at0 = if pol == 1 { -49.0 } else { 0.0 };
+        for (x, cents) in [(-1.0f32, at0), (0.4, at0), (0.5, at0 + 98.0), (1.0, at0 + 98.0), (0.0, at0)] {
+            if x >= 0.0 {
+                r.engine.set_control(0, 5, x);
+            }
+            let got = sine_cents(&r.run(22050), 4410, 22050, 441.0, 44100.0);
+            if (got - cents).abs() > 0.6 {
+                bad.push(format!("foot switch (5) polarity {pol} at {x:.1}: {got:.2} cents, not {cents:.0}"));
+            }
+        }
+    }
     none(&bad);
     let why = |part: &str| -> String {
         let d = SoundData::from_text(
@@ -46,12 +64,8 @@ fn motion_lane_sources() {
         g.first().map_or(String::new(), |g| g.why.to_string())
     };
     let source = |src: i32| why(&format!("box1_src={src} box1_dst=68 box1_ratio=32"));
-    for src in 18..=37 {
+    for src in 0..=39 {
         assert!(source(src).is_empty(), "source {src} should be covered");
-    }
-    assert!(source(5).contains("foot switch"));
-    for src in [38, 39] {
-        assert!(source(src).contains("envelope follower"));
     }
     assert!(!source(40).is_empty());
     for dst in [1, 48, 50, 51, 55, 374, 377, 378, 379, 381, 392, 400] {

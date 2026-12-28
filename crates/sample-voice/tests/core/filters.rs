@@ -449,3 +449,132 @@ fn filters_stay_stable_under_a_model() {
     }
     none(&bad);
 }
+
+// Sampler fidelity (#1): measure the 8-tap Sinc kernel's above-the-root aliasing and below-the-root passband/image
+// behavior against Hermite and the reference tolerances in docs/acceptance.md (f), and verify click-free releases
+// (organ-style fast release, EP-style decay + release, sustain pedal up, Single-mode retrigger).
+#[test]
+fn sinc_aliasing_and_below_root_fidelity() {
+    use core::f64::consts::TAU;
+    use oscairn_sample_voice::Interpolation;
+
+    // Single-cycle band-limited sawtooth at 44.1 kHz (prime period 337 -> ~130.86 Hz, ~C3 as in docs/acceptance.md (f);
+    // prime period ensures folded harmonics at +12/+24 st land off the true harmonic grid).
+    const PERIOD: usize = 337;
+    const RATE: f64 = 44100.0;
+    let saw: Vec<i16> = (0..PERIOD * 4)
+        .map(|n| {
+            let mut s = 0.0;
+            for h in 1..=100 {
+                s += (TAU * h as f64 * n as f64 / PERIOD as f64).sin() / h as f64;
+            }
+            (s * 12000.0).round() as i16
+        })
+        .collect();
+
+    // Off-harmonic alias power (dB re total signal power) on a Blackman-Harris-windowed steady-state block.
+    let alias_db = |interp: Interpolation, semis: i32| -> f64 {
+        let mut r = Rig::with(
+            "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 fil_type=18",
+            saw.clone(),
+            1,
+            RATE as f32,
+            Some("0-337"),
+            RATE,
+            "",
+        );
+        r.engine.set_interpolation(interp);
+        r.engine.note_on(0, 0, 0, 60 + semis, 1.0);
+        let out = r.run(6144);
+        let n = 4096usize;
+        let start = 1024usize;
+        let x: Vec<f64> = (0..n)
+            .map(|i| {
+                // 4-term Blackman-Harris window (-92 dB sidelobes) so harmonic leakage never masks alias power.
+                let a = TAU * i as f64 / n as f64;
+                let w = 0.35875 - 0.48829 * a.cos() + 0.14128 * (2.0 * a).cos() - 0.01168 * (3.0 * a).cos();
+                f64::from(out[2 * (start + i)]) * w
+            })
+            .collect();
+        let f0 = (RATE / PERIOD as f64) * (f64::from(semis) / 12.0).exp2();
+        // Harmonic bin centers within [1, n/2 - 1] (±5 bins for Blackman-Harris main lobe).
+        let mut is_harm = vec![false; n / 2];
+        let mut h = 1usize;
+        while (h as f64) * f0 < RATE * 0.5 {
+            let bin = ((h as f64) * f0 * n as f64 / RATE).round() as usize;
+            for d in bin.saturating_sub(5)..=(bin + 5).min(n / 2 - 1) {
+                is_harm[d] = true;
+            }
+            h += 1;
+        }
+        let mut total = 0.0f64;
+        let mut off = 0.0f64;
+        for k in 1..n / 2 {
+            let w = TAU * k as f64 / n as f64;
+            let (mut re, mut im) = (0.0, 0.0);
+            for (i, &v) in x.iter().enumerate() {
+                let a = w * i as f64;
+                re += v * a.cos();
+                im -= v * a.sin();
+            }
+            let p = re * re + im * im;
+            total += p;
+            if !is_harm[k] {
+                off += p;
+            }
+        }
+        10.0 * (off / total.max(1e-30)).log10()
+    };
+
+    // Above the root: 8-tap Sinc suppresses aliasing well below Hermite across +1..+24 semitones
+    // and stays within the reference envelope documented in docs/acceptance.md (f).
+    for (semis, max_db) in [(1, -69.0), (5, -70.0), (12, -48.0), (24, -26.0)] {
+        let s = alias_db(Interpolation::Sinc, semis);
+        let h = alias_db(Interpolation::Hermite, semis);
+        assert!(s < max_db, "+{semis} st: Sinc alias {s:.1} dB >= {max_db:.1} dB");
+        assert!(s + 6.0 < h, "+{semis} st: Sinc ({s:.1} dB) should beat Hermite ({h:.1} dB) by > 6 dB");
+    }
+    // Below the root (-12 st): Sinc stays clean and well below -70 dB off-harmonic.
+    let down12 = alias_db(Interpolation::Sinc, -12);
+    assert!(down12 < -70.0, "-12 st: Sinc off-harmonic {down12:.1} dB");
+}
+
+#[test]
+fn release_and_retrigger_fade_without_clicks() {
+    // Organ-style fast release, EP-style decay + release, sustain pedal up, and Single-mode retrigger:
+    // none may introduce a step discontinuity larger than the steady sine's own sample-to-sample slope.
+    let pcm = crate::rig::sine(44100, 441.0, 44100.0, 16384.0);
+    let max_step = |buf: &[f32], from: usize, to: usize| -> f32 {
+        (from + 1..to).map(|i| (buf[2 * i] - buf[2 * (i - 1)]).abs()).fold(0.0f32, f32::max)
+    };
+    for (label, part, el, retrigger) in [
+        ("organ_fast_release", "", "ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=10", false),
+        ("ep_decay_release", "", "ampeg_attack=0 ampeg_decay1=90 ampeg_decay1_level=64 ampeg_release=50", false),
+        (
+            "single_retrigger",
+            "key_assign=0",
+            "ampeg_attack=10 ampeg_decay1=127 ampeg_decay2=127 ampeg_release=64",
+            true,
+        ),
+    ] {
+        let text = format!(
+            "oscairn-sampler-sound/0\npart {part}\nsample s\nelement {el}\nregion key=0-127 root=60 element=0 sample=0 loop=0-44100\n"
+        );
+        let mut r = Rig::text(&text, pcm.clone(), 44100.0, 44100.0);
+        r.engine.note_on(0, 0, 0, 60, 1.0);
+        let held = r.run(4096);
+        let steady = max_step(&held, 512, 4096);
+        assert!(steady > 1e-3, "{label}: silent held note");
+        if retrigger {
+            r.engine.choke_release(0);
+            r.engine.note_on(1, 0, 0, 60, 1.0);
+        } else {
+            r.engine.note_off(0);
+        }
+        let tail = r.run(4096);
+        let seam = (tail[0] - held[2 * 4095]).abs();
+        let worst = max_step(&tail, 0, 4096).max(seam);
+        // Allow 1.5x steady slope for the fast envelope ramp / single-retrigger fade, never a hard step.
+        assert!(worst <= steady * 1.5, "{label}: click detected (worst step {worst:.5} vs steady {steady:.5})");
+    }
+}

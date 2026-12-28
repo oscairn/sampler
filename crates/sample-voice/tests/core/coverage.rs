@@ -49,21 +49,19 @@ fn coverage() {
     d.part[Part::LfoDst2] = 65;
     d.part[Part::LfoDst3] = 65;
     d.part[Part::LfoDepth1] = 0;
-    // Controller box destinations 52, 53, 54, 56, 57, 58, 59, 61, 63, 66 are covered; so are sources 18-21 (motion
-    // sequence lanes) and 22-37 (envelope followers 1-16); source 38 (A/D envelope follower) stays reported
+    // Controller box destinations 52, 53, 54, 56, 57, 58, 59, 61, 63, 66 are covered; so are all 40 reference sources
+    // (0-39: including foot switch 5, motion sequence lanes 18-21, and envelope followers 22-39); out-of-range 40 is reported.
     for dst in [52, 53, 54, 56, 57, 58, 59, 61, 63, 66] {
         d.part[Part::Box1Src] = 1;
         d.part[Part::Box1Dst] = dst;
         d.part[Part::Box1Ratio] = 32;
         assert!(gaps(&d).is_empty());
     }
-    d.part[Part::Box1Src] = 18;
-    assert!(gaps(&d).is_empty());
-    d.part[Part::Box1Src] = 22;
-    assert!(gaps(&d).is_empty());
-    d.part[Part::Box1Src] = 37;
-    assert!(gaps(&d).is_empty());
-    d.part[Part::Box1Src] = 38;
+    for src in [5, 18, 22, 37, 38, 39] {
+        d.part[Part::Box1Src] = src;
+        assert!(gaps(&d).is_empty(), "source {src}");
+    }
+    d.part[Part::Box1Src] = 40;
     let g = gaps(&d);
     assert!(g.len() == 1 && g[0].place == Place::Part(Part::Box1Src as usize));
 }
