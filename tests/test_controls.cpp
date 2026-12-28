@@ -154,6 +154,37 @@ TEST(envelope_followers_drive_their_boxes_and_are_not_saved) {
     }
 }
 
+// Foot switch (id 91, source 5) and A/D + Master envelope followers (ids 92-93, sources 38-39, issue #85): live
+// performance / host signals, not saved in state.
+TEST(foot_switch_and_ad_master_followers_drive_their_boxes_and_are_not_saved) {
+    struct Case { clap_id id; int src; const char* name; bool stepped; };
+    const Case cases[] = {
+        {91, 5, "Foot Switch", true},
+        {92, 38, "A/D Envelope Follower", false},
+        {93, 39, "Master Envelope Follower", false},
+    };
+    for (const auto& c : cases) {
+        Inst a;
+        clap_param_info_t info{};
+        CHECK(a.params->get_info(a.p, c.id, &info) && info.id == c.id && std::strcmp(info.name, c.name) == 0);
+        CHECK_EQ(bool(info.flags & CLAP_PARAM_IS_STEPPED), c.stepped);
+        CHECK(a.load(stateWith(filtered("box1_src=" + std::to_string(c.src) + " box1_dst=60 box1_ratio=-64"))));
+        const std::string before = a.save();
+        CHECK_EQ(a.value(c.id), 0.0);
+        a.block(128, {on(0, 1, 0, 57, 1.0)});
+        a.run(4800);
+        const float whole = peak(a.L, a.L.size() - 1000);
+        a.block(128, {param(0, c.id, 1.0)});
+        a.run(4800);
+        const float down = peak(a.L, a.L.size() - 1000);
+        CHECK(whole > 1e-3f && down < 1e-4f * whole);
+        CHECK_EQ(a.value(c.id), 1.0);
+        CHECK(a.save() == before);
+        CHECK(a.load(before));
+        CHECK_EQ(a.value(c.id), 0.0);
+    }
+}
+
 // Every parameter has a hint; the destinations are modulatable, the shell's values not.
 TEST(parameter_hints_and_flags) {
     Inst a(false);
@@ -347,7 +378,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
 
 TEST(part_offset_parameters_move_sound_and_roundtrip_state) {
     Inst a;
-    CHECK(a.params->count(a.p) == 91);
+    CHECK(a.params->count(a.p) == 94);
     clap_param_info_t info{};
     CHECK(a.params->get_info(a.p, 65, &info) && info.id == 65 && std::strcmp(info.name, "Model") == 0);
     CHECK(a.params->get_info(a.p, 66, &info) && info.id == 66 && std::strcmp(info.name, "Part Cutoff") == 0 && info.min_value == -64 && info.max_value == 63);

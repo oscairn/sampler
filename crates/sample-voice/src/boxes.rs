@@ -23,15 +23,15 @@ pub fn source(v: i32) -> f32 {
 /// The part's own sources, by the reference's numbers, that are not a channel's.
 pub const RIBBON: usize = 6;
 
-/// The part's own sources at x (0..1, the caller's parameters): the ribbon (6) as its controller, at round(127 x); knobs
-/// 1-8 (8-15) at the raw knob value round(1023 x), whose top plays as 1024; switches 1 and 2 (16, 17) off or on; the
-/// motion sequence lanes 1-4 (18-21) and envelope followers 1-16 (22-37) on the knobs' scale, 0 when off or silent
-/// (docs/acceptance.md (z)).
+/// The part's own sources at x (0..1, the caller's parameters): the foot switch (5) and switches 1 and 2 (16, 17) off
+/// or on; the ribbon (6) as its controller, at round(127 x); knobs 1-8 (8-15) at the raw knob value round(1023 x),
+/// whose top plays as 1024; the motion sequence lanes 1-4 (18-21) and envelope followers 1-16, A/D and master (22-39)
+/// on the knobs' scale, 0 when off or silent (docs/acceptance.md (z)).
 pub fn control_source(source_: usize, x: f32) -> f32 {
     match source_ {
         RIBBON => source((x * 127.0).round() as i32),
-        16 | 17 if x >= 0.5 => 1024.0,
-        16 | 17 => 0.0,
+        5 | 16 | 17 if x >= 0.5 => 1024.0,
+        5 | 16 | 17 => 0.0,
         _ => {
             let k = (x * 1023.0).round();
             if k >= 1023.0 {
@@ -43,10 +43,9 @@ pub fn control_source(source_: usize, x: f32) -> f32 {
     }
 }
 
-/// The sources a box may read: 0-4 and 6-37 (the foot switch, 5, and the A/D and master envelope followers, 38-39, are
-/// not built).
+/// The sources a box may read: all 40 reference sources (0-39).
 pub const fn source_built(source: i32) -> bool {
-    matches!(source, 0..=4 | 6..=37)
+    matches!(source, 0..=39)
 }
 
 /// A box's curve: linear, or one of the measured ones (bank 0), straight between the wheel's 128 values.

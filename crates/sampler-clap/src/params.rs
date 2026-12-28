@@ -118,10 +118,10 @@ pub const KNOB1: usize = 3;
 pub const BUS: usize = 25;
 /// The part offsets: saved by key, only when not 0.
 pub const PART_OFFSETS: std::ops::Range<usize> = 64..69;
-/// The values a state lists by position. What comes after is saved by key or, the motion lanes and envelope followers,
-/// not at all: they are signals the host makes, 0 when off or silent.
+/// The values a state lists by position. What comes after is saved by key or, the motion lanes, envelope followers
+/// and foot switch, not at all: they are performance controls or signals the host makes, 0 when off or silent.
 pub const LISTED: usize = PART_OFFSETS.start;
-pub const SOUND_PARAMS: usize = 89;
+pub const SOUND_PARAMS: usize = 92;
 
 /// A sound's parameters, in the order of the engine's work and the state's list.
 pub static PARAMS: [Param; SOUND_PARAMS] = numbered([
@@ -214,6 +214,9 @@ pub static PARAMS: [Param; SOUND_PARAMS] = numbered([
     source("Envelope Follower 14", "follower14", 0.0, false, 35),
     source("Envelope Follower 15", "follower15", 0.0, false, 36),
     source("Envelope Follower 16", "follower16", 0.0, false, 37),
+    source("Foot Switch", "foot_switch", 0.0, true, 5),
+    source("A/D Envelope Follower", "ad_follower", 0.0, false, 38),
+    source("Master Envelope Follower", "master_follower", 0.0, false, 39),
 ]);
 
 const fn numbered(mut list: [Param; SOUND_PARAMS]) -> [Param; SOUND_PARAMS] {
@@ -271,12 +274,15 @@ mod tests {
             ("motion4", 74),
             ("follower1", 75),
             ("follower16", 90),
+            ("foot_switch", 91),
+            ("ad_follower", 92),
+            ("master_follower", 93),
         ];
         for (key, n) in published.into_iter().chain(later) {
             assert_eq!(id(key), Some(n), "{key}");
         }
         assert!(PARAMS.iter().enumerate().all(|(i, p)| index_of(p.id) == Some(i)));
-        assert!([SHEDS_ID, MODEL_ID, 91, u32::MAX].iter().all(|&id| index_of(id).is_none()));
+        assert!([SHEDS_ID, MODEL_ID, 94, u32::MAX].iter().all(|&id| index_of(id).is_none()));
         assert_eq!((PARAMS[BUS].key, PARAMS[26].key), ("bus", "element1_level"));
         assert!(PARAMS
             .iter()

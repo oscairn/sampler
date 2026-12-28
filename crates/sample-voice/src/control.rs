@@ -44,8 +44,8 @@ fn controller(x: f32) -> f32 {
     boxes::source((x * 127.0).round() as i32)
 }
 
-/// The box sources of the sound's own the caller sets (the reference's numbers, 6 and 8-37).
-pub const CONTROLS: usize = 38;
+/// The box sources of the sound's own the caller sets (the reference's numbers, 5, 6 and 8-39).
+pub const CONTROLS: usize = 40;
 
 /// Part-level offsets, -64..63.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -352,7 +352,7 @@ impl Steering<'_> {
             2 => controller(self.channel.pressure),
             3 => controller(self.channel.foot),
             7 => controller(self.channel.breath),
-            6 | 8.. => boxes::control_source(usize::from(source), self.moves.controls[usize::from(source)]),
+            5 | 6 | 8.. => boxes::control_source(usize::from(source), self.moves.controls[usize::from(source)]),
             _ => 1024.0, // foot controller 2 rests at the top (measured: CC 4 does not move it)
         }
     }

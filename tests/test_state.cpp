@@ -21,7 +21,7 @@ TEST(whole_step_parameters_print_as_integers) {
 TEST(parameter_metadata) {
     Inst a(false);
     const uint32_t n = a.params->count(a.p);
-    CHECK_EQ(n, 91u);  // the shell's 64, the read-only shed count, Model (65), the 5 part offsets (66-70), the 4 motion lanes (71-74) and the 16 envelope followers (75-90)
+    CHECK_EQ(n, 94u);  // the shell's 64, the read-only shed count, Model (65), the 5 part offsets (66-70), the 4 motion lanes (71-74), the 16 envelope followers (75-90), Foot Switch (91) and A/D + Master followers (92-93)
     std::vector<clap_id> seen;
     for (uint32_t i = 0; i < n; ++i) {
         clap_param_info_t info{};

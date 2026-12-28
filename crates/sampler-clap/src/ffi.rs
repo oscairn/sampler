@@ -671,7 +671,7 @@ fn hint(target: Target) -> oscairn_param_hint {
         Target::Pan => (OSCAIRN_ROLE_PAN, 0, 0),
         Target::Polyphony => (0, 0, 0),
         Target::Source(8..=15) => (0, 1, 0),
-        Target::Source(6 | 16 | 17) => (0, 2, 0),
+        Target::Source(5 | 6 | 16 | 17) => (0, 2, 0),
         Target::Source(18..=21) => (0, 7, 0),
         Target::Source(_) => (0, 8, 0),
         Target::Bus => (OSCAIRN_ROLE_OUTPUT_BUS, 0, 0),
@@ -694,7 +694,7 @@ fn hint(target: Target) -> oscairn_param_hint {
         },
     };
     let widget = match target {
-        Target::Source(16 | 17) => oscairn_widget::OSCAIRN_WIDGET_SWITCH,
+        Target::Source(5 | 16 | 17) => oscairn_widget::OSCAIRN_WIDGET_SWITCH,
         _ => 0,
     };
     oscairn_param_hint { role, group, priority, widget, range_high: CLAP_INVALID_ID, ..Default::default() }
