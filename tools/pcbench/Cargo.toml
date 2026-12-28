@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-oscairn-sample-io = { path = "../../crates/sample-io" }
+oscairn-sample-io = { workspace = true }
 oscairn-sample-voice = { path = "../../crates/sample-voice" }
 
 # the thread's CPU time

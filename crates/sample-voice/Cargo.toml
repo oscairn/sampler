@@ -16,7 +16,7 @@ std = ["oscairn-sample-playback/std"]
 scalar = ["oscairn-sample-playback/scalar"]
 
 [dependencies]
-oscairn-sample-playback = { path = "../sample-playback", default-features = false }
+oscairn-sample-playback = { workspace = true }
 
 [lints]
 workspace = true
