@@ -11,7 +11,7 @@ use std::sync::Arc;
 use oscairn_clap_sys::clap_sys::host::clap_host;
 use oscairn_clap_sys::clap_sys::id::CLAP_INVALID_ID;
 use oscairn_sample_io::loader::{Lap, Trace};
-use oscairn_sample_io::{pack::Decoder, Streamer};
+use oscairn_sample_io::{default_ring_budget, pack::Decoder, Streamer};
 use oscairn_sample_voice::engine::Counters;
 use oscairn_sample_voice::playback::stream::OfflineSwitch;
 use oscairn_sample_voice::{Compiled, Engine, Interpolation, Model};
@@ -212,7 +212,7 @@ unsafe impl Send for Plugin {}
 impl Plugin {
     /// An instance; none when the I/O thread cannot start.
     pub fn new(host: *const clap_host) -> Option<Self> {
-        let (streamer, streams) = Streamer::new().ok()?;
+        let (streamer, streams) = Streamer::with_capacity(default_ring_budget(128, 256)).ok()?;
         let offline = streams.offline_switch();
         let mut engine = Engine::new(streams);
         if std::env::var_os("OSCAIRN_SAMPLER_INTERPOLATION").is_some_and(|v| v == "hermite") {
