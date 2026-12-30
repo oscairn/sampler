@@ -169,8 +169,12 @@ impl Engine {
 
     /// The caller's level (linear) and pan (-1..1) of a sound.
     pub fn set_gain(&mut self, sound: usize, gain: f32, pan: f32) {
+        if !gain.is_finite() || !pan.is_finite() {
+            return;
+        }
         let Some(s) = self.cx.sounds.get_mut(sound) else { return };
-        s.moves.gain = gain;
+        let pan = pan.clamp(-1.0, 1.0);
+        s.moves.gain = gain.max(0.0);
         s.moves.pan = [1.0 - pan.max(0.0), 1.0 + pan.min(0.0)];
         self.touch(true, |v| usize::from(v.sound) == sound);
     }
@@ -202,6 +206,7 @@ impl Engine {
                 v.bus = cx.bus_of(v);
             }
         });
+        self.zen.reroute_sound(sound, &self.cx);
     }
 
     /// Marks voices for the next control step; `level`: their gain moved, and with it the quiet end of a release.
@@ -306,13 +311,14 @@ impl Engine {
 
     /// A note's held-back layers no longer start (the note ended before its key-on delay).
     fn drop_pending(&mut self, voice: usize) {
+        let has_zen = self.zen.has_slot(voice);
         let slot = &mut self.cx.slots[voice];
         if slot.pending.is_empty() {
             return;
         }
         slot.pending.clear();
         self.pending_slots -= 1;
-        if !slot.key_off {
+        if !slot.key_off && !has_zen {
             slot.settle();
         }
     }
@@ -332,6 +338,7 @@ impl Engine {
                 v.cut_off(&mut p.rows, i, frames, 0.0);
             }
         }
+        self.zen.choke_slot(voice, frames, &self.cx);
     }
 
     /// A key assign Single re-struck key: the earlier note falls on a straight line in dB at the model's rate (measured:
@@ -342,7 +349,7 @@ impl Engine {
             return 0;
         }
         self.drop_pending(voice);
-        let mut frames = 0;
+        let mut frames = self.zen.choke_release_slot(voice, &self.cx);
         for k in 0..self.cx.slots[voice].layers.len() {
             let Some((pool, i)) = self.layer(voice, k) else { continue };
             let p = &mut self.pools[pool];
@@ -448,6 +455,9 @@ impl Engine {
     /// The sustain pedal, 0..1: a half damper element in its release follows it, also when the pedal comes down only after
     /// the key went up (measured: docs/acceptance.md (g)).
     pub fn set_sustain(&mut self, channel: usize, x: f32) {
+        if !x.is_finite() {
+            return;
+        }
         let Some(c) = self.cx.channels.get_mut(channel) else { return };
         c.pedal = 127.0 * x.clamp(0.0, 1.0);
         let pedal = c.pedal;
@@ -466,9 +476,10 @@ impl Engine {
 
     /// The note's volume expression, linear.
     pub fn set_volume(&mut self, voice: usize, gain: f32) {
-        if self.playing(voice).is_none() {
+        if self.playing(voice).is_none() || !gain.is_finite() {
             return;
         }
+        let gain = gain.max(0.0);
         self.zen.set_volume(voice, gain);
         for k in 0..self.cx.slots[voice].layers.len() {
             let Some((pool, i)) = self.layer(voice, k) else { continue };
@@ -491,23 +502,33 @@ impl Engine {
 
     /// -1..1 of the sound's bend range.
     pub fn set_pitch_bend(&mut self, channel: usize, x: f32) {
-        self.channel(channel, |c| c.bend = x.clamp(-1.0, 1.0));
+        if x.is_finite() {
+            self.channel(channel, |c| c.bend = x.clamp(-1.0, 1.0));
+        }
     }
     /// 0..1
     pub fn set_mod_wheel(&mut self, channel: usize, x: f32) {
-        self.channel(channel, |c| c.wheel = x.clamp(0.0, 1.0));
+        if x.is_finite() {
+            self.channel(channel, |c| c.wheel = x.clamp(0.0, 1.0));
+        }
     }
     /// 0..1
     pub fn set_pressure(&mut self, channel: usize, x: f32) {
-        self.channel(channel, |c| c.pressure = x.clamp(0.0, 1.0));
+        if x.is_finite() {
+            self.channel(channel, |c| c.pressure = x.clamp(0.0, 1.0));
+        }
     }
     /// Foot controller 1 (CC 11), 0..1.
     pub fn set_foot(&mut self, channel: usize, x: f32) {
-        self.channel(channel, |c| c.foot = x.clamp(0.0, 1.0));
+        if x.is_finite() {
+            self.channel(channel, |c| c.foot = x.clamp(0.0, 1.0));
+        }
     }
     /// CC 2, 0..1.
     pub fn set_breath(&mut self, channel: usize, x: f32) {
-        self.channel(channel, |c| c.breath = x.clamp(0.0, 1.0));
+        if x.is_finite() {
+            self.channel(channel, |c| c.breath = x.clamp(0.0, 1.0));
+        }
     }
 
     /// Per-key pressure of one voice slot, 0..1 (0 at its note-on): it drives the key controller sets.
@@ -800,7 +821,11 @@ impl Engine {
             v.steady = false;
             return;
         }
-        cx.slots[usize::from(v.slot)].drop_layer(Layer { pool: k as u8, id: v.id });
+        let voice_slot = usize::from(v.slot);
+        cx.slots[voice_slot].drop_layer(Layer { pool: k as u8, id: v.id });
+        if self.zen.has_slot(voice_slot) {
+            cx.slots[voice_slot].on = true;
+        }
         self.pools.free(k, i, &mut cx.streams);
     }
 
@@ -915,14 +940,16 @@ fn decibels(gain: f32) -> f64 {
 impl Context {
     /// The voice's output bus: its sound's, or the element's connection 1 or 2 when the sound splits its outputs.
     pub(crate) fn bus_of(&self, v: &Voice) -> u8 {
-        let s = &self.sounds[usize::from(v.sound)];
+        self.bus_of_element(usize::from(v.sound), usize::from(v.element))
+    }
+
+    pub(crate) fn bus_of_element(&self, sound: usize, element: usize) -> u8 {
+        let s = &self.sounds[sound];
         match &s.compiled {
-            Some(c) if c.split_outputs && s.split => {
-                match c.elements[usize::from(v.element)][Param::ElementConnection] {
-                    k @ 1..=2 => k as u8,
-                    _ => s.bus,
-                }
-            }
+            Some(c) if c.split_outputs && s.split => match c.elements[element][Param::ElementConnection] {
+                k @ 1..=2 => k as u8,
+                _ => s.bus,
+            },
             _ => s.bus,
         }
     }

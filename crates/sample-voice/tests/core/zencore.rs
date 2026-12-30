@@ -271,3 +271,134 @@ fn zencore_model_knot_tables() {
     let diff: f32 = l_def.iter().zip(&l_zen).map(|(a, b)| (a - b).abs()).sum::<f32>() / 1024.0;
     assert!(diff > 0.005, "Data-driven model knot tables should shape audio: diff={diff}");
 }
+
+#[test]
+fn zencore_choke_fades_and_choke_release_returns_nonzero() {
+    let dummy = vec![0i16; 64];
+    let txt = "oscairn-sampler-sound/0\nsample d.wav\n\
+        element osc_type=4 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127 ampeg_decay2_level=127\n\
+        region key=0-127 root=69 element=0 sample=0\n";
+    let mut engine = Engine::new(streams(None).0);
+    engine.prepare(48_000.0);
+    let view = SampleView::whole(&dummy, 1, 48_000.0).unwrap();
+    let d = SoundData::from_text(txt.as_bytes()).unwrap();
+    let c = std::sync::Arc::new(Compiled::new(&d, vec![view]).unwrap());
+    engine.install(0, Some(c));
+
+    // choke() must fade out ZEN partials within the requested frame count.
+    engine.note_on(0, 0, 0, 69, 1.0);
+    let (mut l, mut r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+    engine.render(&mut l, &mut r, 0);
+    assert!(rms(&l) > 0.02);
+    engine.choke(0, 144);
+    let (mut l2, mut r2) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+    engine.render(&mut l2, &mut r2, 0);
+    assert!(l2.iter().all(|x| x.is_finite()));
+    assert!(rms(&l2[160..]) < 1e-4, "choked ZEN partial should fade to silence, got rms={}", rms(&l2[160..]));
+
+    // choke_release() must return > 0 frames and fade out the ZEN partial.
+    engine.note_on(0, 0, 0, 69, 1.0);
+    engine.render(&mut l, &mut r, 0);
+    let fade_frames = engine.choke_release(0);
+    assert!(fade_frames > 0, "choke_release on ZEN voice must return > 0 frames");
+    let total = fade_frames as usize + 512;
+    let (mut l3, mut r3) = (vec![0.0f32; total], vec![0.0f32; total]);
+    engine.render(&mut l3, &mut r3, 0);
+    assert!(l3.iter().all(|x| x.is_finite()));
+    assert!(rms(&l3[total - 256..]) < 1e-4, "choke_release ZEN partial did not finish fading");
+}
+
+#[test]
+fn zencore_route_moves_active_partial_to_new_bus() {
+    use oscairn_sample_voice::{Buses, OUTPUTS};
+    let dummy = vec![0i16; 64];
+    let txt = "oscairn-sampler-sound/0\nsample d.wav\n\
+        element osc_type=4 ampeg_attack=0 ampeg_decay1=127 ampeg_decay2=127\n\
+        region key=0-127 root=69 element=0 sample=0\n";
+    let mut engine = Engine::new(streams(None).0);
+    engine.prepare(48_000.0);
+    let view = SampleView::whole(&dummy, 1, 48_000.0).unwrap();
+    let d = SoundData::from_text(txt.as_bytes()).unwrap();
+    let c = std::sync::Arc::new(Compiled::new(&d, vec![view]).unwrap());
+    engine.install(0, Some(c));
+    engine.note_on(0, 0, 0, 69, 1.0);
+
+    // Reroute sound 0 from bus 0 to bus 1 while the ZEN partial is active.
+    engine.route(0, 1, false);
+    let (mut b0l, mut b0r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+    let (mut b1l, mut b1r) = (vec![0.0f32; 256], vec![0.0f32; 256]);
+    let mut of = [0u8; OUTPUTS];
+    of[1] = 1;
+    let mut buffers = [[b0l.as_mut_slice(), b0r.as_mut_slice()], [b1l.as_mut_slice(), b1r.as_mut_slice()]];
+    engine.render_buses(&mut Buses { buffers: &mut buffers, of }, 0);
+    assert_eq!(rms(&b0l), 0.0, "bus 0 should be silent after rerouting ZEN partial to bus 1");
+    assert!(rms(&b1l) > 0.02, "bus 1 should carry the rerouted ZEN partial");
+}
+
+#[test]
+fn engine_nan_inf_controllers_and_zero_sec_env_knots_stay_finite() {
+    let dummy: Vec<i16> = (0..4096)
+        .map(|i| ((2.0 * std::f64::consts::PI * 440.0 * i as f64 / 48_000.0).sin() * 20000.0) as i16)
+        .collect();
+    let txt = "oscairn-sampler-sound/0\nsample s.wav\n\
+        element fil_type=0 fil_cutoff=512 fil_resonance=64 ampeg_attack=0 ampeg_decay1=0 ampeg_decay2=0\n\
+        region key=0-127 root=69 element=0 sample=0 loop=0-4095\n";
+    let m = Model { env_time_knots: KnotTable::from_pairs(&[(0.0, 0.0), (127.0, 10.0)]), ..Model::default() };
+
+    let mut engine = Engine::new(streams(None).0);
+    engine.prepare(48_000.0);
+    let view = SampleView::whole(&dummy, 1, 48_000.0).unwrap();
+    let d = SoundData::from_text(txt.as_bytes()).unwrap();
+    let c = std::sync::Arc::new(Compiled::new(&d, vec![view]).unwrap());
+    engine.install(0, Some(c));
+    engine.set_model(0, m);
+
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        engine.set_gain(0, bad, bad);
+        engine.set_sustain(0, bad);
+        engine.set_pitch_bend(0, bad);
+        engine.set_mod_wheel(0, bad);
+        engine.set_pressure(0, bad);
+        engine.set_foot(0, bad);
+        engine.set_breath(0, bad);
+    }
+    engine.note_on(0, 0, 0, 69, 1.0);
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        engine.set_volume(0, bad);
+        engine.set_voice_pressure(0, bad);
+    }
+    let (mut l, mut r) = (vec![0.0f32; 512], vec![0.0f32; 512]);
+    engine.render(&mut l, &mut r, 0);
+    assert!(l.iter().all(|x| x.is_finite()) && r.iter().all(|x| x.is_finite()));
+    assert!(rms(&l) > 0.01, "engine should still produce finite audio after ignoring NaN/Inf controllers");
+}
+
+#[test]
+fn engine_sample_rates_block_sizes_and_mismatched_buffers() {
+    let dummy: Vec<i16> = (0..4096)
+        .map(|i| ((2.0 * std::f64::consts::PI * 440.0 * i as f64 / 48_000.0).sin() * 20000.0) as i16)
+        .collect();
+    let txt = "oscairn-sampler-sound/0\nsample s.wav\n\
+        element fil_type=0 fil_cutoff=512 fil_resonance=64 eq_type=0 eq_gain1=80 eq_gain2=48 ampeg_attack=0\n\
+        region key=0-127 root=69 element=0 sample=0 loop=0-4095\n";
+    let view = SampleView::whole(&dummy, 1, 48_000.0).unwrap();
+    let d = SoundData::from_text(txt.as_bytes()).unwrap();
+    let c = std::sync::Arc::new(Compiled::new(&d, vec![view]).unwrap());
+
+    for rate in [44_100.0, 48_000.0, 88_200.0, 96_000.0, 176_400.0, 192_000.0] {
+        let mut engine = Engine::new(streams(None).0);
+        engine.prepare(rate);
+        engine.install(0, Some(c.clone()));
+        engine.note_on(0, 0, 0, 69, 0.8);
+        for block in [0usize, 1, 128, 4096] {
+            let (mut l, mut r) = (vec![0.0f32; block], vec![0.0f32; block]);
+            engine.render(&mut l, &mut r, 0);
+            assert!(l.iter().all(|x| x.is_finite()) && r.iter().all(|x| x.is_finite()), "rate={rate}, block={block}");
+        }
+        // Mismatched L/R buffer lengths must not panic and must stay finite.
+        let (mut l, mut r) = (vec![0.0f32; 64], vec![0.0f32; 17]);
+        engine.render(&mut l, &mut r, 0);
+        assert!(l.iter().all(|x| x.is_finite()) && r.iter().all(|x| x.is_finite()));
+        assert!(l[17..].iter().all(|&x| x == 0.0));
+    }
+}
