@@ -1,9 +1,10 @@
 # CLAP parameters
 
 Per sound (a parameter event with a channel reaches the sounds that channel selects; without one, every selected
-sound). The ids are stable: a new parameter gets a new id, an id is never reused or renumbered. Every parameter but
-id 26 is automatable; the box destinations (ids 14-24, 59-64) are also modulatable (`CLAP_PARAM_IS_MODULATABLE`). Id 26 is
-the instance's, read-only (`CLAP_PARAM_IS_READONLY`), not the sound's.
+sound). The ids are stable: a new parameter gets a new id, an id is never reused or renumbered. Every sound parameter
+(all except ids 26 and 65) is automatable; the box destinations (ids 14-24, 59-64) are also modulatable
+(`CLAP_PARAM_IS_MODULATABLE`). Ids 26 (`Late Stream Sheds`) and 65 (`Model`, hidden) are the instance's, read-only
+(`CLAP_PARAM_IS_READONLY`), not the sound's.
 
 | id | name | patch-text key | range | default | what it does |
 |---|---|---|---|---|---|

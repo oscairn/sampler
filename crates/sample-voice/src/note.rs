@@ -433,9 +433,10 @@ impl Engine {
                 slot.pending.push(Pending { region: i as u16, at: cx.clock + delay });
             }
         }
+        let has_zen = self.zen.has_slot(voice);
         let slot = &mut self.cx.slots[voice];
         self.pending_slots += u32::from(!slot.pending.is_empty());
-        slot.on = !slot.layers.is_empty() || slot.key_off || !slot.pending.is_empty();
+        slot.on = !slot.layers.is_empty() || slot.key_off || !slot.pending.is_empty() || has_zen;
     }
 
     /// Drum kit: alternate groups (1..127) and per-key single assign fade earlier notes on the same sound along the
@@ -511,10 +512,11 @@ impl Engine {
                     self.start_layer(voice, &s, usize::from(region), side);
                 }
             }
+            let has_zen = self.zen.has_slot(voice);
             let slot = &mut self.cx.slots[voice];
             if slot.pending.is_empty() {
                 self.pending_slots -= 1;
-                if !slot.key_off {
+                if !slot.key_off && !has_zen {
                     slot.settle();
                 }
             }

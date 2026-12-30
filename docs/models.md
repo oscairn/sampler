@@ -50,7 +50,7 @@ separate `kind: "models"` package, `org.oscairn.sampler.yamaha` (see
 That is a complete, valid model: Oscairn under another name. The reader
 (`crates/sampler-clap/src/models.rs`) and schema (`docs/model.schema.json`) enforce these rules:
 
-- The file is a single JSON object of at most 1 MiB (`kMaxModelFileBytes`).
+- The file is a single JSON object of at most 1 MiB (`MAX_FILE_BYTES`).
 - `format` must be `"org.oscairn.sampler.model"` and `version` must be integer `1`.
 - `info` must be an object with `id` (1..64 ASCII `[A-Za-z0-9._-]`) and `name`
   (1..256 UTF-8 bytes, no control characters). Optional standard item metadata
@@ -80,6 +80,12 @@ That is a complete, valid model: Oscairn under another name. The reader
 | `elfo_hz` | number | no | `0.1` to `50.0` | `4.848` | Element LFO frequency in Hz. |
 | `part_lfo_lag_seconds` | number | no | `0.0` to `0.5` | `0.01` | Part LFO start delay after note-on in seconds. |
 | `glide_tick_seconds` | number | no | `0.001` to `0.1` | `440/44100` | Portamento glide clock step in seconds. |
+| `filter_cutoff_knots` | array | no | 2–16 `[x, y]` knots (`x`: `0..1023`, `y`: `5..24000`, strictly increasing `x`) | built-in law | Optional data-driven filter cutoff law (raw index → Hz). |
+| `filter_res_knots` | array | no | 2–16 `[x, y]` knots (`x`: `0..127`, `y`: `0.02..4.0`, strictly increasing `x`) | built-in law | Optional data-driven filter resonance law (raw resonance → SVF damping). |
+| `env_time_knots` | array | no | 2–16 `[x, y]` knots (`x`: `0..127`, `y`: `0..120`, strictly increasing `x`) | built-in law | Optional data-driven envelope time law (raw time → seconds). |
+| `vel_curve_knots` | array | no | 2–16 `[x, y]` knots (`x`: `1..127`, `y`: `0..2`, strictly increasing `x`) | built-in law | Optional data-driven velocity curve (velocity → linear gain). |
+| `pan_law_knots` | array | no | 2–16 `[x, y]` knots (`x`: `0..127`, `y`: `0..2`, strictly increasing `x`) | built-in law | Optional data-driven pan law (raw pan → left gain; right is mirrored). |
+| `lfo_rate_knots` | array | no | 2–16 `[x, y]` knots (`x`: `0..127`, `y`: `0..100`, strictly increasing `x`) | built-in law | Optional data-driven LFO rate law (raw speed → Hz). |
 
 ## Model packages
 
@@ -87,6 +93,7 @@ That is a complete, valid model: Oscairn under another name. The reader
 | --- | --- | --- | --- |
 | (built-in) | `org.oscairn.sampler.oscairn` | Oscairn | `org.oscairn.sampler` |
 | `Models-Yamaha/Yamaha AWM2.osampler-model/model.json` | `org.oscairn.sampler.yamaha-awm2` | Yamaha AWM2 | `org.oscairn.sampler.yamaha` |
+| `Models-Roland/Roland ZEN-Core.osampler-model/model.json` | `org.oscairn.sampler.roland-zencore` | Roland ZEN-Core | `org.oscairn.sampler.roland` |
 
 ## Discovery and selection (`oscairn.assets/draft-5` and `oscairn.item-choice/draft-1`)
 

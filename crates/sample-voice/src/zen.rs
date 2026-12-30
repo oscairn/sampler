@@ -513,6 +513,64 @@ impl ZenPool {
         }
     }
 
+    pub fn choke_slot(&mut self, voice: usize, frames: u32, cx: &Context) {
+        if voice >= MAX_VOICES || (self.active_mask >> voice) & 1 == 0 {
+            return;
+        }
+        let model = &cx.slots[voice].model;
+        for p in &mut self.slots[voice].partials {
+            if !p.active {
+                continue;
+            }
+            p.amp.advance(cx.clock - 1, cx.rate, model);
+            if p.amp.stage != Stage::Done {
+                p.amp.fade(frames, 0.0);
+                p.releasing = true;
+            }
+        }
+    }
+
+    pub fn choke_release_slot(&mut self, voice: usize, cx: &Context) -> u32 {
+        if voice >= MAX_VOICES || (self.active_mask >> voice) & 1 == 0 {
+            return 0;
+        }
+        let model = &cx.slots[voice].model;
+        let mut frames = 0u32;
+        for p in &mut self.slots[voice].partials {
+            if !p.active {
+                continue;
+            }
+            p.amp.advance(cx.clock - 1, cx.rate, model);
+            if matches!(p.amp.stage, Stage::Done | Stage::Fade) {
+                continue;
+            }
+            let per_60db = f64::from(model.single_retrigger_seconds_per_60db);
+            p.amp.again = true;
+            p.amp.fixed_release = Some(per_60db);
+            p.amp.enter(Stage::Release, cx.rate, model);
+            p.releasing = true;
+            let end = f64::from(model.amp_floor_db);
+            frames = frames.max(((p.amp.db - end) * per_60db / 60.0 * cx.rate).max(0.0) as u32 + 1);
+        }
+        frames
+    }
+
+    pub fn reroute_sound(&mut self, sound: usize, cx: &Context) {
+        let mut mask = self.active_mask;
+        while mask != 0 {
+            let v = mask.trailing_zeros() as usize;
+            mask &= mask - 1;
+            let s = &mut self.slots[v];
+            if usize::from(s.sound) == sound {
+                for p in &mut s.partials {
+                    if p.active {
+                        p.bus = cx.bus_of_element(sound, usize::from(p.element));
+                    }
+                }
+            }
+        }
+    }
+
     /// Renders one `n`-frame piece (at most [`SUB`]) of all active ZEN-Core slots into `out`.
     /// Uses fixed `[f32; SUB]` stack buffers — zero heap allocations.
     /// Returns a bitmask of voice slots whose last ZEN partial finished in this piece.
