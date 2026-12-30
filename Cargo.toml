@@ -10,9 +10,9 @@ license = "AGPL-3.0-or-later"
 rust-version = "1.95"
 
 [workspace.dependencies]
-samplepack = { git = "https://github.com/oscairn/samplepack", rev = "97a69d1f402e7045b69034722a5fa5146f4b738d" }
-oscairn-sample-playback = { git = "https://github.com/oscairn/samplepack", rev = "97a69d1f402e7045b69034722a5fa5146f4b738d", default-features = false }
-oscairn-sample-io = { git = "https://github.com/oscairn/samplepack", rev = "97a69d1f402e7045b69034722a5fa5146f4b738d" }
+samplepack = { git = "https://github.com/oscairn/samplepack", rev = "d18e3b87255794b9b0696fb271105c192e113fa6" }
+oscairn-sample-playback = { git = "https://github.com/oscairn/samplepack", rev = "d18e3b87255794b9b0696fb271105c192e113fa6", default-features = false }
+oscairn-sample-io = { git = "https://github.com/oscairn/samplepack", rev = "d18e3b87255794b9b0696fb271105c192e113fa6" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
