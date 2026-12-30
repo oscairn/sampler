@@ -144,7 +144,7 @@ impl Audio {
 
     /// Not while the host renders.
     pub fn prepare(&mut self, rate: f64) {
-        self.rate = if rate > 0.0 { rate } else { 48000.0 };
+        self.rate = if rate.is_finite() && rate > 0.0 { rate } else { 48000.0 };
         self.fade_frames = ((self.rate * 0.003).round() as u32).max(1);
         self.engine.prepare(self.rate);
         (self.slept, self.clock) = (false, None);
@@ -386,7 +386,8 @@ impl Audio {
     fn note_on(&mut self, shared: &Shared, a: Address, velocity: f64) {
         self.sync();
         let k = usize::from(self.selected[a.channel as usize]);
-        let played = ((velocity * 127.0).round() as i32).max(1);
+        let vel = if velocity.is_finite() { velocity.clamp(0.0, 1.0) } else { 0.0 };
+        let played = ((vel * 127.0).round() as i32).clamp(1, 127);
         let sound = self.engine.sound(k).filter(|s| s.key_sounds(i32::from(a.key), played));
         let Some(stacks) = sound.map(|s| s.stacks_keys()) else { return self.note_end(self.now, 0, a) };
         let v = self.free_voice(shared, shared.slots[k].id.load(Relaxed));
@@ -419,7 +420,7 @@ impl Audio {
         let incoming = Some((v, slot.id.load(Relaxed)));
         self.keep_within(shared, self.sound_limit(shared, k), Some(k), incoming);
         self.keep_within(shared, self.instance_limit(), None, incoming);
-        self.engine.note_on(v, k, a.channel as usize, i32::from(a.key), velocity as f32);
+        self.engine.note_on(v, k, a.channel as usize, i32::from(a.key), vel as f32);
     }
 
     /// A free slot; when there is none one is cut, its last level fading over 16 frames: the note furthest into its fade,
@@ -549,6 +550,7 @@ impl Audio {
     fn midi(&mut self, shared: &Shared, [status, d1, d2]: [u8; 3]) {
         let (channel, key) = (i16::from(status & 15), i16::from(d1));
         let (ch, a) = (channel as usize, Address { id: -1, channel, key });
+        let d2 = d2 & 127;
         let unit = |x: u8| f32::from(x & 127) / 127.0;
         match (status & 0xf0, d1) {
             (0x90, 0..=127) if d2 > 0 => self.note_on(shared, a, f64::from(d2) / 127.0),
@@ -571,6 +573,7 @@ impl Audio {
     }
 
     fn pedal(&mut self, ch: usize, x: u8) {
+        let x = x & 127;
         self.sustain[ch] = x >= 64;
         if x < 64 {
             for v in 0..VOICES {
@@ -579,7 +582,7 @@ impl Audio {
                 }
             }
         }
-        self.engine.set_sustain(ch, f32::from(x & 127) / 127.0);
+        self.engine.set_sustain(ch, f32::from(x) / 127.0);
     }
 
     /// `f` for each sound a parameter event means: those its channel plays (-1: every channel's), each once.
@@ -667,7 +670,7 @@ impl Audio {
         (self.out, self.ring, self.now) = (None, None, pr.frames_count);
         self.wake_streams();
         if self.rendered {
-            self.clock = self.steady.map(|t| t + i64::from(pr.frames_count));
+            self.clock = self.steady.map(|t| t.saturating_add(i64::from(pr.frames_count)));
         }
         self.slept = status == CLAP_PROCESS_SLEEP;
         if shared.drops_pending.load(Relaxed) {
@@ -756,5 +759,51 @@ impl Audio {
             let output = if rings { PORTS + usize::from(self.installed[k].choked) } else { bus };
             self.engine.route(k, output, alone && bus == 0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::plugin::Plugin;
+    use std::ptr::null;
+
+    #[test]
+    fn prepare_rejects_non_finite_rates_and_state_rollback_preserves_values() {
+        let p = Plugin::new(null()).expect("plugin");
+        // SAFETY: single-threaded unit test acting as main thread
+        let m = unsafe { p.main() };
+        p.activate(m, f64::INFINITY, 128);
+        p.with_audio(|a, _| {
+            assert_eq!(a.rate, 48000.0);
+            assert!(a.fade_frames >= 1 && a.fade_frames <= 1024);
+        });
+        p.activate(m, f64::NAN, 0);
+        p.with_audio(|a, _| {
+            assert_eq!(a.rate, 48000.0);
+        });
+
+        // Malformed state / snapshot loads must return false and preserve existing parameters.
+        let before_state = p.save_state(m);
+        let before_snap = p.save_snapshot(m);
+        for bad in ["", "not-a-state\n", "oscairn-sampler-state 6\nNaN\n", "oscairn-sampler-contexts/6\n1 \"x\" bad\n"]
+        {
+            assert!(!p.load_state(m, bad));
+            assert!(!p.load_snapshot(m, bad));
+        }
+        assert_eq!(p.save_state(m), before_state);
+        assert_eq!(p.save_snapshot(m), before_snap);
+    }
+
+    #[test]
+    fn midi_high_bit_masked_on_pedal_and_note_on() {
+        let p = Plugin::new(null()).expect("plugin");
+        p.with_audio(|a, shared| {
+            a.midi(shared, [0xb0, 64, 0x80]); // high bit set, low 7 bits = 0 => pedal off
+            assert!(!a.sustain[0]);
+            a.midi(shared, [0xb0, 64, 0xff]); // low 7 bits = 127 => pedal on
+            assert!(a.sustain[0]);
+            a.midi(shared, [0xb0, 64, 0x00]);
+            assert!(!a.sustain[0]);
+        });
     }
 }

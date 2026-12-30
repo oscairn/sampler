@@ -172,6 +172,10 @@ impl AmpEnvelope {
         self.db = to_db(self.gain, floor);
         let distance = (self.target - self.db).abs();
         let base_sec = model.env_time_seconds(time).unwrap_or_else(|| laws::decay_seconds_per_60db(time));
+        if base_sec <= 0.0 || distance == 0.0 {
+            self.line(1.0);
+            return;
+        }
         let full_scale = f64::from(base_sec) * (-floor / 60.0);
         let slope = laws::decay_slope(distance / full_scale, self.stage == Stage::Decay2 && level == 0);
         self.line(distance / slope * f64::from(model.decay_scale) * rate);
