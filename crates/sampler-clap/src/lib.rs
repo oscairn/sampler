@@ -24,5 +24,7 @@ pub mod swap;
 pub const VOICES: usize = oscairn_sample_voice::MAX_VOICES;
 /// Sound contexts; the first is the default sound.
 pub const CONTEXTS: usize = oscairn_sample_voice::MAX_SOUNDS;
-/// Stereo output ports: the main one, and a bus for each sound.
-pub const PORTS: usize = CONTEXTS + 1;
+/// CLAP stereo output ports: Main, To Insert A, and To Insert B.
+pub const PORTS: usize = 3;
+/// Shared context output buses (`oscairn.sound-snapshots/draft-5`), 1-based (`1..=CONTEXT_BUSES`).
+pub const CONTEXT_BUSES: usize = CONTEXTS;

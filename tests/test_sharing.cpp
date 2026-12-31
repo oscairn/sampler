@@ -44,13 +44,13 @@ int openFiles() { int n = 0; for (int fd = 0; fd < 4096; ++fd) n += fcntl(fd, F_
 }  // namespace
 
 // n sounds in one instance, sound k on channel k and output bus k + 1 (sound 0 the Default from the state), play what
-// each plays alone in an instance of its own on its main port, port by port; the main port and the unused buses stay
-// silent; nothing allocates in process(). Equal within float rounding: the shared instance sums its voices' lanes in
-// another order.
+// each plays alone in an instance of its own on its main port, via draft-5 context_outputs; the main port and the
+// unused buses stay silent; nothing allocates in process(). Equal within float rounding: the shared instance sums its
+// voices' lanes in another order.
 TEST(shared_sounds_play_as_they_do_alone) {
     for (int n : {2, 5, 8}) {
         Inst a;
-        a.outputs = 9;
+        a.contextBuses = 8;
         CHECK(a.load(stateWith(soundOf(0), levelOf(0), panOf(0))));
         for (int k = 1; k < n; ++k) {
             const uint32_t id = prepare(a, shellOf(k), soundOf(k));
@@ -72,11 +72,11 @@ TEST(shared_sounds_play_as_they_do_alone) {
             play(b, k, 0, mine);
             for (auto& x : mine) b.block(128, x);
             CHECK(peak(b.L) > 0.01f);
-            const double dl = worstDiff(a.PL[k], b.L), dr = worstDiff(a.PR[k], b.R);
+            const double dl = worstDiff(a.BL[k], b.L), dr = worstDiff(a.BR[k], b.R);
             if (dl > 1e-5 || dr > 1e-5) std::printf("  %d sounds: bus %d differs by %g, %g\n", n, k + 1, dl, dr);
             CHECK(dl <= 1e-5 && dr <= 1e-5);
         }
-        for (int k = n; k < 8; ++k) CHECK(peak(a.PL[k]) == 0 && peak(a.PR[k]) == 0);
+        for (int k = n; k < 8; ++k) CHECK(peak(a.BL[k]) == 0 && peak(a.BR[k]) == 0);
         CHECK_EQ(a.endsTotal(), 2 * n);
         CHECK_EQ(a.voices(), 0u);
     }
@@ -87,10 +87,12 @@ TEST(shared_sounds_play_as_they_do_alone) {
 // channel selects, none for a selected one. A state or a snapshot loaded selects its sound on every channel.
 TEST(a_sound_saved_alone_prepares_beside_the_same) {
     Inst a;
-    a.outputs = 9;
+    a.contextBuses = 8;
     const uint32_t id = prepare(a, "level=0.7 pan=0.3 bus=4 knob1=0.25", soundOf(3));
-    CHECK(a.snapshots && a.snapshots->save_sound && a.snapshots->sound_values && a.snapshots->ring_out && a.snapshots->choke_retiring);
+    CHECK(a.snapshots && a.snapshots->save_sound && a.snapshots->sound_values && a.snapshots->ring_out && a.snapshots->choke_retiring
+          && a.snapshots->context_bus_count && a.snapshots->context_outputs);
     if (!a.snapshots) return;
+    CHECK_EQ(a.snapshots->context_bus_count(a.p), 8u);
     Stream one;
     CHECK(a.snapshots->save_sound(a.p, id, &one.out));
     Stream none;
@@ -113,19 +115,19 @@ TEST(a_sound_saved_alone_prepares_beside_the_same) {
     CHECK(again.data == one.data);
     CHECK(b.snapshots->sound_values(b.p, sel[0], v, kParamsWritable) == kParamsWritable && v[kBus].value == 0);  // alone: on the main port
 
-    // the same notes: a's on channel 2 out of bus 4, b's on every channel out of the main port
+    // the same notes: a's on channel 2 out of context bus 4, b's on every channel out of the main port
     a.contexts->select(a.p, id, 2);
     b.contexts->select(b.p, sel[0], -1);
     a.block(128); b.block(128);
     a.clearAudio(); b.clearAudio();
-    for (auto& x : a.PL) x.clear();
-    for (auto& x : a.PR) x.clear();
+    for (auto& x : a.BL) x.clear();
+    for (auto& x : a.BR) x.clear();
     std::vector<std::vector<Bytes>> ea(80), eb(80);
     ea[0] = {on(9, 1, 2, 64)}; eb[0] = {on(9, 1, 2, 64)};
     ea[20] = {off(3, 1, 2, 64)}; eb[20] = {off(3, 1, 2, 64)};
     for (int i = 0; i < 80; ++i) { a.block(128, ea[size_t(i)]); b.block(128, eb[size_t(i)]); }
     CHECK(peak(b.L) > 0.05f);
-    CHECK(worstDiff(a.PL[3], b.L) == 0 && worstDiff(a.PR[3], b.R) == 0);
+    CHECK(worstDiff(a.BL[3], b.L) == 0 && worstDiff(a.BR[3], b.R) == 0);
     CHECK(silent(a, 0));
 
     // loaded as a whole snapshot, the sound alone plays on every channel
@@ -202,15 +204,16 @@ TEST(retiring_sounds_ring_out_and_choke) {
     CHECK_EQ(openFiles(), before);
 }
 
-// Ports 1 and 2: insertion A and B for the elements of a sound that splits its outputs only while it is the one sound
-// selected and on bus 0. Once a second sound is selected on another channel, or the sound's bus is not 0, they are
-// sound buses 1 and 2 and its elements play on its bus with the rest.
+// CLAP ports 1 and 2 are To Insert A and B for a sound that splits its outputs while it is the one sound selected and
+// on bus 0. Output Bus 1-8 route to draft-5 context_outputs[n - 1], falling back to Main when context_outputs is not
+// given, cleared after each process(), or n > count.
 TEST(element_routing_only_for_one_sound_on_bus_0) {
     const std::string routed = "oscairn-sampler-sound/0\npart split_outputs=1\nsample sine.osp\n"
         "element ampeg_decay1=127 ampeg_decay2=127 element_connection=1\nelement ampeg_decay1=127 ampeg_decay2=127 element_connection=2\n"
         "region key=0-127 root=57 element=0 sample=0 loop=0-44100\nregion key=0-127 root=69 element=1 sample=0 loop=0-44100\n";
     Inst a;
-    a.outputs = 9;
+    a.outputs = 3;
+    a.contextBuses = 8;
     CHECK(a.load(stateWith(routed)));
     a.block(128, {on(0, 1, 0, 60)});
     a.run(1024);
@@ -228,20 +231,37 @@ TEST(element_routing_only_for_one_sound_on_bus_0) {
     a.run(1024);
     at = a.L.size() - 512;
     CHECK(peak(a.L, at) == 0 && peak(a.PL[0], at) > 0.01f && peak(a.PL[1], at) > 0.01f);
-    // on bus 5 the whole sound plays on port 5
+    // on bus 5 the whole sound plays on context bus 5, leaving Main and To Insert A/B silent
     a.block(128, {param(0, kBus, 5, 0)});
     a.run(1024);
     at = a.L.size() - 512;
-    CHECK(peak(a.L, at) == 0 && peak(a.PL[0], at) == 0 && peak(a.PL[1], at) == 0 && peak(a.PL[4], at) > 0.01f);
-    // a port never activated plays into main
+    CHECK(peak(a.L, at) == 0 && peak(a.PL[0], at) == 0 && peak(a.PL[1], at) == 0 && peak(a.BL[4], at) > 0.01f);
+    // when the next process() does not pass context_outputs, bus 5 falls back cleanly to Main
+    a.contextBuses = 0;
+    a.run(1024);
+    at = a.L.size() - 512;
+    CHECK(peak(a.L, at) > 0.01f && peak(a.PL[0], at) == 0 && peak(a.PL[1], at) == 0);
+    // when context_outputs has count < bus (e.g. count == 3, bus == 5), it falls back to Main; bus 2 routes to BL[1]
+    a.contextBuses = 3;
+    a.run(1024);
+    at = a.L.size() - 512;
+    CHECK(peak(a.L, at) > 0.01f);
+    a.block(128, {param(0, kBus, 2, 0)});
+    a.run(1024);
+    at = a.L.size() - 512;
+    size_t bat = a.BL[1].size() - 512;
+    CHECK(peak(a.L, at) == 0 && peak(a.BL[1], bat) > 0.01f && peak(a.PL[1], at) == 0);
+
+    // without context_outputs (null, 0), a sound on bus 6 falls back to Main even with 3 CLAP ports active
     Inst b;
-    b.outputs = 9;
-    b.activatePorts = false;
+    b.outputs = 3;
+    b.contextBuses = 0;
     const uint32_t s = prepare(b, "level=1 bus=6", kSound);
     b.contexts->select(b.p, s, -1);
     b.block(128, {on(0, 1, 0, 60)});
     b.run(1024);
     CHECK(peak(b.L, b.L.size() - 512) > 0.01f);
+    CHECK(peak(b.PL[0], b.PL[0].size() - 512) == 0 && peak(b.PL[1], b.PL[1].size() - 512) == 0);
 }
 
 // Each sound sharing the instance keeps its own voice limit and its own voice count.

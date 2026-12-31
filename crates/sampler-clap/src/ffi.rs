@@ -30,7 +30,9 @@ use crate::params::{self, Param, Target, COUNT, MODEL_ID, PARAMS, SHEDS_ID};
 use crate::plugin::{Main, Plugin};
 use crate::sound::dependencies;
 use crate::state::{Base, MAX_BYTES};
-use crate::{CONTEXTS, PORTS};
+use crate::{CONTEXTS, CONTEXT_BUSES, PORTS};
+
+const _: () = assert!(PORTS + CONTEXT_BUSES + 2 == OUTPUTS);
 
 pub const PLUGIN_ID: &CStr = c"org.oscairn.sampler";
 pub const PLUGIN_NAME: &CStr = c"Oscairn Sampler";
@@ -303,7 +305,7 @@ fn outputs(pr: &clap_process) -> &[clap_audio_buffer] {
     unsafe { list(pr.audio_outputs, pr.audio_outputs_count) }
 }
 
-/// Silence on every channel.
+/// Silence on every channel of the CLAP output ports.
 pub fn clear(pr: &clap_process) {
     for b in outputs(pr) {
         // SAFETY: a channel holds the block's frames
@@ -313,28 +315,54 @@ pub fn clear(pr: &clap_process) {
     }
 }
 
-/// The block's output ports: the main one, and each other that the host gave two channels and activated.
+/// Silence on every stereo shared context output bus the host gave for this block.
+///
+/// # Safety
+/// `context_outputs` is `(null, 0)` or points to `count` valid `clap_audio_buffer` entries for `frames_count` frames.
+pub unsafe fn clear_context_outputs(context_outputs: (*const clap_audio_buffer, u32), frames_count: u32) {
+    let buffers = unsafe { list(context_outputs.0, context_outputs.1.min(CONTEXT_BUSES as u32)) };
+    for b in buffers {
+        if let Some([l, r]) = pair(unsafe { list(b.data32, b.channel_count) }) {
+            unsafe { std::slice::from_raw_parts_mut(l, frames_count as usize) }.fill(0.0);
+            unsafe { std::slice::from_raw_parts_mut(r, frames_count as usize) }.fill(0.0);
+        }
+    }
+}
+
+/// The block's output ports and shared context output buses: Main, To Insert A/B when activated, and any stereo
+/// context output buses provided via `oscairn.sound-snapshots/draft-5`.
 pub struct Ports {
     pairs: [Option<[*mut f32; 2]>; PORTS],
+    buses: [Option<[*mut f32; 2]>; CONTEXT_BUSES],
 }
 
 impl Ports {
     /// `None` without a main port to play on.
     ///
     /// # Safety
-    /// The host's block; not used after it.
-    pub unsafe fn new(pr: &clap_process, active: u16) -> Option<Self> {
+    /// The host's block and context output buffers; not used after it.
+    pub unsafe fn new(
+        pr: &clap_process,
+        active: u16,
+        context_outputs: (*const clap_audio_buffer, u32),
+    ) -> Option<Self> {
         let mut pairs = [None; PORTS];
         for (k, (to, b)) in pairs.iter_mut().zip(outputs(pr)).enumerate() {
             if active & 1 << k != 0 {
                 *to = pair(unsafe { list(b.data32, b.channel_count) });
             }
         }
-        pairs[0].map(|_| Self { pairs })
+        let mut buses = [None; CONTEXT_BUSES];
+        let ctx_bufs = unsafe { list(context_outputs.0, context_outputs.1.min(CONTEXT_BUSES as u32)) };
+        for (to, b) in buses.iter_mut().zip(ctx_bufs) {
+            *to = pair(unsafe { list(b.data32, b.channel_count) });
+        }
+        pairs[0].map(|_| Self { pairs, buses })
     }
 
-    /// Clears the ports' `frames` and calls `f` with them, distinct buffers, and the buffer of each of the engine's
-    /// outputs: a port the host did not give plays on the main one, as `ring`'s two pairs do without it.
+    /// Clears the ports' and context buses' `frames` and calls `f` with them, distinct buffers, and the buffer of each
+    /// of the engine's outputs: a port or context bus the host did not give plays on the main one, as `ring`'s two
+    /// pairs do without it.
     pub fn with_buffers(
         &self,
         ring: Option<[*mut f32; 4]>,
@@ -347,7 +375,7 @@ impl Ports {
         let mut count = 0;
         let rings = ring.map(|[a, b, c, d]| [[a, b], [c, d]]);
         let ringing = [0, 1].map(|k| rings.map(|r| r[k]).filter(|[l, r]| l != r));
-        for (output, pair) in self.pairs.iter().chain(&ringing).enumerate() {
+        for (output, pair) in self.pairs.iter().chain(&self.buses).chain(&ringing).enumerate() {
             let Some(pair) = *pair else { continue };
             if let Some(k) = used[..count].iter().position(|u| *u == pair) {
                 of[output] = k as u8;
@@ -359,7 +387,7 @@ impl Ports {
             // SAFETY: the channel holds the block's frames, and no other buffer here is the same
             let buffer = |c: *mut f32| unsafe { std::slice::from_raw_parts_mut(c.add(frames.start), frames.len()) };
             buffers[count] = pair.map(buffer);
-            if output < PORTS {
+            if output < PORTS + CONTEXT_BUSES {
                 buffers[count].iter_mut().for_each(|b| b.fill(0.0));
             }
             (used[count], of[output]) = (pair, count as u8);
@@ -435,6 +463,10 @@ unsafe extern "C" fn reset(p: *const clap_plugin) {
 unsafe extern "C" fn process(p: *const clap_plugin, pr: *const clap_process) -> clap_process_status {
     let (s, Some(pr)) = (unsafe { this(p) }, unsafe { pr.as_ref() }) else { return CLAP_PROCESS_ERROR };
     if outputs(pr).first().is_none_or(|main| main.channel_count < 2) {
+        s.with_audio(|a, _| {
+            a.ring = None;
+            a.context_outputs = (std::ptr::null(), 0);
+        });
         return CLAP_PROCESS_ERROR;
     }
     s.with_audio(|a, shared| a.process(shared, pr)).unwrap_or_else(|| {
@@ -464,7 +496,9 @@ unsafe extern "C" fn get_extension(_: *const clap_plugin, id: *const c_char) -> 
         _ if is(&[CLAP_EXT_PARAMS]) => table(&PARAMETERS),
         _ if is(&[CLAP_EXT_STATE]) => table(&STATE),
         _ if is(&[ids::OSCAIRN_EXT_SOUND_CONTEXTS]) => table(&SOUND_CONTEXTS.0),
-        _ if is(&[ids::OSCAIRN_EXT_SOUND_SNAPSHOTS]) => table(&SOUND_SNAPSHOTS),
+        _ if is(&[ids::OSCAIRN_EXT_SOUND_SNAPSHOTS, ids::OSCAIRN_EXT_SOUND_SNAPSHOTS_DRAFT_4]) => {
+            table(&SOUND_SNAPSHOTS)
+        }
         _ if is(&[ids::OSCAIRN_EXT_VOICE_BUDGET_DRAFT_2, ids::OSCAIRN_EXT_VOICE_BUDGET]) => table(&VOICE_BUDGET),
         _ if is(&[ids::OSCAIRN_EXT_MEMORY]) => table(&MEMORY),
         _ if is(&[ids::OSCAIRN_EXT_UI, ids::OSCAIRN_EXT_UI_DRAFT_5, ids::OSCAIRN_EXT_UI_DRAFT_4]) => table(&UI),
@@ -487,7 +521,8 @@ unsafe extern "C" fn audio_ports_count(_: *const clap_plugin, input: bool) -> u3
         PORTS as u32
     }
 }
-/// Port n is sound bus n; while one sound alone plays on the main port, 1 and 2 are its elements to insertion A and B.
+/// Musical output ports: Main, To Insert A, and To Insert B. Shared context buses 1-8 use
+/// `oscairn.sound-snapshots/draft-5` (`context_outputs`) rather than CLAP audio output ports.
 unsafe extern "C" fn audio_ports_get(
     _: *const clap_plugin,
     i: u32,
@@ -496,13 +531,13 @@ unsafe extern "C" fn audio_ports_get(
 ) -> bool {
     let Some(info) = unsafe { info.as_mut() }.filter(|_| !input && (i as usize) < PORTS) else { return false };
     let name = match i {
-        0 => "Main".into(),
-        1 => "Bus 1 / To Insert A".into(),
-        2 => "Bus 2 / To Insert B".into(),
-        _ => format!("Bus {i}"),
+        0 => "Main",
+        1 => "To Insert A",
+        2 => "To Insert B",
+        _ => return false,
     };
     info.id = i;
-    copy(&name, &mut info.name);
+    copy(name, &mut info.name);
     info.flags = if i == 0 { CLAP_AUDIO_PORT_IS_MAIN } else { 0 };
     info.channel_count = 2;
     info.port_type = CLAP_PORT_STEREO.as_ptr();
@@ -863,12 +898,23 @@ unsafe extern "C" fn snapshots_values(
     }
     PARAMS.len() as u32 + 1
 }
+unsafe extern "C" fn snapshots_context_bus_count(_: *const clap_plugin) -> u32 {
+    CONTEXT_BUSES as u32
+}
+/// Stereo shared context output buffers (1-based: buffers[n - 1] is bus n) for the next process() call alone, or none.
+unsafe extern "C" fn snapshots_context_outputs(p: *const clap_plugin, buffers: *const clap_audio_buffer, count: u32) {
+    let count = if buffers.is_null() { 0 } else { count.min(CONTEXT_BUSES as u32) };
+    let ptr = if count == 0 { std::ptr::null() } else { buffers };
+    unsafe { this(p) }.with_audio(|a, _| a.context_outputs = (ptr, count));
+}
 static SOUND_SNAPSHOTS: oscairn_plugin_sound_snapshots = oscairn_plugin_sound_snapshots {
     prepare: Some(snapshots_prepare),
     ring_out: Some(snapshots_ring_out),
     choke_retiring: Some(snapshots_choke_retiring),
     save_sound: Some(snapshots_save_sound),
     sound_values: Some(snapshots_values),
+    context_bus_count: Some(snapshots_context_bus_count),
+    context_outputs: Some(snapshots_context_outputs),
 };
 
 // ---- voice budget ----
@@ -1196,3 +1242,97 @@ pub static clap_entry: clap_plugin_entry = clap_plugin_entry {
     deinit: Some(entry_deinit),
     get_factory: Some(entry_factory),
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn audio_ports_and_draft5_sound_snapshots() {
+        // Only Main, To Insert A, and To Insert B are exposed as CLAP audio output ports.
+        unsafe {
+            assert_eq!(audio_ports_count(std::ptr::null(), true), 0);
+            assert_eq!(audio_ports_count(std::ptr::null(), false), 3);
+            let mut info: clap_audio_port_info = std::mem::zeroed();
+            for (i, expected) in [(0, "Main"), (1, "To Insert A"), (2, "To Insert B")] {
+                assert!(audio_ports_get(std::ptr::null(), i, false, &mut info));
+                assert_eq!(info.id, i);
+                assert_eq!(info.channel_count, 2);
+                assert_eq!(info.flags & CLAP_AUDIO_PORT_IS_MAIN != 0, i == 0);
+                assert_eq!(fixed_text(&info.name).as_deref(), Some(expected));
+            }
+            assert!(!audio_ports_get(std::ptr::null(), 3, false, &mut info));
+
+            // Both draft-5 and draft-4 queries return the compatible sound-snapshots table.
+            let d5 = get_extension(std::ptr::null(), ids::OSCAIRN_EXT_SOUND_SNAPSHOTS.as_ptr());
+            let d4 = get_extension(std::ptr::null(), ids::OSCAIRN_EXT_SOUND_SNAPSHOTS_DRAFT_4.as_ptr());
+            assert!(!d5.is_null());
+            assert_eq!(d5, d4);
+            let snap = &*d5.cast::<oscairn_plugin_sound_snapshots>();
+            assert_eq!((snap.context_bus_count.expect("context_bus_count"))(std::ptr::null()), 8);
+            assert!(snap.context_outputs.is_some());
+        }
+    }
+
+    #[test]
+    fn ports_context_outputs_routing_and_fallback() {
+        let mut main_l = [1.0f32; 8];
+        let mut main_r = [1.0f32; 8];
+        let mut main_ch = [main_l.as_mut_ptr(), main_r.as_mut_ptr()];
+        let mut main_buf = clap_audio_buffer {
+            data32: main_ch.as_mut_ptr(),
+            data64: std::ptr::null_mut(),
+            channel_count: 2,
+            latency: 0,
+            constant_mask: 0,
+        };
+        let pr = clap_process {
+            steady_time: 0,
+            frames_count: 8,
+            transport: std::ptr::null(),
+            audio_inputs: std::ptr::null(),
+            audio_outputs: &mut main_buf,
+            audio_inputs_count: 0,
+            audio_outputs_count: 1,
+            in_events: std::ptr::null(),
+            out_events: std::ptr::null(),
+        };
+
+        // Without context_outputs (null, 0), every context bus falls back to Main (index 0).
+        let ports = unsafe { Ports::new(&pr, 1, (std::ptr::null(), 0)) }.expect("main port");
+        ports.with_buffers(None, 0..8, |buffers, of| {
+            assert_eq!(buffers.len(), 1);
+            assert_eq!(of, [0; OUTPUTS]);
+        });
+
+        // With 3 context_outputs, buses 1..=3 get distinct buffers and buses 4..=8 fall back to Main.
+        let mut b_l = [[2.0f32; 8]; 3];
+        let mut b_r = [[2.0f32; 8]; 3];
+        let mut b_ch: [[*mut f32; 2]; 3] = std::array::from_fn(|i| [b_l[i].as_mut_ptr(), b_r[i].as_mut_ptr()]);
+        let ctx_bufs: [clap_audio_buffer; 3] = std::array::from_fn(|i| clap_audio_buffer {
+            data32: b_ch[i].as_mut_ptr(),
+            data64: std::ptr::null_mut(),
+            channel_count: 2,
+            latency: 0,
+            constant_mask: 0,
+        });
+        let ports = unsafe { Ports::new(&pr, 1, (ctx_bufs.as_ptr(), 3)) }.expect("main port");
+        ports.with_buffers(None, 0..8, |buffers, of| {
+            assert_eq!(buffers.len(), 4);
+            assert_eq!(of[0], 0);
+            assert_eq!(of[1], 0); // InsA not provided
+            assert_eq!(of[2], 0); // InsB not provided
+            assert_eq!(of[3], 1); // Bus 1 -> buffers[1]
+            assert_eq!(of[4], 2); // Bus 2 -> buffers[2]
+            assert_eq!(of[5], 3); // Bus 3 -> buffers[3]
+            for bus in 6..PORTS + CONTEXT_BUSES {
+                assert_eq!(of[bus], 0); // Buses 4..=8 fall back to Main
+            }
+            // Context buffers were zeroed cleanly.
+            for buf in buffers.iter() {
+                assert!(buf[0].iter().all(|&x| x == 0.0));
+                assert!(buf[1].iter().all(|&x| x == 0.0));
+            }
+        });
+    }
+}

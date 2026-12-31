@@ -61,7 +61,7 @@ pub const MAX_LAYERS: usize = 40;
 pub const POOL_VOICES: usize = 128;
 /// Frames between control steps, from each block's start.
 pub const SUB: usize = 16;
-/// Output buses: 0-8 the caller's ports, 9 and 10 two more ([`Engine::route`]).
-pub const OUTPUTS: usize = 11;
+/// Output buses: 0-2 the caller's musical ports (Main, Insert A, Insert B), 3-10 shared context buses 1-8, 11-12 ring-out ([`Engine::route`]).
+pub const OUTPUTS: usize = 13;
 /// The elements with a level of their own ([`Engine::set_element_offset`]).
 pub const ELEMENT_LEVELS: usize = 32;
