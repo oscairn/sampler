@@ -23,7 +23,7 @@ sound). The ids are stable: a new parameter gets a new id, an id is never reused
 | 20 | Filter EG Depth | `feg_depth` | -64..64 | 0 | the box destination filter envelope depth, raw steps; read when a note starts (as the reference reads its box) |
 | 21, 22 | Element LFO Pitch Depth, Element LFO Amp Depth | `elfo_pitch_mod`, `elfo_amp_mod` | -8192..8192 | 0 | the box destinations element LFO pitch / amplitude depth in box-output units (a full box is 8192), added to the boxes' outputs and the mod wheel's element LFO ratios before the depth law |
 | 23, 24 | AEG Attack, AEG Release | `attack`, `release` | -128..128 | 0 | the box destinations amplitude envelope attack (read at note-on) and release (read at the note-off), index steps |
-| 25 | Output Bus | `bus` | 0..8, stepped | 0 | the output port the sound plays on: 0 main, n sound bus n (see [Output ports](#output-ports)) |
+| 25 | Output Bus | `bus` | 0..8, stepped | 0 | the output bus the sound plays on: 0 Main, n shared context output bus n (see [Output ports](#output-ports)) |
 | 26 | Late Stream Sheds | (none) | 0..2^32-1, read-only, stepped | 0 | element voices the instance shed for want of streamed audio since it was made: a late stream, or no free stream (the count the plugin's `org.oscairn.sampler.streaming/draft-1` extension returns); the plugin sends a value change to the host when it moves (in `process`, or `flush`) |
 | 27-58 | Element 1-32 Level | `element1_level`..`element32_level` | -128..128 | 0 | one element's level (the sound's element n, in the order its elements are written): raw steps of the element level destination, see [Element levels](#element-levels-ids-27-58) |
 | 59, 60 | FEG Attack, FEG Decay 1 | `feg_attack`, `feg_decay1` | -128..128 | 0 | the box destinations the filter envelope's attack (81) and decay 1 time (82), read at note-on, raw index steps; see [Envelope times](#envelope-times-ids-59-64) |
@@ -103,17 +103,18 @@ clamped before the time scaling; a modulation adds to them as any destination's 
 
 ## Output ports
 
-Nine stereo output ports with stable ids: 0 Main and 1-8 sound bus 1-8 (port n has id n). A sound whose Output Bus is
-n plays all of its voices on port n; a change moves its voices at once. Ports 1 and 2 have a second reading, the part's
-element routing: while one sound alone is selected on the MIDI channels and its Output Bus is 0, a sound that splits
-its outputs (part parameter `split_outputs`) sends each element on its connection, 1 to insertion A (port 1) and 2 to
-insertion B (port 2), the rest to Main. In every other case port n is sound bus n. A host that shares the instance
-among parts never groups a sound that splits its outputs with others; if a second sound is selected anyway, the first
-sound's elements fall back to its own bus with the rest of it (and split again once it is alone). With
-`clap.audio-ports-activation` a port plays only once the host has activated it: a port never activated costs nothing
-and its sound plays on Main.
+Three CLAP stereo output ports with stable ids: 0 `Main`, 1 `To Insert A`, and 2 `To Insert B`. While one sound alone
+is selected on the MIDI channels and its Output Bus is 0, a sound that splits its outputs (part parameter
+`split_outputs`) sends each element on its connection, 1 to `To Insert A` (port 1) and 2 to `To Insert B` (port 2), the
+rest to `Main`. With `clap.audio-ports-activation` ports 1 and 2 play only once the host has activated them: an
+inactive port costs nothing and its elements play on `Main`. If a second sound is selected, or the sound's Output Bus
+is non-zero, its elements play on the sound's own bus with the rest of it (and split again once it is alone on bus 0).
 
-Parts sharing one instance (`oscairn.sound-snapshots/draft-4`): each part's sound has its own channel and Output Bus.
+Parts sharing one instance (`oscairn.sound-snapshots/draft-5`, with `draft-4` compatibility): internal sharing buses
+1-8 are not CLAP audio output ports. The plugin reports `context_bus_count() == 8` and accepts up to 8 stereo context
+output buffers per block via `context_outputs(plugin, buffers, count)` (1-based: `buffers[n - 1]` is bus `n`). A sound
+whose Output Bus is `n` (`1..=count`) plays all of its voices into `buffers[n - 1]`; when `context_outputs` is not
+provided (`(null, 0)`, e.g. in a standalone DAW or non-shared Part) or `n > count`, it falls back cleanly to `Main`.
 `save_sound` writes one sound alone, as the Default of a whole snapshot, on every channel and on Main (Output Bus 0);
 `sound_values` gives ids 0-25, 27-58 and 59-64 of a sound no channel selects. A loaded state or snapshot selects its sound on every
 channel (a CLAP state: from the next block). While a sound retires (no channel selects it) and the host gives a

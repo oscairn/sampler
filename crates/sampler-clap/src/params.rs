@@ -5,7 +5,7 @@
 use oscairn_sample_voice::boxes::Dest;
 use oscairn_sample_voice::PartOffset;
 
-use crate::{PORTS, VOICES};
+use crate::{CONTEXT_BUSES, VOICES};
 
 /// The element voices given up because their audio came too late: the instance's.
 pub const SHEDS_ID: u32 = 26;
@@ -150,7 +150,7 @@ pub static PARAMS: [Param; SOUND_PARAMS] = numbered([
     offset("Element LFO Amp Depth", "elfo_amp_mod", 8192.0, Dest::ElfoAmp),
     offset("AEG Attack", "attack", 128.0, Dest::AegAttack),
     offset("AEG Release", "release", 128.0, Dest::AegRelease),
-    row("Output Bus", "bus", 0.0, (PORTS - 1) as f64, 0.0, true, Target::Bus),
+    row("Output Bus", "bus", 0.0, CONTEXT_BUSES as f64, 0.0, true, Target::Bus),
     element!(1),
     element!(2),
     element!(3),
