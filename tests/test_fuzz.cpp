@@ -168,7 +168,8 @@ TEST(fuzz_every_note_ends) {
     int total = 0; uint32_t sounding = 0, left = 0; uint64_t sheds = 0;
     for (int round = 0; round < 8; ++round) {
         Inst a;
-        a.outputs = 9;
+        a.outputs = 3;
+        a.contextBuses = 8;
         a.ring = round % 2;  // a ring-out buffer in every other round, with chokeRetiring at random
         char msg[256] = {};
         std::vector<uint32_t> made;

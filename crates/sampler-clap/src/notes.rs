@@ -3,6 +3,7 @@
 //! host is told when it ends (NOTE_END), however it does. Nothing here locks, waits, allocates or frees.
 use std::sync::atomic::Ordering::*;
 
+use oscairn_clap_sys::clap_sys::audio_buffer::clap_audio_buffer;
 use oscairn_clap_sys::clap_sys::events::*;
 use oscairn_clap_sys::clap_sys::host::clap_host;
 use oscairn_clap_sys::clap_sys::process::*;
@@ -16,7 +17,7 @@ use crate::host::Host;
 use crate::params::{self, Target, BUS, MODEL_ID, PARAMS, POLYPHONY, SHEDS_ID, SOUND_PARAMS};
 use crate::plugin::{Queued, Shared, Staged};
 use crate::swap::Receiver;
-use crate::{CONTEXTS, PORTS, VOICES};
+use crate::{CONTEXTS, CONTEXT_BUSES, PORTS, VOICES};
 
 struct Note {
     id: i32,
@@ -85,6 +86,8 @@ pub struct Audio {
     /// Four channels, for the next block, that take what retiring sounds play: two for those left to ring, two for
     /// those choked.
     pub ring: Option<[*mut f32; 4]>,
+    /// Stereo shared context output buffers (1-based: `0..count` map to buses `1..=count`) for the next block alone.
+    pub context_outputs: (*const clap_audio_buffer, u32),
     /// This block's events for the host.
     out: Option<Out>,
     /// The frame of the event being handled; after the block, its length.
@@ -127,6 +130,7 @@ impl Audio {
             importance: Importance::default(),
             caps,
             ring: None,
+            context_outputs: (std::ptr::null(), 0),
             out: None,
             now: 0,
             steady: None,
@@ -665,9 +669,11 @@ impl Audio {
         }
         self.clock = self.clock.and(self.steady);
         self.rendered = false;
+        let ring = self.ring.take();
+        let context_outputs = std::mem::replace(&mut self.context_outputs, (std::ptr::null(), 0));
         (self.out, self.now) = (Out::new(pr), 0);
-        let status = self.block(shared, pr);
-        (self.out, self.ring, self.now) = (None, None, pr.frames_count);
+        let status = self.block(shared, pr, ring, context_outputs);
+        (self.out, self.now) = (None, pr.frames_count);
         self.wake_streams();
         if self.rendered {
             self.clock = self.steady.map(|t| t.saturating_add(i64::from(pr.frames_count)));
@@ -679,7 +685,13 @@ impl Audio {
         status
     }
 
-    fn block(&mut self, shared: &Shared, pr: &clap_process) -> clap_process_status {
+    fn block(
+        &mut self,
+        shared: &Shared,
+        pr: &clap_process,
+        ring: Option<[*mut f32; 4]>,
+        context_outputs: (*const clap_audio_buffer, u32),
+    ) -> clap_process_status {
         self.apply_selections(shared);
         for k in 0..self.owed.len() {
             self.note_end(0, 0, self.owed[k]);
@@ -696,11 +708,13 @@ impl Audio {
         }
         self.keep_within(shared, self.instance_limit(), None, None);
 
-        // SAFETY: the host's block
-        let ports = unsafe { Ports::new(pr, shared.ports.load(Relaxed)) };
+        // SAFETY: the host's block and context output buffers live through this process() call
+        let ports = unsafe { Ports::new(pr, shared.ports.load(Relaxed), context_outputs) };
         let events = ffi::events_in(pr);
         if events.is_none_or(|e| ffi::count(e) == 0) && self.asleep(shared) {
             ffi::clear(pr);
+            // SAFETY: as above
+            unsafe { ffi::clear_context_outputs(context_outputs, pr.frames_count) };
             return CLAP_PROCESS_SLEEP;
         }
         let mut done = 0;
@@ -708,13 +722,13 @@ impl Audio {
             let Some((time, event)) = ffi::event(e) else { continue };
             let at = time.min(pr.frames_count);
             if at > done {
-                self.render(shared, ports.as_ref(), done, at);
+                self.render(shared, ports.as_ref(), ring, done, at);
                 done = at;
             }
             self.now = at;
             self.handle(shared, event);
         }
-        self.render(shared, ports.as_ref(), done, pr.frames_count);
+        self.render(shared, ports.as_ref(), ring, done, pr.frames_count);
         if self.asleep(shared) {
             CLAP_PROCESS_SLEEP
         } else {
@@ -723,13 +737,13 @@ impl Audio {
     }
 
     /// Renders the block's frames `from..to` and ends the notes that end in them.
-    fn render(&mut self, shared: &Shared, ports: Option<&Ports>, from: u32, to: u32) {
+    fn render(&mut self, shared: &Shared, ports: Option<&Ports>, ring: Option<[*mut f32; 4]>, from: u32, to: u32) {
         let last = to.saturating_sub(1);
         if let Some(ports) = ports {
             self.sync();
-            self.route(shared);
+            self.route(shared, ring.is_some());
             self.rendered = true;
-            ports.with_buffers(self.ring, from as usize..to as usize, |buffers, of: [u8; OUTPUTS]| {
+            ports.with_buffers(ring, from as usize..to as usize, |buffers, of: [u8; OUTPUTS]| {
                 self.engine.render_buses(&mut Buses { buffers, of }, from as usize)
             });
             self.send_sheds(shared, self.now);
@@ -748,15 +762,23 @@ impl Audio {
         }
     }
 
-    /// Each sound in use to its bus. Port n is bus n, but while one sound alone is on the channels and plays on the main
-    /// port, a sound that splits its outputs sends its elements to 1 (insertion A) and 2 (insertion B). A sound no
-    /// channel selects any more plays its main port's part into the ring-out buffer, if the host gave one.
-    fn route(&mut self, shared: &Shared) {
+    /// Each sound in use to its bus. Output Bus 0 plays on Main (and while one sound alone is on the channels, a sound
+    /// that splits its outputs sends its elements to CLAP ports 1 and 2, To Insert A and B). Output Bus n (1..=8) plays
+    /// on shared context bus n (engine output `PORTS + n - 1`), falling back to Main when the host did not provide
+    /// `context_outputs`. A sound no channel selects any more plays its main port's part into the ring-out buffer, if
+    /// the host gave one.
+    fn route(&mut self, shared: &Shared, has_ring: bool) {
         let alone = self.selected.iter().all(|k| *k == self.selected[0]);
         for (k, slot) in shared.slots.iter().enumerate().filter(|(_, s)| s.users.load(Acquire) != 0) {
-            let bus = slot.values[BUS].get().round() as usize;
-            let rings = bus == 0 && self.ring.is_some() && !slot.selected();
-            let output = if rings { PORTS + usize::from(self.installed[k].choked) } else { bus };
+            let bus = (slot.values[BUS].get().round() as usize).min(CONTEXT_BUSES);
+            let rings = bus == 0 && has_ring && !slot.selected();
+            let output = if rings {
+                PORTS + CONTEXT_BUSES + usize::from(self.installed[k].choked)
+            } else if bus > 0 {
+                PORTS + bus - 1
+            } else {
+                0
+            };
             self.engine.route(k, output, alone && bus == 0);
         }
     }

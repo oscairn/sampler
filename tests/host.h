@@ -250,9 +250,11 @@ struct Inst {
     bool settle = true;         // before each block, wait until the plugin's I/O thread has filled every ring (deterministic)
     std::vector<Rec> log;       // every event the plugin pushed
     std::vector<float> L, R;    // every sample rendered (the main port)
-    uint32_t outputs = 1;       // audio output ports the test host gives (1 to 9)
+    uint32_t outputs = 1;       // CLAP audio output ports the test host gives (1 to 3: Main, To Insert A, To Insert B)
     bool activatePorts = true;  // activate the ports past the main one before the first block
-    std::vector<float> PL[8], PR[8];  // ports 1-8 when given
+    std::vector<float> PL[2], PR[2];  // CLAP ports 1-2 (To Insert A, To Insert B) when given
+    uint32_t contextBuses = 0;  // draft-5 shared context output buses passed via context_outputs (0 to 8)
+    std::vector<float> BL[8], BR[8];  // shared context output buses 1-8 when given
     const oscairn_plugin_sound_snapshots_t* snapshots = nullptr;
     bool ring = false;          // give a ring-out buffer before each block (oscairn.sound-snapshots)
     std::vector<float> RL[2], RR[2];  // its two pairs: the retiring sounds' and the choked ones' main output
@@ -299,11 +301,18 @@ struct Inst {
         std::vector<float> l(frames, 0.f), r(frames, 0.f);
         for (auto& x : l) x = 123.f;  // the plugin must overwrite, not add
         for (auto& x : r) x = 123.f;
-        std::vector<float> pl[8], pr2[8], ring4[4];
-        float* ch[9][2] = {{l.data(), r.data()}};
-        for (int k = 0; k < 8; ++k) { pl[k].assign(frames, 123.f); pr2[k].assign(frames, 123.f); ch[k + 1][0] = pl[k].data(); ch[k + 1][1] = pr2[k].data(); }
-        clap_audio_buffer_t buf[9]{};
-        for (int k = 0; k < 9; ++k) { buf[k].data32 = ch[k]; buf[k].channel_count = 2; }
+        std::vector<float> pl[2], pr2[2], bl[8], br[8], ring4[4];
+        float* ch[3][2] = {{l.data(), r.data()}};
+        for (int k = 0; k < 2; ++k) { pl[k].assign(frames, 123.f); pr2[k].assign(frames, 123.f); ch[k + 1][0] = pl[k].data(); ch[k + 1][1] = pr2[k].data(); }
+        clap_audio_buffer_t buf[3]{};
+        for (int k = 0; k < 3; ++k) { buf[k].data32 = ch[k]; buf[k].channel_count = 2; }
+        float* bch[8][2]{};
+        clap_audio_buffer_t cbuf[8]{};
+        for (int k = 0; k < 8; ++k) {
+            bl[k].assign(frames, 0.f); br[k].assign(frames, 0.f);
+            bch[k][0] = bl[k].data(); bch[k][1] = br[k].data();
+            cbuf[k].data32 = bch[k]; cbuf[k].channel_count = 2;
+        }
         float* rch[4];
         for (int k = 0; k < 4; ++k) { ring4[k].assign(frames, 0.f); rch[k] = ring4[k].data(); }
         clap_audio_buffer_t rbuf{}; rbuf.data32 = rch; rbuf.channel_count = 4;
@@ -316,6 +325,7 @@ struct Inst {
         }
         if (settle) streaming->settle(p);
         if (ring) snapshots->ring_out(p, &rbuf);
+        if (contextBuses > 0) snapshots->context_outputs(p, cbuf, contextBuses);
         if (guard) allocGuardEnable(true);
         const auto st = p->process(p, &pr);
         if (guard) { allocGuardEnable(false); allocations = allocGuardCount(); }
@@ -326,6 +336,7 @@ struct Inst {
         log.insert(log.end(), out.buf.begin(), out.buf.begin() + out.n);
         L.insert(L.end(), l.begin(), l.end()); R.insert(R.end(), r.begin(), r.end());
         for (uint32_t k = 0; k + 1 < outputs; ++k) { PL[k].insert(PL[k].end(), pl[k].begin(), pl[k].end()); PR[k].insert(PR[k].end(), pr2[k].begin(), pr2[k].end()); }
+        for (uint32_t k = 0; k < contextBuses; ++k) { BL[k].insert(BL[k].end(), bl[k].begin(), bl[k].end()); BR[k].insert(BR[k].end(), br[k].begin(), br[k].end()); }
         if (ring) for (int k = 0; k < 2; ++k) { RL[k].insert(RL[k].end(), ring4[2 * k].begin(), ring4[2 * k].end()); RR[k].insert(RR[k].end(), ring4[2 * k + 1].begin(), ring4[2 * k + 1].end()); }
         frame += frames;
     }
