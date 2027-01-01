@@ -54,25 +54,22 @@ export component Elements inherits OscairnWidget {
   property <float> ftw: rw > 1px ? (tw / rw) : 0.08;
 
   pure function tx(b: int) -> float { rw > 1px ? max(0.0, min(1.0 - ftw, (rw - (4 - b) * ts - 8px) / rw)) : (0.6 + b * 0.1) }
-  pure function sy(i: int) -> float { Math.floor(i / 8) == bank ? max(0.0, min(0.95, fy0 + Math.mod(i, 8) * frh)) : fty }
-  pure function st(i: int) -> Stop {
-    {
-      x: Math.floor(i / 8) == bank ? 0.0 : tx(Math.floor(i / 8)), y: sy(i),
-      w: Math.floor(i / 8) == bank ? 1.0 : ftw,
-      h: Math.floor(i / 8) == bank ? max(0.02, min(1.0 - sy(i), frh)) : max(0.02, min(0.2, fth)),
-      label: "Element " + (i + 1), kind: "adjust", index: i,
-    }
+  pure function sy(r: int) -> float { max(0.0, min(0.95, fy0 + r * frh)) }
+  pure function st(r: int) -> Stop {
+    { x: 0.0, y: sy(r), w: 1.0, h: max(0.02, min(1.0 - sy(r), frh)), label: "Element " + (bank * 8 + r + 1), kind: "adjust", index: bank * 8 + r }
+  }
+  pure function bst(b: int) -> Stop {
+    { x: tx(b), y: fty, w: ftw, h: max(0.02, min(0.2, fth)), label: "Bank " + banks[b], kind: "value", index: b * 8 }
   }
 
   out property <[Stop]> stops: [
-    st(0),st(1),st(2),st(3),st(4),st(5),st(6),st(7),st(8),st(9),st(10),st(11),st(12),st(13),st(14),st(15),
-    st(16),st(17),st(18),st(19),st(20),st(21),st(22),st(23),st(24),st(25),st(26),st(27),st(28),st(29),st(30),st(31),
+    bst(0),bst(1),bst(2),bst(3),st(0),st(1),st(2),st(3),st(4),st(5),st(6),st(7),
   ];
 
   adjust(stop, delta) => {
     if (stop >= 0 && stop < 32) {
       bank = Math.floor(stop / 8); choose(stop); begin(stop);
-      set(stop, max(0, min(1, values[stop] + delta * (steps[stop] > 0 ? 1 / steps[stop] : 0.01))));
+      set(stop, max(0, min(1, values[stop] + delta * (steps[stop] > 0 ? 1 / max(1, steps[stop] - 1) : 0.01))));
       end(stop);
     }
   }
@@ -112,12 +109,12 @@ export component Elements inherits OscairnWidget {
       x: rw - (4 - b) * ts - 8px; y: 4px; width: tw; height: hdr-h - 8px;
       opacity: (!hs || act-n > b * 8 || is-cur) ? 1.0 : 0.4;
       Pill { width: tw; height: hdr-h - 8px; bg: is-cur ? Theme.accent : Theme.surface; fg: is-cur ? Theme.on-accent : Theme.ink; bd: is-cur ? Theme.accent : bd; bold: is-cur; label: banks[b]; }
-      TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down) { bank = b; } } }
+      TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { bank = b; choose(b * 8); } } }
     }
   }
 
-  property <[float]> hx: wide ? [0.0,0.045,0.10,0.30,0.43,0.55,0.74,0.82,0.90] : [0.0,0.06,0.14,0.36,0.0,0.57,0.78,0.0,0.88];
-  property <[float]> hw: wide ? [0.045,0.055,0.20,0.13,0.12,0.19,0.08,0.08,0.10] : [0.06,0.08,0.22,0.21,0.0,0.21,0.10,0.0,0.12];
+  property <[float]> hx: wide ? [0.0,0.045,0.10,0.30,0.43,0.55,0.74,0.82,0.90] : [0.0,0.06,0.13,0.32,0.0,0.58,0.80,0.0,0.90];
+  property <[float]> hw: wide ? [0.045,0.055,0.20,0.13,0.12,0.19,0.08,0.08,0.10] : [0.06,0.07,0.19,0.26,0.0,0.22,0.10,0.0,0.10];
   property <[string]> hl: [zc ? "P#" : "#","ON","WAVE",wide ? "KEY" : "KEY/VEL","VEL","LEVEL","PAN","TUNE",wide ? "CUT/RES" : "CUTOFF"];
   Rectangle {
     x: 0; y: hdr-h; width: rw; height: col-h; background: Theme.background.with-alpha(0.55);
@@ -139,12 +136,12 @@ export component Elements inherits OscairnWidget {
     background: sel ? Theme.raised : (Math.mod(r, 2) == 0 ? Theme.surface : Theme.background.with-alpha(0.45));
     Rectangle { visible: sel; x: 0; y: 2px; width: 3px; height: row-h - 4px; border-radius: 1.5px; background: tint; }
     Rectangle { visible: r < 7; x: 8px; y: row-h - 1px; width: rw - 16px; height: 1px; background: sep; }
-    TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down) { select(idx); choose(idx); } } }
+    TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { choose(idx); } } }
 
     Pill { x: max(6px, (hw[0] * rw - min(hw[0] * rw - 8px, 24px)) / 2); y: (row-h - min(row-h - 8px, 22px)) / 2; width: min(hw[0] * rw - 8px, 24px); height: min(row-h - 8px, 22px); bg: act ? tint : Theme.raised; fg: act ? Theme.on-accent : Theme.muted; label: zc ? ("P" + (idx + 1)) : (idx + 1); }
     Pill { x: hx[1] * rw + 4px; y: (row-h - min(row-h - 10px, 20px)) / 2; width: max(22px, hw[1] * rw - 10px); height: min(row-h - 10px, 20px); bg: act ? Theme.positive.with-alpha(0.12) : Theme.background; fg: act ? Theme.positive : Theme.muted; bd: act ? Theme.positive.with-alpha(0.55) : bd; label: act ? "ON" : "OFF"; }
     Text { x: hx[2] * rw + 4px; width: hw[2] * rw - 10px; height: row-h; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: act ? 600 : 400; vertical-alignment: center; overflow: elide; text: wave(idx); }
-    Bar { x: hx[3] * rw + 4px; width: hw[3] * rw - 12px; height: row-h; lo: k0; hi: k1; on: act; tint: tint; label: wide ? (nname(k0) + " – " + nname(k1)) : (nname(k0) + ".." + nname(k1) + " " + v0 + ".." + v1); }
+    Bar { x: hx[3] * rw + 4px; width: hw[3] * rw - 8px; height: row-h; lo: k0; hi: k1; on: act; tint: tint; label: wide ? (nname(k0) + " – " + nname(k1)) : (nname(k0) + "-" + nname(k1) + " " + v0 + "-" + v1); }
     Bar { visible: wide; x: hx[4] * rw + 4px; width: hw[4] * rw - 12px; height: row-h; lo: v0; hi: v1; on: act; tint: tint; label: v0 + " – " + v1; }
 
     Rectangle {
@@ -159,12 +156,19 @@ export component Elements inherits OscairnWidget {
           Rectangle { x: 0; y: 0; width: parent.width * lv; height: th; border-radius: th / 2; background: act ? tint : Theme.border; }
         }
         TouchArea {
+          property <bool> dragging: false;
           width: 100%; height: 100%; mouse-cursor: ew-resize;
           pointer-event(e) => {
-            if (e.kind == PointerEventKind.down) { select(idx); choose(idx); begin(idx); if (parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); } }
-            else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) { end(idx); }
+            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+              dragging = true;
+              if (cur != idx) { choose(idx); }
+              begin(idx);
+              if (parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); }
+            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+              if (dragging) { dragging = false; end(idx); }
+            }
           }
-          moved => { if (self.pressed && parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); } }
+          moved => { if (dragging && self.pressed && parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); } }
         }
       }
       Rectangle {
@@ -215,7 +219,7 @@ export component Elements inherits OscairnWidget {
     }
     for o in 5: Text {
       visible: fmap; x: 10px + (rw - 20px) * (24 + o * 24) / 127 - 12px; y: map-h - 15px;
-      width: 24px; height: 14px; color: Theme.muted; font-size: 10px; horizontal-alignment: center; vertical-alignment: center; text: "C" + (o * 2);
+      width: 24px; height: 14px; color: Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; text: "C" + (o * 2);
     }
   }
 }
