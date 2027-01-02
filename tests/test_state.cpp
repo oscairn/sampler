@@ -21,7 +21,7 @@ TEST(whole_step_parameters_print_as_integers) {
 TEST(parameter_metadata) {
     Inst a(false);
     const uint32_t n = a.params->count(a.p);
-    CHECK_EQ(n, 94u);  // the shell's 64, the read-only shed count, Model (65), the 5 part offsets (66-70), the 4 motion lanes (71-74), the 16 envelope followers (75-90), Foot Switch (91) and A/D + Master followers (92-93)
+    CHECK_EQ(n, 414u);  // 0-93 + 320 per-element edit parameters (94-413)
     std::vector<clap_id> seen;
     for (uint32_t i = 0; i < n; ++i) {
         clap_param_info_t info{};
@@ -52,7 +52,7 @@ TEST(parameter_events_change_values_and_sound) {
     CHECK(soft < 0.2f * loud);
     CHECK(peak(a.L, a.L.size() - 1000) < 1e-5f);  // panned hard right: no left
     CHECK(peak(a.R, a.R.size() - 1000) > 0.f);
-    a.block(128, {param(0, 0, 7.0), param(0, 99, 1.0), param(0, 1, NAN)});  // clamped, unknown id, non-finite: ignored
+    a.block(128, {param(0, 0, 7.0), param(0, 999, 1.0), param(0, 1, NAN)});  // clamped, unknown id, non-finite: ignored
     CHECK(a.value(0) == 1.0 && a.value(1) == 1.0);
 }
 

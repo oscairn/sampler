@@ -183,6 +183,22 @@ impl Audio {
             Target::Offset(dest) => engine.set_offset(k, dest, x + i.modulation[index]),
             Target::Element(n) => engine.set_element_offset(k, n, x),
             Target::Part(which) => engine.set_part_offset(k, which, x.round() as i32),
+            Target::ElementOn(n) => engine.set_element_on(k, n, x >= 0.5),
+            Target::ElementPan(n) => engine.set_element_pan(k, n, x.round() as i32),
+            Target::ElementCoarse(n) => engine.set_element_coarse(k, n, x.round() as i32),
+            Target::ElementFine(n) => engine.set_element_fine(k, n, x.round() as i32),
+            Target::ElementCutoff(n) => engine.set_element_cutoff(k, n, x.round() as i32),
+            Target::ElementResonance(n) => engine.set_element_resonance(k, n, x.round() as i32),
+            Target::ElementKeyLow(n)
+            | Target::ElementKeyHigh(n)
+            | Target::ElementVelLow(n)
+            | Target::ElementVelHigh(n) => {
+                let klo = i.values[params::ELEMENT_KEY_LOW + n].round().clamp(0.0, 127.0) as u8;
+                let khi = i.values[params::ELEMENT_KEY_HIGH + n].round().clamp(0.0, 127.0) as u8;
+                let vlo = i.values[params::ELEMENT_VEL_LOW + n].round().clamp(1.0, 127.0) as u8;
+                let vhi = i.values[params::ELEMENT_VEL_HIGH + n].round().clamp(1.0, 127.0) as u8;
+                engine.set_element_range(k, n, klo, khi, vlo, vhi);
+            }
             Target::Polyphony | Target::Bus => {} // read where they are used
         }
     }
@@ -392,7 +408,7 @@ impl Audio {
         let k = usize::from(self.selected[a.channel as usize]);
         let vel = if velocity.is_finite() { velocity.clamp(0.0, 1.0) } else { 0.0 };
         let played = ((vel * 127.0).round() as i32).clamp(1, 127);
-        let sound = self.engine.sound(k).filter(|s| s.key_sounds(i32::from(a.key), played));
+        let sound = self.engine.key_sounds(k, i32::from(a.key), played).then(|| self.engine.sound(k)).flatten();
         let Some(stacks) = sound.map(|s| s.stacks_keys()) else { return self.note_end(self.now, 0, a) };
         let v = self.free_voice(shared, shared.slots[k].id.load(Relaxed));
         if !stacks {

@@ -569,7 +569,8 @@ impl Plugin {
             return n;
         };
         let total = sound.data.elements.len();
-        let active = total.min(SLOTS);
+        let vals = &self.shared.slots[slot].values;
+        let active = (0..total.min(SLOTS)).filter(|&e| vals[params::ELEMENT_ON + e].get() >= 0.5).count();
         out[0] = active as f32;
         out[1] = total as f32;
         out[3] = 1.0;
@@ -579,35 +580,28 @@ impl Plugin {
             if base + STRIDE > n {
                 break;
             }
-            let (mut klo, mut khi) = (el[Param::KeyLo] as i32, el[Param::KeyHi] as i32);
-            let (mut vlo, mut vhi) = (el[Param::VelLo] as i32, el[Param::VelHi] as i32);
-            let mut has_region = false;
-            for r in &sound.data.regions {
-                if usize::from(r.element) == e {
-                    let (rk0, rk1) = (i32::from(r.keys.0), i32::from(r.keys.1));
-                    let (rv0, rv1) = (i32::from(r.velocities.0), i32::from(r.velocities.1));
-                    if !has_region {
-                        (klo, khi, vlo, vhi) = (rk0, rk1, rv0, rv1);
-                        has_region = true;
-                    } else {
-                        klo = klo.min(rk0);
-                        khi = khi.max(rk1);
-                        vlo = vlo.min(rv0);
-                        vhi = vhi.max(rv1);
-                    }
-                }
-            }
-            out[base] = 1.0;
-            out[base + 1] = klo.clamp(0, 127) as f32;
-            out[base + 2] = khi.clamp(0, 127) as f32;
-            out[base + 3] = vlo.clamp(1, 127) as f32;
-            out[base + 4] = vhi.clamp(1, 127) as f32;
-            out[base + 5] = el[Param::AmpLevel] as f32;
-            out[base + 6] = el[Param::AmpPan] as f32;
-            out[base + 7] = el[Param::Coarse] as f32;
-            out[base + 8] = el[Param::Fine] as f32;
-            out[base + 9] = el[Param::FilCutoff] as f32;
-            out[base + 10] = el[Param::FilResonance] as f32;
+            let on = vals[params::ELEMENT_ON + e].get() >= 0.5;
+            let klo = vals[params::ELEMENT_KEY_LOW + e].get().round().clamp(0.0, 127.0);
+            let khi = vals[params::ELEMENT_KEY_HIGH + e].get().round().clamp(klo, 127.0);
+            let vlo = vals[params::ELEMENT_VEL_LOW + e].get().round().clamp(1.0, 127.0);
+            let vhi = vals[params::ELEMENT_VEL_HIGH + e].get().round().clamp(vlo, 127.0);
+            let lvl = (f32::from(el[Param::AmpLevel]) + vals[params::ELEMENT_LEVEL + e].get()).clamp(0.0, 127.0);
+            let pan = (vals[params::ELEMENT_PAN + e].get() + 64.0).clamp(0.0, 127.0);
+            let crs = vals[params::ELEMENT_COARSE + e].get().round().clamp(-48.0, 48.0);
+            let fin = vals[params::ELEMENT_FINE + e].get().round().clamp(-64.0, 63.0);
+            let cut = vals[params::ELEMENT_CUTOFF + e].get().round().clamp(0.0, 1023.0);
+            let res = vals[params::ELEMENT_RESONANCE + e].get().round().clamp(0.0, 127.0);
+            out[base] = if on { 1.0 } else { 0.0 };
+            out[base + 1] = klo;
+            out[base + 2] = khi;
+            out[base + 3] = vlo;
+            out[base + 4] = vhi;
+            out[base + 5] = lvl;
+            out[base + 6] = pan;
+            out[base + 7] = crs;
+            out[base + 8] = fin;
+            out[base + 9] = cut;
+            out[base + 10] = res;
             out[base + 11] = el[Param::Waveform] as f32;
         }
         n
@@ -690,6 +684,7 @@ impl Main {
             values: shared.slots[k].values(),
             sound: c.sound.as_ref().map(|s| (&s.base, &s.blob[..])),
             model: (&c.model.id, &c.model.sha256),
+            element_defaults: c.sound.as_ref().map(|s| &s.element_defaults[..]),
         }
     }
 

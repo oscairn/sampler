@@ -105,9 +105,10 @@ impl Context {
         // present: the part's elements (the unused element slots are none)
         let (mut present, mut covering) = (Elements::default(), Elements::default());
         for r in &s.regions {
-            present.add(usize::from(r.element));
-            if r.covers(key, velocity) {
-                covering.add(usize::from(r.element));
+            let elem = usize::from(r.element);
+            present.add(elem);
+            if r.covers(key, velocity) && state.moves.element_allows(elem, key, velocity) {
+                covering.add(elem);
             }
         }
         let (mut plain, mut has_legato) = ([false; 8], [false; 8]);
@@ -410,7 +411,11 @@ impl Engine {
             self.choke_group(voice, sound, &s, key, velocity);
         }
         for (i, r) in s.regions.iter().enumerate() {
-            if !r.covers(key, velocity) || !plays.has(usize::from(r.element)) {
+            let elem = usize::from(r.element);
+            if !r.covers(key, velocity)
+                || !plays.has(elem)
+                || !self.cx.sounds[sound].moves.element_allows(elem, key, velocity)
+            {
                 continue;
             }
             let cx = &mut self.cx;
@@ -470,8 +475,8 @@ impl Engine {
             return;
         }
         slot.glide_step = 0.0; // at the note's own pitch (shortcut: not measured with portamento)
-        let (key, velocity) = (i32::from(slot.key), slot.velocity);
-        let state = &mut self.cx.sounds[usize::from(slot.sound)];
+        let (key, velocity, sound) = (i32::from(slot.key), slot.velocity, usize::from(slot.sound));
+        let state = &mut self.cx.sounds[sound];
         let Some(s) = state.compiled.clone() else { return };
         // alternate pan: the key-off elements take the sound's own key-off side, flipped at each note's key-off start
         let side = state.other_off_side;
@@ -480,7 +485,10 @@ impl Engine {
             if self.cx.slots[voice].layers.len() >= MAX_LAYERS {
                 break;
             }
-            if !r.covers(key, velocity) || trigger(&s.elements[usize::from(r.element)]) != Trigger::KeyOff {
+            if !r.covers(key, velocity)
+                || !self.cx.sounds[sound].moves.element_allows(usize::from(r.element), key, velocity)
+                || trigger(&s.elements[usize::from(r.element)]) != Trigger::KeyOff
+            {
                 continue;
             }
             if let Some((k, v)) = self.start_layer(voice, &s, i, side) {
@@ -675,7 +683,7 @@ impl Engine {
             dirty: true,
             inverted: model.inverted,
             cut: false,
-            mods: !s.boxes.is_empty() || elfo_ratios != [0.0; 2] || state.moves.any,
+            mods: !s.boxes.is_empty() || elfo_ratios != [0.0; 2] || state.moves.any || state.moves.any_element_edit,
             pedal_release: false,
             half_damper: (e[Param::HalfDamper] != 0).then(|| e.get(Param::HalfDamperTime)),
             lfo_ratios,

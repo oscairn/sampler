@@ -75,8 +75,26 @@ pub(crate) struct Moves {
     pub offsets: [i32; DESTS],
     pub element_levels: [i32; ELEMENT_LEVELS],
     pub part: [i32; PART_OFFSETS],
-    /// An offset or element level is not zero.
+    /// Bit `e`: element `e` (0..32) is muted (`On` = 0).
+    pub element_muted: u32,
+    /// Per-element pan delta in raw steps (-127..127).
+    pub element_pan: [i16; ELEMENT_LEVELS],
+    /// Per-element coarse tune delta in semitones (-96..96).
+    pub element_coarse: [i16; ELEMENT_LEVELS],
+    /// Per-element fine tune delta in cents (-200..200).
+    pub element_fine_cents: [i16; ELEMENT_LEVELS],
+    /// Per-element cutoff delta in raw steps (-1023..1023).
+    pub element_cutoff: [i16; ELEMENT_LEVELS],
+    /// Per-element resonance delta in raw steps (-127..127).
+    pub element_resonance: [i16; ELEMENT_LEVELS],
+    /// Bit `e`: element `e` has an active key/velocity range override.
+    pub element_range_mask: u32,
+    /// `[key_lo, key_hi, vel_lo, vel_hi]` when `element_range_mask` bit `e` is set.
+    pub element_ranges: [[u8; 4]; ELEMENT_LEVELS],
+    /// An offset or element level/cutoff/resonance is not zero.
     pub any: bool,
+    /// Any per-element pan/pitch/mute override is active.
+    pub any_element_edit: bool,
 }
 
 impl Default for Moves {
@@ -89,7 +107,16 @@ impl Default for Moves {
             offsets: [0; DESTS],
             element_levels: [0; ELEMENT_LEVELS],
             part: [0; PART_OFFSETS],
+            element_muted: 0,
+            element_pan: [0; ELEMENT_LEVELS],
+            element_coarse: [0; ELEMENT_LEVELS],
+            element_fine_cents: [0; ELEMENT_LEVELS],
+            element_cutoff: [0; ELEMENT_LEVELS],
+            element_resonance: [0; ELEMENT_LEVELS],
+            element_range_mask: 0,
+            element_ranges: [[0, 127, 1, 127]; ELEMENT_LEVELS],
             any: false,
+            any_element_edit: false,
         }
     }
 }
@@ -98,6 +125,27 @@ impl Moves {
     #[inline]
     pub fn part(&self, k: PartOffset) -> i32 {
         self.part[k as usize]
+    }
+
+    /// Whether element `element` is enabled and covers `(key, velocity)` under any per-element overrides.
+    #[inline]
+    pub fn element_allows(&self, element: usize, key: i32, velocity: i32) -> bool {
+        if element < ELEMENT_LEVELS {
+            if (self.element_muted >> element) & 1 != 0 {
+                return false;
+            }
+            if (self.element_range_mask >> element) & 1 != 0 {
+                let [klo, khi, vlo, vhi] = self.element_ranges[element];
+                if key < i32::from(klo)
+                    || key > i32::from(khi)
+                    || velocity < i32::from(vlo)
+                    || velocity > i32::from(vhi)
+                {
+                    return false;
+                }
+            }
+        }
+        true
     }
 }
 
@@ -379,7 +427,11 @@ impl Steering<'_> {
     /// The live destinations' steps for element `k`.
     fn live(&self, e: &Element, k: usize) -> [i32; LIVE_DESTS] {
         let mut steps: [i32; LIVE_DESTS] = core::array::from_fn(|d| self.moves.offsets[d]);
-        steps[Dest::Level as usize] += self.moves.element_levels.get(k).copied().unwrap_or(0);
+        if k < ELEMENT_LEVELS {
+            steps[Dest::Level as usize] += self.moves.element_levels[k];
+            steps[Dest::Cutoff as usize] += i32::from(self.moves.element_cutoff[k]);
+            steps[Dest::Resonance as usize] += i32::from(self.moves.element_resonance[k]);
+        }
         for b in self.sound.boxes.iter().filter(|b| (b.dest as usize) < LIVE_DESTS && b.on(e)) {
             steps[b.dest as usize] += b.steps(self.source(b.driver));
         }
@@ -733,8 +785,10 @@ impl Context {
                     v.quiet = self.quiet_level(filter, v);
                 }
             }
-            if st.moves(Dest::Pan) {
-                pan_moved = st.steps(Some(e), Dest::Pan);
+            let elem = usize::from(v.element);
+            let elem_pan = if elem < ELEMENT_LEVELS { i32::from(st.moves.element_pan[elem]) } else { 0 };
+            if st.moves(Dest::Pan) || st.moves.any_element_edit || elem_pan != 0 {
+                pan_moved = st.steps(Some(e), Dest::Pan) + elem_pan;
                 if !v.reached(lfo::Dest::Pan) {
                     v.pan = model.pan_gains((v.pan_raw + pan_moved).clamp(1, 127));
                 }
@@ -808,8 +862,14 @@ impl Context {
         }
 
         // the pitch: the envelope, the LFOs, the bend, the boxes and the glide
+        let elem = usize::from(v.element);
         let moved = if v.mods { v.moved[Dest::Coarse as usize] + v.moved[Dest::Fine as usize] } else { 0 };
-        pitch = pitch + lfo_cents + bend_cents + part_pitch + moved as f32;
+        let elem_pitch = if elem < ELEMENT_LEVELS && moves.any_element_edit {
+            i32::from(moves.element_coarse[elem]) * 100 + i32::from(moves.element_fine_cents[elem])
+        } else {
+            0
+        };
+        pitch = pitch + lfo_cents + bend_cents + part_pitch + moved as f32 + elem_pitch as f32;
         if v.glide != 0.0 {
             // less a step at each tick of the engine's glide clock since the voice started
             let tick = f64::from(model.glide_tick_seconds) * rate;
@@ -831,7 +891,8 @@ impl Context {
             p.heads.hold(i);
         }
 
-        let gain = v.level * v.volume * lfo_gain * if v.inverted { -1.0 } else { 1.0 };
+        let muted = elem < ELEMENT_LEVELS && (moves.element_muted >> elem) & 1 != 0;
+        let gain = if muted { 0.0 } else { v.level * v.volume * lfo_gain * if v.inverted { -1.0 } else { 1.0 } };
         let mut still = true;
         for side in 0..2 {
             let to = gain * v.pan[side] * sound_gain[side];

@@ -7,7 +7,7 @@ use std::fmt::Write as _;
 use oscairn_sample_voice::SoundData;
 
 use crate::models;
-use crate::params::{self, LISTED, PARAMS, PART_OFFSETS, SOUND_PARAMS};
+use crate::params::{self, ELEMENT_EDITS, LISTED, PARAMS, PART_OFFSETS, SOUND_PARAMS};
 use crate::CONTEXTS;
 
 /// The largest state read: eight sounds' blobs in base64.
@@ -152,6 +152,8 @@ pub struct PatchRef<'a> {
     pub sound: Option<(&'a Base, &'a [u8])>,
     /// The model's id and hash, both empty for the built-in one.
     pub model: (&'a str, &'a str),
+    /// The loaded sound's base per-element values (`ELEMENT_EDITS`); values matching these are omitted.
+    pub element_defaults: Option<&'a [f32]>,
 }
 
 impl PatchRef<'_> {
@@ -177,6 +179,12 @@ impl PatchRef<'_> {
         }
         for i in PART_OFFSETS.filter(|&i| self.values[i] != 0.0) {
             let _ = write!(out, " {}={}", PARAMS[i].key, self.values[i].round() as i32);
+        }
+        for i in ELEMENT_EDITS {
+            let base = self.element_defaults.map_or(PARAMS[i].default as f32, |d| d[i - ELEMENT_EDITS.start]);
+            if (self.values[i] - base).abs() > 0.5 {
+                let _ = write!(out, " {}={}", PARAMS[i].key, self.values[i].round() as i32);
+            }
         }
     }
 }
@@ -270,7 +278,7 @@ impl<'a> Words<'a> {
                     p.model.1 = value.into();
                 }
                 key => {
-                    let i = PART_OFFSETS.into_iter().find(|&i| PARAMS[i].key == key)?;
+                    let i = PART_OFFSETS.chain(ELEMENT_EDITS).find(|&i| PARAMS[i].key == key)?;
                     p.give(i, params::number(value)?).then_some(())?;
                 }
             }
@@ -397,7 +405,7 @@ mod tests {
     fn a_state_reads_back() {
         let mut values = params::defaults();
         (values[0], values[params::KNOB1], values[PART_OFFSETS.start]) = (0.3, 0.7, -12.0);
-        let p = PatchRef { values, sound: None, model: ("a.b", "") };
+        let p = PatchRef { values, sound: None, model: ("a.b", ""), element_defaults: None };
         let text = write_state(&p);
         let back = read_state(&text).unwrap();
         assert_eq!((back.values, back.model.0.as_str(), back.blob), (values, "a.b", None));

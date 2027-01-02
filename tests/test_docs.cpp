@@ -208,10 +208,18 @@ std::vector<std::string> paramKeys(const std::string& source) {
     const size_t end = source.find("\n]);", begin);
     if (end == std::string::npos) return keys;
     const std::string body = source.substr(begin, end - begin);
-    const std::regex re(R"re(\w+\("[^"]*", "([^"]*)",|(knob|element)!\(([0-9]+)\))re");
+    const std::regex re(R"re(\w+\("[^"]*", "([^"]*)",|(knob|element(?:_[a-z_]+)?)!\(([0-9]+)\))re");
     for (std::sregex_iterator it(body.begin(), body.end(), re), last; it != last; ++it) {
         const auto& m = *it;
-        keys.push_back(m[1].matched ? m[1].str() : m[2].str() + m[3].str() + (m[2] == "element" ? "_level" : ""));
+        if (m[1].matched) {
+            keys.push_back(m[1].str());
+        } else {
+            const std::string macro = m[2].str();
+            const std::string num = m[3].str();
+            if (macro == "knob") keys.push_back("knob" + num);
+            else if (macro == "element") keys.push_back("element" + num + "_level");
+            else keys.push_back("element" + num + macro.substr(7));
+        }
     }
     return keys;
 }
@@ -428,7 +436,7 @@ TEST(layout_names_real_parameters) {
         if (header != 2) fail(std::string(file) + ": format oscairn.layout, version 2");
         if (pages != 5) fail(std::string(file) + " has " + std::to_string(pages) + " pages, expected 5");
         if (pickers != 1) fail(std::string(file) + " has " + std::to_string(pickers) + " item-picker, expected 1");
-        if (widgets != 1) fail(std::string(file) + " has " + std::to_string(widgets) + " widget, expected 1");
+        if (widgets != 3) fail(std::string(file) + " has " + std::to_string(widgets) + " widget, expected 3");
         if (layoutText.find("\"type\": \"org.oscairn.sampler.model\"") == std::string::npos)
             fail(std::string(file) + " item-picker does not name org.oscairn.sampler.model");
     }

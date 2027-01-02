@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Sampler Interactive Key & Velocity Layer Map (widget API 1).
+// Bound (128): 0..31 Key Low (286..317), 32..63 Key High (318..349),
+// 64..95 Vel Low (350..381), 96..127 Vel High (382..413).
+// Feed data[0] ("elements", 4+32*12): [0..4] active,total,zc,hs; [4+e*12..] on,klo,khi,vlo,vhi,...
+import { OscairnWidget, Theme, Stop } from "@oscairn/widget-1.slint";
+
+export component ElementMap inherits OscairnWidget {
+  in property <[float]> values; in property <[string]> texts; in property <[int]> steps; in property <[string]> names;
+  in property <[[float]]> data; in property <int> selected: -1; in property <int> focused: -1;
+  callback begin(int); callback set(int, float); callback end(int);
+  callback choose(int); callback select(int); callback adjust(int, int); callback activate(int);
+
+  property <length> rw: root.width; property <length> rh: root.height;
+  property <bool> wide: rw >= 520px;
+  property <int> tot-n: Math.round(data[0][1]);
+  property <bool> zc: data[0][2] > 0.5;
+  property <bool> hs: data[0][3] > 0.5;
+  property <int> cur: selected >= 0 ? selected : 0;
+  property <int> bank: Math.floor(cur / 8);
+  property <color> bd: Theme.border.with-alpha(0.45);
+  property <color> sep: Theme.border.with-alpha(0.26);
+
+  property <length> hdr-h: wide ? 22px : 19px;
+  property <length> lbl-h: 14px;
+  property <length> px: 8px;
+  property <length> py: hdr-h + 4px;
+  property <length> pw: max(16px, rw - 16px);
+  property <length> ph: max(16px, rh - py - lbl-h - 2px);
+
+  property <[string]> notes: ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
+  pure function d(i: int, o: int) -> float { data[0][o + i * 12] }
+  pure function nname(k: int) -> string { notes[Math.mod(max(0, min(127, k)), 12)] + (Math.floor(max(0, min(127, k)) / 12) - 2) }
+  pure function on(i: int) -> bool { !hs || (i < tot-n && d(i, 4) > 0.5) }
+  pure function v-klo(i: int) -> float { i < values.length ? max(0, min(1, values[i])) : 0.0 }
+  pure function v-khi(i: int) -> float { (32 + i) < values.length ? max(v-klo(i), min(1, values[32 + i])) : 1.0 }
+  pure function v-vlo(i: int) -> float { (64 + i) < values.length ? max(0, min(1, values[64 + i])) : 0.0 }
+  pure function v-vhi(i: int) -> float { (96 + i) < values.length ? max(v-vlo(i), min(1, values[96 + i])) : 1.0 }
+  pure function klo-i(i: int) -> int { Math.round(v-klo(i) * 127) }
+  pure function khi-i(i: int) -> int { Math.round(v-khi(i) * 127) }
+  pure function vlo-i(i: int) -> int { 1 + Math.round(v-vlo(i) * 126) }
+  pure function vhi-i(i: int) -> int { 1 + Math.round(v-vhi(i) * 126) }
+
+  pure function in-box(r: int, nx: float, ny: float) -> bool {
+    on(bank * 8 + r)
+      && nx >= v-klo(bank * 8 + r) && nx <= v-khi(bank * 8 + r)
+      && ny >= v-vlo(bank * 8 + r) && ny <= v-vhi(bank * 8 + r)
+  }
+  pure function pick-hit(nx: float, ny: float) -> int {
+    in-box(0, nx, ny) ? (bank * 8 + 0) :
+    in-box(1, nx, ny) ? (bank * 8 + 1) :
+    in-box(2, nx, ny) ? (bank * 8 + 2) :
+    in-box(3, nx, ny) ? (bank * 8 + 3) :
+    in-box(4, nx, ny) ? (bank * 8 + 4) :
+    in-box(5, nx, ny) ? (bank * 8 + 5) :
+    in-box(6, nx, ny) ? (bank * 8 + 6) :
+    in-box(7, nx, ny) ? (bank * 8 + 7) : -1
+  }
+
+  out property <[Stop]> stops: [
+    { x: 0.0, y: 0.0, w: 0.25, h: 1.0, label: "Key Low", kind: "adjust", index: cur },
+    { x: 0.25, y: 0.0, w: 0.25, h: 1.0, label: "Key High", kind: "adjust", index: 32 + cur },
+    { x: 0.50, y: 0.0, w: 0.25, h: 1.0, label: "Vel Low", kind: "adjust", index: 64 + cur },
+    { x: 0.75, y: 0.0, w: 0.25, h: 1.0, label: "Vel High", kind: "adjust", index: 96 + cur },
+  ];
+
+  adjust(stop, delta) => {
+    if (stop >= 0 && stop < 128) {
+      begin(stop);
+      set(stop, max(0, min(1, values[stop] + delta * (steps[stop] > 0 ? 1 / max(1, steps[stop] - 1) : 0.01))));
+      end(stop);
+    }
+  }
+  activate(stop) => { if (stop >= 0 && stop < 128) { choose(Math.mod(stop, 32)); } }
+
+  Rectangle { background: Theme.surface; border-radius: Theme.radius; border-width: Theme.hair; border-color: bd; }
+
+  // Header
+  Rectangle {
+    x: 0; y: 0; width: rw; height: hdr-h; background: Theme.raised; border-radius: Theme.radius;
+    Rectangle { x: 0; y: hdr-h - 1px; width: rw; height: 1px; background: bd; }
+    Rectangle { x: 8px; y: (hdr-h - 8px) / 2; width: 8px; height: 8px; border-radius: 4px; background: Theme.operators[Math.mod(cur, 8)]; }
+    Text {
+      x: 20px; y: 0; width: rw * 0.62 - 20px; height: hdr-h;
+      color: Theme.ink; font-size: Theme.small; font-weight: 600; vertical-alignment: center; overflow: elide;
+      text: "Selected: " + (zc ? "Partial " : "Element ") + (cur + 1) + " · " + nname(klo-i(cur)) + "–" + nname(khi-i(cur)) + " · V" + vlo-i(cur) + "–" + vhi-i(cur);
+    }
+    Text {
+      x: rw * 0.62; y: 0; width: rw * 0.38 - 8px; height: hdr-h;
+      color: Theme.muted; font-size: Theme.small; horizontal-alignment: right; vertical-alignment: center; overflow: elide;
+      text: wide ? "Click box · Drag edges" : "Drag edges";
+    }
+  }
+
+  // Interactive Key x Velocity plot (single stationary TouchArea)
+  Rectangle {
+    x: px; y: py; width: pw; height: ph;
+    background: Theme.background; border-radius: 4px; border-width: Theme.hair; border-color: bd; clip: true;
+
+    for o in 5: Rectangle { x: pw * (24 + o * 24) / 127; y: 0; width: 1px; height: ph; background: sep; }
+    for v in 3: Rectangle { x: 0; y: ph * (v + 1) / 4; width: pw; height: 1px; background: sep.with-alpha(0.5); }
+
+    for r in 8: Rectangle {
+      property <int> idx: bank * 8 + r;
+      property <bool> sel: cur == idx;
+      property <float> x0: v-klo(idx); property <float> x1: v-khi(idx);
+      property <float> y0: v-vlo(idx); property <float> y1: v-vhi(idx);
+      visible: on(idx);
+      x: pw * x0; width: max(4px, pw * (x1 - x0));
+      y: ph * (1.0 - y1); height: max(4px, ph * (y1 - y0));
+      border-radius: 2px;
+      background: Theme.operators[r].with-alpha(sel ? 0.34 : 0.14);
+      border-width: sel ? Theme.stroke : Theme.hair;
+      border-color: sel ? Theme.ink : Theme.operators[r].with-alpha(0.75);
+
+      // Edge grab indicators on selected element
+      Rectangle { visible: sel; x: 1px; y: max(1px, (parent.height - 12px) / 2); width: 2.5px; height: min(12px, max(4px, parent.height - 4px)); border-radius: 1.5px; background: Theme.ink; }
+      Rectangle { visible: sel; x: max(1px, parent.width - 3.5px); y: max(1px, (parent.height - 12px) / 2); width: 2.5px; height: min(12px, max(4px, parent.height - 4px)); border-radius: 1.5px; background: Theme.ink; }
+      Rectangle { visible: sel; x: max(1px, (parent.width - 14px) / 2); y: 1px; width: min(14px, max(4px, parent.width - 4px)); height: 2.5px; border-radius: 1.5px; background: Theme.ink; }
+      Rectangle { visible: sel; x: max(1px, (parent.width - 14px) / 2); y: max(1px, parent.height - 3.5px); width: min(14px, max(4px, parent.width - 4px)); height: 2.5px; border-radius: 1.5px; background: Theme.ink; }
+    }
+
+    TouchArea {
+      // drag-mode: 0=none, 1=KeyLo, 2=KeyHi, 3=VelLo, 4=VelHi
+      property <int> drag-mode: 0;
+      property <int> drag-param: -1;
+      width: 100%; height: 100%; mouse-cursor: pointer;
+      pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+          let nx = pw > 1px ? max(0.0, min(1.0, self.mouse-x / pw)) : 0.0;
+          let ny = ph > 1px ? max(0.0, min(1.0, 1.0 - self.mouse-y / ph)) : 0.0;
+          let tol-x = pw > 1px ? (10px / pw) : 0.05;
+          let tol-y = ph > 1px ? (10px / ph) : 0.10;
+          let sx0 = v-klo(cur); let sx1 = v-khi(cur);
+          let sy0 = v-vlo(cur); let sy1 = v-vhi(cur);
+          let near-y = ny >= sy0 - tol-y && ny <= sy1 + tol-y;
+          let near-x = nx >= sx0 - tol-x && nx <= sx1 + tol-x;
+          if (on(cur) && near-y && Math.abs(nx - sx0) <= tol-x && Math.abs(nx - sx0) <= Math.abs(nx - sx1)) {
+            drag-mode = 1; drag-param = cur; begin(drag-param); set(drag-param, min(sx1, nx));
+          } else if (on(cur) && near-y && Math.abs(nx - sx1) <= tol-x) {
+            drag-mode = 2; drag-param = 32 + cur; begin(drag-param); set(drag-param, max(sx0, nx));
+          } else if (on(cur) && near-x && Math.abs(ny - sy0) <= tol-y && Math.abs(ny - sy0) <= Math.abs(ny - sy1)) {
+            drag-mode = 3; drag-param = 64 + cur; begin(drag-param); set(drag-param, min(sy1, ny));
+          } else if (on(cur) && near-x && Math.abs(ny - sy1) <= tol-y) {
+            drag-mode = 4; drag-param = 96 + cur; begin(drag-param); set(drag-param, max(sy0, ny));
+          } else {
+            let hit = pick-hit(nx, ny);
+            if (hit >= 0) { choose(hit); }
+          }
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+          if (drag-mode > 0 && drag-param >= 0) { end(drag-param); }
+          drag-mode = 0; drag-param = -1;
+        }
+      }
+      moved => {
+        if (drag-mode > 0 && drag-param >= 0 && self.pressed && pw > 1px && ph > 1px) {
+          let nx = max(0.0, min(1.0, self.mouse-x / pw));
+          let ny = max(0.0, min(1.0, 1.0 - self.mouse-y / ph));
+          if (drag-mode == 1) { set(drag-param, min(v-khi(cur), nx)); }
+          else if (drag-mode == 2) { set(drag-param, max(v-klo(cur), nx)); }
+          else if (drag-mode == 3) { set(drag-param, min(v-vhi(cur), ny)); }
+          else if (drag-mode == 4) { set(drag-param, max(v-vlo(cur), ny)); }
+        }
+      }
+    }
+  }
+
+  for o in 5: Text {
+    x: px + pw * (24 + o * 24) / 127 - 12px; y: rh - lbl-h - 1px;
+    width: 24px; height: lbl-h; color: Theme.muted; font-size: Theme.small;
+    horizontal-alignment: center; vertical-alignment: center; text: "C" + (o * 2);
+  }
+}
