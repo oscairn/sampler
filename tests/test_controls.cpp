@@ -378,7 +378,7 @@ TEST(element_levels_are_saved_and_an_older_state_loads_with_zero) {
 
 TEST(part_offset_parameters_move_sound_and_roundtrip_state) {
     Inst a;
-    CHECK(a.params->count(a.p) == 94);
+    CHECK(a.params->count(a.p) == 414);
     clap_param_info_t info{};
     CHECK(a.params->get_info(a.p, 65, &info) && info.id == 65 && std::strcmp(info.name, "Model") == 0);
     CHECK(a.params->get_info(a.p, 66, &info) && info.id == 66 && std::strcmp(info.name, "Part Cutoff") == 0 && info.min_value == -64 && info.max_value == 63);

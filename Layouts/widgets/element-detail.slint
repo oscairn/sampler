@@ -1,0 +1,147 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Sampler Selected Element Detail (Coarse Tune, Fine Tune, Resonance) (widget API 1).
+// Bound (96): 0..31 Coarse Tune (158..189), 32..63 Fine Tune (190..221), 64..95 Resonance (254..285).
+// Feed data[0] ("elements", 4+32*12): [2]=zc, [3]=hs.
+import { OscairnWidget, Theme, Stop } from "@oscairn/widget-1.slint";
+
+export component ElementDetail inherits OscairnWidget {
+  in property <[float]> values; in property <[string]> texts; in property <[int]> steps; in property <[string]> names;
+  in property <[[float]]> data; in property <int> selected: -1; in property <int> focused: -1;
+  callback begin(int); callback set(int, float); callback end(int);
+  callback choose(int); callback select(int); callback adjust(int, int); callback activate(int);
+
+  property <length> rw: root.width; property <length> rh: root.height;
+  property <bool> zc: data[0][2] > 0.5;
+  property <int> cur: selected >= 0 ? selected : 0;
+  property <color> tint: Theme.operators[Math.mod(cur, 8)];
+  property <color> bd: Theme.border.with-alpha(0.45);
+  property <color> sep: Theme.border.with-alpha(0.26);
+
+  property <length> hdr-h: rh >= 120px ? 22px : 19px;
+  property <length> row-h: max(12px, (rh - hdr-h - 6px) / 3);
+  property <float> fy0: rh > 1px ? ((hdr-h + 3px) / rh) : 0.2;
+  property <float> frh: rh > 1px ? (row-h / rh) : 0.26;
+
+  pure function val(p: int) -> float { p < values.length ? max(0, min(1, values[p])) : 0.5 }
+  property <float> v-crs: val(cur);
+  property <float> v-fin: val(32 + cur);
+  property <float> v-res: val(64 + cur);
+  property <int> i-crs: Math.round(v-crs * 96) - 48;
+  property <int> i-fin: Math.round(v-fin * 127) - 64;
+  property <int> i-res: Math.round(v-res * 127);
+
+  out property <[Stop]> stops: [
+    { x: 0.0, y: fy0, w: 1.0, h: frh, label: "Coarse Tune", kind: "adjust", index: cur },
+    { x: 0.0, y: fy0 + frh, w: 1.0, h: frh, label: "Fine Tune", kind: "adjust", index: 32 + cur },
+    { x: 0.0, y: fy0 + 2 * frh, w: 1.0, h: frh, label: "Resonance", kind: "adjust", index: 64 + cur },
+  ];
+
+  adjust(stop, delta) => {
+    if (stop >= 0 && stop < 96) {
+      begin(stop);
+      set(stop, max(0, min(1, values[stop] + delta * (steps[stop] > 0 ? 1 / max(1, steps[stop] - 1) : 0.01))));
+      end(stop);
+    }
+  }
+  activate(stop) => { if (stop >= 0 && stop < 96) { choose(Math.mod(stop, 32)); } }
+
+  Rectangle { background: Theme.surface; border-radius: Theme.radius; border-width: Theme.hair; border-color: bd; }
+
+  Rectangle {
+    x: 0; y: 0; width: rw; height: hdr-h; background: Theme.raised; border-radius: Theme.radius;
+    Rectangle { x: 0; y: hdr-h - 1px; width: rw; height: 1px; background: bd; }
+    Rectangle { x: 8px; y: (hdr-h - 8px) / 2; width: 8px; height: 8px; border-radius: 4px; background: tint; }
+    Text {
+      x: 20px; y: 0; width: rw - 28px; height: hdr-h;
+      color: Theme.ink; font-size: Theme.small; font-weight: 600; vertical-alignment: center; overflow: elide;
+      text: (zc ? "Partial " : "Element ") + (cur + 1) + " · Tune & Res";
+    }
+  }
+
+  // Row 0: Coarse Tune (-48..+48 st)
+  Rectangle {
+    property <length> cy: max(0px, (row-h - 20px) / 2);
+    x: 8px; y: hdr-h + 3px; width: rw - 16px; height: row-h;
+    Text { x: 0; y: cy; width: parent.width * 0.55; height: 13px; color: Theme.muted; font-size: Theme.small; font-weight: 600; horizontal-alignment: left; vertical-alignment: center; text: "COARSE"; }
+    Text { x: parent.width * 0.55; y: cy; width: parent.width * 0.45; height: 13px; color: Theme.ink; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: (i-crs > 0 ? "+" : "") + i-crs + " st"; }
+    Rectangle {
+      x: 0; y: cy + 15px; width: parent.width; height: 5px; border-radius: 2.5px; background: Theme.background; border-width: Theme.hair; border-color: bd;
+      Rectangle { x: parent.width / 2 - 0.5px; y: 0; width: 1px; height: 5px; background: bd; }
+      Rectangle {
+        x: i-crs >= 0 ? parent.width / 2 : parent.width * v-crs;
+        width: max(2px, Math.abs(v-crs - 0.5) * parent.width);
+        height: 5px; border-radius: 2.5px; background: tint;
+      }
+    }
+    TouchArea {
+      property <bool> dragging: false;
+      width: 100%; height: 100%; mouse-cursor: ew-resize;
+      pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+          dragging = true; begin(cur);
+          if (parent.width > 1px) { set(cur, max(0, min(1, self.mouse-x / parent.width))); }
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+          if (dragging) { dragging = false; end(cur); }
+        }
+      }
+      moved => { if (dragging && self.pressed && parent.width > 1px) { set(cur, max(0, min(1, self.mouse-x / parent.width))); } }
+    }
+  }
+
+  // Row 1: Fine Tune (-64..+63)
+  Rectangle {
+    property <length> cy: max(0px, (row-h - 20px) / 2);
+    x: 8px; y: hdr-h + 3px + row-h; width: rw - 16px; height: row-h;
+    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: sep; }
+    Text { x: 0; y: cy; width: parent.width * 0.55; height: 13px; color: Theme.muted; font-size: Theme.small; font-weight: 600; horizontal-alignment: left; vertical-alignment: center; text: "FINE"; }
+    Text { x: parent.width * 0.55; y: cy; width: parent.width * 0.45; height: 13px; color: Theme.ink; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: (i-fin > 0 ? "+" : "") + i-fin; }
+    Rectangle {
+      x: 0; y: cy + 15px; width: parent.width; height: 5px; border-radius: 2.5px; background: Theme.background; border-width: Theme.hair; border-color: bd;
+      Rectangle { x: parent.width / 2 - 0.5px; y: 0; width: 1px; height: 5px; background: bd; }
+      Rectangle {
+        x: i-fin >= 0 ? parent.width / 2 : parent.width * v-fin;
+        width: max(2px, Math.abs(v-fin - 0.5) * parent.width);
+        height: 5px; border-radius: 2.5px; background: tint;
+      }
+    }
+    TouchArea {
+      property <bool> dragging: false;
+      width: 100%; height: 100%; mouse-cursor: ew-resize;
+      pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+          dragging = true; begin(32 + cur);
+          if (parent.width > 1px) { set(32 + cur, max(0, min(1, self.mouse-x / parent.width))); }
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+          if (dragging) { dragging = false; end(32 + cur); }
+        }
+      }
+      moved => { if (dragging && self.pressed && parent.width > 1px) { set(32 + cur, max(0, min(1, self.mouse-x / parent.width))); } }
+    }
+  }
+
+  // Row 2: Resonance (0..127)
+  Rectangle {
+    property <length> cy: max(0px, (row-h - 20px) / 2);
+    x: 8px; y: hdr-h + 3px + 2 * row-h; width: rw - 16px; height: row-h;
+    Rectangle { x: 0; y: 0; width: parent.width; height: 1px; background: sep; }
+    Text { x: 0; y: cy; width: parent.width * 0.55; height: 13px; color: Theme.muted; font-size: Theme.small; font-weight: 600; horizontal-alignment: left; vertical-alignment: center; text: "RESONANCE"; }
+    Text { x: parent.width * 0.55; y: cy; width: parent.width * 0.45; height: 13px; color: Theme.ink; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: "" + i-res; }
+    Rectangle {
+      x: 0; y: cy + 15px; width: parent.width; height: 5px; border-radius: 2.5px; background: Theme.background; border-width: Theme.hair; border-color: bd;
+      Rectangle { x: 0; y: 0; width: parent.width * v-res; height: 5px; border-radius: 2.5px; background: tint; }
+    }
+    TouchArea {
+      property <bool> dragging: false;
+      width: 100%; height: 100%; mouse-cursor: ew-resize;
+      pointer-event(e) => {
+        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+          dragging = true; begin(64 + cur);
+          if (parent.width > 1px) { set(64 + cur, max(0, min(1, self.mouse-x / parent.width))); }
+        } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+          if (dragging) { dragging = false; end(64 + cur); }
+        }
+      }
+      moved => { if (dragging && self.pressed && parent.width > 1px) { set(64 + cur, max(0, min(1, self.mouse-x / parent.width))); } }
+    }
+  }
+}

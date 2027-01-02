@@ -167,6 +167,17 @@ impl Engine {
         self.cx.sounds.get(sound)?.compiled.as_deref()
     }
 
+    /// Whether a key and velocity (1..127, as played) start any non-muted region of `sound`, honoring per-element
+    /// mute and key/velocity overrides.
+    pub fn key_sounds(&self, sound: usize, key: i32, velocity: i32) -> bool {
+        let Some(st) = self.cx.sounds.get(sound) else { return false };
+        let Some(s) = st.compiled.as_deref() else { return false };
+        let (_, velocity) = s.velocity_of(velocity);
+        s.regions
+            .iter()
+            .any(|r| r.covers(key, velocity) && st.moves.element_allows(usize::from(r.element), key, velocity))
+    }
+
     /// The caller's level (linear) and pan (-1..1) of a sound.
     pub fn set_gain(&mut self, sound: usize, gain: f32, pan: f32) {
         if !gain.is_finite() || !pan.is_finite() {
@@ -579,13 +590,128 @@ impl Engine {
 
     fn offsets_moved(&mut self, sound: usize) {
         let m = &mut self.cx.sounds[sound].moves;
-        m.any = m.offsets.iter().chain(&m.element_levels).any(|&x| x != 0);
+        m.any = m.offsets.iter().chain(&m.element_levels).any(|&x| x != 0)
+            || m.element_cutoff.iter().any(|&x| x != 0)
+            || m.element_resonance.iter().any(|&x| x != 0);
+        m.any_element_edit = m.element_muted != 0
+            || m.element_pan.iter().any(|&x| x != 0)
+            || m.element_coarse.iter().any(|&x| x != 0)
+            || m.element_fine_cents.iter().any(|&x| x != 0);
         self.pools.each_voice(|v| {
             if usize::from(v.sound) == sound {
                 v.dirty = true;
                 v.mods = true;
             }
         });
+    }
+
+    /// Enables or mutes one element (0..32); immediately mutes/unmutes sounding voices and gates new notes.
+    pub fn set_element_on(&mut self, sound: usize, element: usize, on: bool) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let bit = 1u32 << element;
+        let next = if on { s.moves.element_muted & !bit } else { s.moves.element_muted | bit };
+        if s.moves.element_muted == next {
+            return;
+        }
+        s.moves.element_muted = next;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's pan (-64..63), applied as a live delta from the element's stored `amp_pan`.
+    pub fn set_element_pan(&mut self, sound: usize, element: usize, pan: i32) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let base = s.compiled.as_deref().and_then(|c| c.elements.get(element)).map_or(64, |e| e.get(Param::AmpPan));
+        let delta = ((pan.clamp(-64, 63) + 64) - base).clamp(-127, 127) as i16;
+        if s.moves.element_pan[element] == delta {
+            return;
+        }
+        s.moves.element_pan[element] = delta;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's coarse tune (-48..48 semitones), applied as a live delta from the element's stored `coarse`.
+    pub fn set_element_coarse(&mut self, sound: usize, element: usize, coarse: i32) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let base = s.compiled.as_deref().and_then(|c| c.elements.get(element)).map_or(0, |e| e.get(Param::Coarse));
+        let delta = (coarse.clamp(-48, 48) - base).clamp(-96, 96) as i16;
+        if s.moves.element_coarse[element] == delta {
+            return;
+        }
+        s.moves.element_coarse[element] = delta;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's fine tune (-64..63 raw steps), applied as a live cent delta from the element's stored `fine`.
+    pub fn set_element_fine(&mut self, sound: usize, element: usize, fine: i32) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let base = s.compiled.as_deref().and_then(|c| c.elements.get(element)).map_or(0, |e| e.get(Param::Fine));
+        let delta = ((fine.clamp(-64, 63) * 100 / 64) - (base * 100 / 64)).clamp(-200, 200) as i16;
+        if s.moves.element_fine_cents[element] == delta {
+            return;
+        }
+        s.moves.element_fine_cents[element] = delta;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's filter cutoff (0..1023), applied as a live delta from the element's stored `fil_cutoff`.
+    pub fn set_element_cutoff(&mut self, sound: usize, element: usize, cutoff: i32) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let base =
+            s.compiled.as_deref().and_then(|c| c.elements.get(element)).map_or(1023, |e| e.get(Param::FilCutoff));
+        let delta = (cutoff.clamp(0, 1023) - base).clamp(-1023, 1023) as i16;
+        if s.moves.element_cutoff[element] == delta {
+            return;
+        }
+        s.moves.element_cutoff[element] = delta;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's filter resonance (0..127), applied as a live delta from the element's stored `fil_resonance`.
+    pub fn set_element_resonance(&mut self, sound: usize, element: usize, resonance: i32) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let base =
+            s.compiled.as_deref().and_then(|c| c.elements.get(element)).map_or(0, |e| e.get(Param::FilResonance));
+        let delta = (resonance.clamp(0, 127) - base).clamp(-127, 127) as i16;
+        if s.moves.element_resonance[element] == delta {
+            return;
+        }
+        s.moves.element_resonance[element] = delta;
+        self.offsets_moved(sound);
+    }
+
+    /// One element's key/velocity window override (`[key_lo, key_hi, vel_lo, vel_hi]`). When it matches the sound's
+    /// default window (or full `0..127`, `1..127`), clears the override bit so untouched sounds stay on the fast path.
+    pub fn set_element_range(&mut self, sound: usize, element: usize, klo: u8, khi: u8, vlo: u8, vhi: u8) {
+        if element >= ELEMENT_LEVELS {
+            return;
+        }
+        let Some(s) = self.cx.sounds.get_mut(sound) else { return };
+        let range = [klo.min(127), khi.min(127), vlo.clamp(1, 127), vhi.clamp(1, 127)];
+        s.moves.element_ranges[element] = range;
+        let bit = 1u32 << element;
+        if range == [0, 127, 1, 127] {
+            s.moves.element_range_mask &= !bit;
+        } else {
+            s.moves.element_range_mask |= bit;
+        }
     }
 
     /// A part-level offset, -64..63.

@@ -614,7 +614,7 @@ impl ZenPool {
                 if m_active {
                     let p = &mut s.partials[m_idx];
                     let el = &sound.elements[usize::from(p.element)];
-                    let ctrl = step_control(p, el, sound, cx, model, bend_cents);
+                    let ctrl = step_control(p, el, sound, moves, cx, model, bend_cents);
                     render_source(
                         p,
                         el,
@@ -669,7 +669,7 @@ impl ZenPool {
                 if c_active {
                     let p = &mut s.partials[c_idx];
                     let el = &sound.elements[usize::from(p.element)];
-                    let ctrl = step_control(p, el, sound, cx, model, bend_cents);
+                    let ctrl = step_control(p, el, sound, moves, cx, model, bend_cents);
 
                     let sync_in = (m_active && structure == PairStructure::Sync).then_some(&sync_buf);
                     let xmod_in = (m_active && structure == PairStructure::Xmod).then_some(&mod_buf);
@@ -766,6 +766,7 @@ fn step_control(
     p: &mut ZenPartial,
     el: &Element,
     _sound: &Compiled,
+    moves: &crate::control::Moves,
     cx: &Context,
     model: &Model,
     bend_cents: f32,
@@ -777,10 +778,23 @@ fn step_control(
     let t = ((cx.clock - p.start_clock) as f64 / cx.rate).max(0.0);
     let beats = (cx.beat - p.start_beat).max(0.0);
 
-    let mut pitch_cents = p.pitch_env.cents as f32 + bend_cents;
-    let mut cutoff_mod = 0.0f32;
+    let elem = usize::from(p.element);
+    let (elem_pitch, elem_cut, elem_res, elem_pan, elem_muted) = if elem < crate::ELEMENT_LEVELS {
+        (
+            (i32::from(moves.element_coarse[elem]) * 100 + i32::from(moves.element_fine_cents[elem])) as f32,
+            f32::from(moves.element_cutoff[elem]),
+            i32::from(moves.element_resonance[elem]),
+            f32::from(moves.element_pan[elem]),
+            (moves.element_muted >> elem) & 1 != 0,
+        )
+    } else {
+        (0.0, 0.0, 0, 0.0, false)
+    };
+
+    let mut pitch_cents = p.pitch_env.cents as f32 + bend_cents + elem_pitch;
+    let mut cutoff_mod = elem_cut;
     let mut amp_mod = 0.0f32;
-    let mut pan_mod = 0.0f32;
+    let mut pan_mod = elem_pan;
 
     // 2nd Element LFO (`elfo2_*`)
     let l2_p = el.get(Param::Elfo2PitchDepth);
@@ -839,17 +853,18 @@ fn step_control(
         }
     }
 
-    if pan_mod != 0.0 {
-        p.pan = model.pan_gains((p.pan_raw as f32 + pan_mod).round().clamp(0.0, 127.0) as i32);
+    if pan_mod != 0.0 || moves.any_element_edit {
+        p.pan = model.pan_gains((p.pan_raw as f32 + pan_mod).round().clamp(1.0, 127.0) as i32);
     }
 
     let cutoff_idx = (p.base_cutoff + cutoff_mod).clamp(0.0, 1023.0);
-    p.design_filter(cutoff_idx, p.filter_env.cents as f32, p.resonance, model, &cx.filter_rate);
+    let res = (p.resonance + elem_res).clamp(0, 127);
+    p.design_filter(cutoff_idx, p.filter_env.cents as f32, res, model, &cx.filter_rate);
 
     let pitch_ratio = (f64::from(pitch_cents) / 1200.0).exp2();
     p.pcm_step = p.pcm_base_step * pitch_ratio;
     let freq_hz = (f64::from(p.base_freq_hz) * pitch_ratio) as f32;
-    let lfo_gain = (1.0 + amp_mod).clamp(0.0, 2.0);
+    let lfo_gain = if elem_muted { 0.0 } else { (1.0 + amp_mod).clamp(0.0, 2.0) };
     ControlOut { freq_hz, lfo_gain }
 }
 

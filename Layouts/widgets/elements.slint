@@ -1,24 +1,41 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Sampler Elements / Partials Overview Table (widget API 1).
-// Bound (32): element1_level..element32_level (IDs 27..58). Feed data[0] ("elements", 4+32*12):
-// [0..4]: active_count, total, model_kind (0=Elements,1=ZEN-Core), has_sound; [4+e*12..]: active,klo,khi,vlo,vhi,lvl,pan,crs,fin,cut,res,wave
+// Sampler Compact ESP-Style Elements / Partials Table (widget API 1).
+// Bound (128): 0..31 On (94..125), 32..63 Level (27..58), 64..95 Pan (126..157), 96..127 Cutoff (222..253).
+// Feed data[0] ("elements", 4+32*12): [0..4] active,total,zc,hs; [4+e*12..] on,klo,khi,vlo,vhi,lvl,pan,crs,fin,cut,res,wave.
 import { OscairnWidget, Theme, Stop } from "@oscairn/widget-1.slint";
 
-component Bar {
+component MiniRange {
   in property <string> label; in property <int> lo; in property <int> hi; in property <bool> on; in property <color> tint;
-  property <length> cy: max(1px, (root.height - 23px) / 2);
-  Text { y: cy; width: parent.width; height: 15px; color: on ? Theme.ink : Theme.muted; font-size: Theme.small; vertical-alignment: center; overflow: elide; text: label; }
+  property <length> cy: max(0px, (root.height - 19px) / 2);
+  Text { y: cy; width: parent.width; height: 13px; color: on ? Theme.ink : Theme.muted; font-size: Theme.small; vertical-alignment: center; overflow: elide; text: label; }
   Rectangle {
-    x: 0; y: cy + 18px; width: parent.width; height: 4px; border-radius: 2px; background: Theme.background;
-    Rectangle { x: parent.width * lo / 127; width: max(4px, parent.width * (hi - lo) / 127); height: 4px; border-radius: 2px; background: on ? tint : Theme.border; }
+    x: 0; y: cy + 15px; width: parent.width; height: 3px; border-radius: 1.5px; background: Theme.background;
+    Rectangle { x: parent.width * lo / 127; width: max(3px, parent.width * (hi - lo) / 127); height: 3px; border-radius: 1.5px; background: on ? tint : Theme.border; }
   }
 }
 
-component Pill {
+component TabPill {
   in property <string> label; in property <color> bg; in property <color> fg; in property <color> bd: bg; in property <bool> bold: true;
   Rectangle {
     width: parent.width; height: parent.height; background: bg; border-width: Theme.hair; border-color: bd; border-radius: 4px;
     Text { width: parent.width; height: parent.height; color: fg; font-size: Theme.small; font-weight: bold ? 700 : 500; horizontal-alignment: center; vertical-alignment: center; text: label; }
+  }
+}
+
+component DragTrack {
+  callback drag-down(float); callback drag-move(float); callback drag-up();
+  TouchArea {
+    property <bool> dg: false;
+    width: 100%; height: 100%; mouse-cursor: ew-resize;
+    pointer-event(e) => {
+      if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
+        dg = true;
+        if (parent.width > 1px) { drag-down(max(0, min(1, self.mouse-x / parent.width))); }
+      } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
+        if (dg) { dg = false; drag-up(); }
+      }
+    }
+    moved => { if (dg && self.pressed && parent.width > 1px) { drag-move(max(0, min(1, self.mouse-x / parent.width))); } }
   }
 }
 
@@ -28,35 +45,33 @@ export component Elements inherits OscairnWidget {
   callback begin(int); callback set(int, float); callback end(int);
   callback choose(int); callback select(int); callback adjust(int, int); callback activate(int);
 
-  property <int> bank: 0;
   property <length> rw: root.width; property <length> rh: root.height;
-  property <bool> wide: rw >= 780px;
-  property <bool> fmap: wide && rh >= 400px;
-  property <bool> smap: !fmap && rh >= 340px;
+  property <bool> wide: rw >= 760px;
   property <int> act-n: Math.round(data[0][0]);
+  property <int> tot-n: Math.round(data[0][1]);
   property <bool> zc: data[0][2] > 0.5;
   property <bool> hs: data[0][3] > 0.5;
-  property <int> cur: selected >= 0 ? selected : (bank * 8);
+  property <int> cur: selected >= 0 ? selected : 0;
+  property <int> bank: Math.floor(cur / 8);
   property <color> bd: Theme.border.with-alpha(0.45);
-  property <color> sep: Theme.border.with-alpha(0.28);
+  property <color> sep: Theme.border.with-alpha(0.26);
 
-  property <length> hdr-h: wide ? 34px : 28px;
-  property <length> col-h: wide ? 22px : 18px;
-  property <length> map-h: fmap ? 88px : (smap ? 24px : 0px);
+  property <length> hdr-h: wide ? 28px : 24px;
+  property <length> col-h: wide ? 20px : 17px;
   property <length> tbl-y: hdr-h + col-h;
-  property <length> row-h: max(8px, rh - tbl-y - map-h) / 8;
-  property <length> ts: wide ? 62px : 52px;
-  property <length> tw: wide ? 58px : 48px;
-  property <float> fy0: rh > 1px ? (tbl-y / rh) : 0.12;
-  property <float> frh: rh > 1px ? (row-h / rh) : 0.1;
-  property <float> fty: rh > 1px ? (4px / rh) : 0.01;
-  property <float> fth: rh > 1px ? ((hdr-h - 8px) / rh) : 0.06;
-  property <float> ftw: rw > 1px ? (tw / rw) : 0.08;
+  property <length> row-h: max(8px, rh - tbl-y) / 8;
+  property <length> ts: wide ? 56px : 46px;
+  property <length> tw: wide ? 52px : 42px;
+  property <float> fy0: rh > 1px ? (tbl-y / rh) : 0.14;
+  property <float> frh: rh > 1px ? (row-h / rh) : 0.105;
+  property <float> fty: rh > 1px ? (3px / rh) : 0.01;
+  property <float> fth: rh > 1px ? ((hdr-h - 6px) / rh) : 0.07;
+  property <float> ftw: rw > 1px ? (tw / rw) : 0.07;
 
-  pure function tx(b: int) -> float { rw > 1px ? max(0.0, min(1.0 - ftw, (rw - (4 - b) * ts - 8px) / rw)) : (0.6 + b * 0.1) }
+  pure function tx(b: int) -> float { rw > 1px ? max(0.0, min(1.0 - ftw, (rw - (4 - b) * ts - 6px) / rw)) : (0.6 + b * 0.1) }
   pure function sy(r: int) -> float { max(0.0, min(0.95, fy0 + r * frh)) }
   pure function st(r: int) -> Stop {
-    { x: 0.0, y: sy(r), w: 1.0, h: max(0.02, min(1.0 - sy(r), frh)), label: "Element " + (bank * 8 + r + 1), kind: "adjust", index: bank * 8 + r }
+    { x: 0.0, y: sy(r), w: 1.0, h: max(0.02, min(1.0 - sy(r), frh)), label: "Element " + (bank * 8 + r + 1), kind: "adjust", index: 32 + bank * 8 + r }
   }
   pure function bst(b: int) -> Stop {
     { x: tx(b), y: fty, w: ftw, h: max(0.02, min(0.2, fth)), label: "Bank " + banks[b], kind: "value", index: b * 8 }
@@ -67,30 +82,37 @@ export component Elements inherits OscairnWidget {
   ];
 
   adjust(stop, delta) => {
-    if (stop >= 0 && stop < 32) {
-      bank = Math.floor(stop / 8); choose(stop); begin(stop);
+    if (stop >= 0 && stop < 128) {
+      choose(Math.mod(stop, 32)); begin(stop);
       set(stop, max(0, min(1, values[stop] + delta * (steps[stop] > 0 ? 1 / max(1, steps[stop] - 1) : 0.01))));
       end(stop);
     }
   }
-  activate(stop) => { if (stop >= 0 && stop < 32) { bank = Math.floor(stop / 8); choose(stop); } }
+  activate(stop) => {
+    if (stop >= 0 && stop < 32) { choose(stop); }
+    else if (stop >= 32 && stop < 64) { choose(stop - 32); }
+  }
 
   property <[string]> notes: ["C","C#","D","D#","E","F","F#","G","G#","A","A#","B"];
   property <[string]> banks: ["1-8","9-16","17-24","25-32"];
   pure function d(i: int, o: int) -> float { data[0][o + i * 12] }
   pure function nname(k: int) -> string { notes[Math.mod(max(0, min(127, k)), 12)] + (Math.floor(max(0, min(127, k)) / 12) - 2) }
-  pure function on(i: int) -> bool { hs ? (d(i, 4) > 0.5) : true }
+  pure function exists(i: int) -> bool { !hs || i < tot-n }
+  pure function on(i: int) -> bool { i < values.length ? (values[i] >= 0.5) : (hs ? (d(i, 4) > 0.5) : true) }
   pure function klo(i: int) -> int { hs ? max(0, min(127, Math.round(d(i, 5)))) : 0 }
   pure function khi(i: int) -> int { hs ? max(klo(i), min(127, Math.round(d(i, 6)))) : 127 }
   pure function vlo(i: int) -> int { hs ? max(1, min(127, Math.round(d(i, 7)))) : 1 }
   pure function vhi(i: int) -> int { hs ? max(vlo(i), min(127, Math.round(d(i, 8)))) : 127 }
-  pure function pan(i: int) -> int { hs ? (Math.round(d(i, 10)) - 64) : 0 }
+  pure function vp(p: int, def: float) -> float { p < values.length ? max(0, min(1, values[p])) : def }
+  pure function lvltxt(i: int) -> string {
+    (32 + i) < texts.length && texts[32 + i] != "" ? texts[32 + i] : (Math.round(vp(32 + i, 0.5) * 256) - 128)
+  }
+  pure function pan-i(i: int) -> int { Math.round(vp(64 + i, 0.504) * 127) - 64 }
   pure function pantxt(p: int) -> string { p == 0 ? "C" : (p < 0 ? ("L" + Math.abs(p)) : ("R" + p)) }
-  pure function tune(i: int) -> string { hs ? (Math.round(d(i, 11)) + "/" + Math.round(d(i, 12)) + "c") : "0/0c" }
-  pure function cut(i: int) -> string { !hs ? "Open" : (d(i, 13) >= 1020 ? "Open" : ("" + Math.round(d(i, 13)))) }
-  pure function res(i: int) -> int { hs ? Math.round(d(i, 14) * 100 / 127) : 0 }
+  pure function cuttxt(c: int) -> string { c >= 1020 ? "Open" : ("" + c) }
+  pure function tune(i: int) -> string { hs ? (Math.round(d(i, 11)) + "/" + Math.round(d(i, 12))) : "0/0" }
   pure function wave(i: int) -> string {
-    !on(i) ? "— Empty —" : (hs && d(i, 15) > 0.5 ? ("Wave #" + Math.round(d(i, 15))) : (zc ? ("Partial " + (i + 1)) : (i < names.length && names[i] != "" ? names[i] : ("Element " + (i + 1)))))
+    !exists(i) ? "— Empty —" : (hs && d(i, 15) > 0.5 ? ("Wave #" + Math.round(d(i, 15))) : (zc ? ("Partial " + (i + 1)) : ("Element " + (i + 1))))
   }
 
   Rectangle { background: Theme.surface; border-radius: Theme.radius; border-width: Theme.hair; border-color: bd; }
@@ -98,24 +120,29 @@ export component Elements inherits OscairnWidget {
   Rectangle {
     x: 0; y: 0; width: rw; height: hdr-h; background: Theme.raised; border-radius: Theme.radius;
     Rectangle { x: 0; y: hdr-h - 1px; width: rw; height: 1px; background: bd; }
-    Pill {
-      x: 10px; y: 4px; width: wide ? 124px : 96px; height: hdr-h - 8px;
+    TabPill {
+      x: 8px; y: 3px; width: wide ? 112px : 88px; height: hdr-h - 6px;
       bg: Theme.positive.with-alpha(0.14); fg: Theme.positive; bd: Theme.positive.with-alpha(0.45);
-      label: hs ? (zc ? (act-n + " / 4 Partials") : (act-n + " Active")) : (zc ? "Partials" : "Elements 1-32");
+      label: hs ? (zc ? (act-n + " / 4 Partials") : (act-n + " / " + tot-n + " Active")) : (zc ? "Partials" : "Elements 1-32");
+    }
+    Text {
+      visible: wide; x: 128px; y: 0; width: max(0px, rw - 376px); height: hdr-h;
+      color: Theme.muted; font-size: Theme.small; vertical-alignment: center; overflow: elide;
+      text: "Toggle ON · Drag Level / Pan / Cutoff";
     }
     for b in 4: Rectangle {
       visible: !zc || b == 0;
       property <bool> is-cur: bank == b;
-      x: rw - (4 - b) * ts - 8px; y: 4px; width: tw; height: hdr-h - 8px;
-      opacity: (!hs || act-n > b * 8 || is-cur) ? 1.0 : 0.4;
-      Pill { width: tw; height: hdr-h - 8px; bg: is-cur ? Theme.accent : Theme.surface; fg: is-cur ? Theme.on-accent : Theme.ink; bd: is-cur ? Theme.accent : bd; bold: is-cur; label: banks[b]; }
-      TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { bank = b; choose(b * 8); } } }
+      x: rw - (4 - b) * ts - 6px; y: 3px; width: tw; height: hdr-h - 6px;
+      opacity: (!hs || tot-n > b * 8 || is-cur) ? 1.0 : 0.38;
+      TabPill { width: tw; height: hdr-h - 6px; bg: is-cur ? Theme.accent : Theme.surface; fg: is-cur ? Theme.on-accent : Theme.ink; bd: is-cur ? Theme.accent : bd; bold: is-cur; label: banks[b]; }
+      TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { choose(b * 8); } } }
     }
   }
 
-  property <[float]> hx: wide ? [0.0,0.045,0.10,0.30,0.43,0.55,0.74,0.82,0.90] : [0.0,0.06,0.13,0.32,0.0,0.58,0.80,0.0,0.90];
-  property <[float]> hw: wide ? [0.045,0.055,0.20,0.13,0.12,0.19,0.08,0.08,0.10] : [0.06,0.07,0.19,0.26,0.0,0.22,0.10,0.0,0.10];
-  property <[string]> hl: [zc ? "P#" : "#","ON","WAVE",wide ? "KEY" : "KEY/VEL","VEL","LEVEL","PAN","TUNE",wide ? "CUT/RES" : "CUTOFF"];
+  property <[float]> hx: wide ? [0.0,0.042,0.095,0.275,0.395,0.505,0.685,0.790,0.868] : [0.0,0.055,0.125,0.305,0.0,0.525,0.725,0.0,0.855];
+  property <[float]> hw: wide ? [0.042,0.053,0.180,0.120,0.110,0.180,0.105,0.078,0.132] : [0.055,0.070,0.180,0.220,0.0,0.200,0.130,0.0,0.145];
+  property <[string]> hl: [zc ? "P#" : "#","ON","WAVE",wide ? "KEY" : "KEY / VEL","VEL","LEVEL","PAN","TUNE","CUTOFF"];
   Rectangle {
     x: 0; y: hdr-h; width: rw; height: col-h; background: Theme.background.with-alpha(0.55);
     Rectangle { x: 0; y: col-h - 1px; width: rw; height: 1px; background: bd; }
@@ -127,99 +154,89 @@ export component Elements inherits OscairnWidget {
 
   for r in 8: Rectangle {
     property <int> idx: bank * 8 + r;
-    property <bool> act: on(idx);
+    property <bool> ex: exists(idx);
+    property <bool> act: on(idx) && ex;
     property <bool> sel: cur == idx;
     property <color> tint: Theme.operators[r];
-    property <int> k0: klo(idx); property <int> k1: khi(idx); property <int> v0: vlo(idx); property <int> v1: vhi(idx); property <int> pn: pan(idx);
-    property <float> lv: max(0, min(1, idx < values.length ? values[idx] : 0.5));
+    property <int> k0: klo(idx); property <int> k1: khi(idx); property <int> v0: vlo(idx); property <int> v1: vhi(idx);
+    property <float> lv: vp(32 + idx, 0.5); property <float> pv: vp(64 + idx, 0.504); property <float> cv: vp(96 + idx, 1.0);
+    property <int> pn: pan-i(idx); property <int> ct: Math.round(cv * 1023);
     x: 0; y: tbl-y + r * row-h; width: rw; height: row-h;
-    background: sel ? Theme.raised : (Math.mod(r, 2) == 0 ? Theme.surface : Theme.background.with-alpha(0.45));
-    Rectangle { visible: sel; x: 0; y: 2px; width: 3px; height: row-h - 4px; border-radius: 1.5px; background: tint; }
-    Rectangle { visible: r < 7; x: 8px; y: row-h - 1px; width: rw - 16px; height: 1px; background: sep; }
+    background: sel ? Theme.raised : (Math.mod(r, 2) == 0 ? Theme.surface : Theme.background.with-alpha(0.38));
+    Rectangle { visible: sel || act; x: 0; y: 2px; width: sel ? 3px : 1.5px; height: row-h - 4px; border-radius: 1.5px; background: sel ? tint : tint.with-alpha(0.45); }
+    Rectangle { visible: r < 7; x: 6px; y: row-h - 1px; width: rw - 12px; height: 1px; background: sep; }
     TouchArea { width: 100%; height: 100%; mouse-cursor: pointer; pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { choose(idx); } } }
 
-    Pill { x: max(6px, (hw[0] * rw - min(hw[0] * rw - 8px, 24px)) / 2); y: (row-h - min(row-h - 8px, 22px)) / 2; width: min(hw[0] * rw - 8px, 24px); height: min(row-h - 8px, 22px); bg: act ? tint : Theme.raised; fg: act ? Theme.on-accent : Theme.muted; label: zc ? ("P" + (idx + 1)) : (idx + 1); }
-    Pill { x: hx[1] * rw + 4px; y: (row-h - min(row-h - 10px, 20px)) / 2; width: max(22px, hw[1] * rw - 10px); height: min(row-h - 10px, 20px); bg: act ? Theme.positive.with-alpha(0.12) : Theme.background; fg: act ? Theme.positive : Theme.muted; bd: act ? Theme.positive.with-alpha(0.55) : bd; label: act ? "ON" : "OFF"; }
-    Text { x: hx[2] * rw + 4px; width: hw[2] * rw - 10px; height: row-h; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: act ? 600 : 400; vertical-alignment: center; overflow: elide; text: wave(idx); }
-    Bar { x: hx[3] * rw + 4px; width: hw[3] * rw - 8px; height: row-h; lo: k0; hi: k1; on: act; tint: tint; label: wide ? (nname(k0) + " – " + nname(k1)) : (nname(k0) + "-" + nname(k1) + " " + v0 + "-" + v1); }
-    Bar { visible: wide; x: hx[4] * rw + 4px; width: hw[4] * rw - 12px; height: row-h; lo: v0; hi: v1; on: act; tint: tint; label: v0 + " – " + v1; }
+    TabPill {
+      x: max(5px, (hw[0] * rw - min(hw[0] * rw - 6px, 22px)) / 2); y: (row-h - min(row-h - 6px, 19px)) / 2;
+      width: min(hw[0] * rw - 6px, 22px); height: min(row-h - 6px, 19px);
+      bg: act ? tint : Theme.raised; fg: act ? Theme.on-accent : Theme.muted;
+      label: zc ? ("P" + (idx + 1)) : (idx + 1);
+    }
+
+    // Tactile sliding ON/OFF pill switch
+    Rectangle {
+      property <length> sw: min(hw[1] * rw - 6px, wide ? 30px : 26px);
+      property <length> sh: min(row-h - 6px, wide ? 15px : 13px);
+      property <length> kn: max(7px, sh - 4px);
+      x: hx[1] * rw; y: 0; width: hw[1] * rw; height: row-h;
+      Rectangle {
+        x: (parent.width - sw) / 2; y: (row-h - sh) / 2; width: sw; height: sh;
+        border-radius: sh / 2; background: act ? tint : Theme.background; border-width: Theme.hair; border-color: act ? tint : bd;
+        Rectangle { x: act ? (sw - kn - 2px) : 2px; y: (sh - kn) / 2; width: kn; height: kn; border-radius: kn / 2; background: act ? Theme.on-accent : Theme.muted; }
+      }
+      TouchArea {
+        width: 100%; height: 100%; mouse-cursor: pointer;
+        pointer-event(e) => { if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) { choose(idx); if (ex) { begin(idx); set(idx, act ? 0.0 : 1.0); end(idx); } } }
+      }
+    }
+
+    Text { x: hx[2] * rw + 4px; width: hw[2] * rw - 8px; height: row-h; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: act ? 600 : 400; vertical-alignment: center; overflow: elide; text: wave(idx); }
+    MiniRange { x: hx[3] * rw + 4px; width: hw[3] * rw - 8px; height: row-h; lo: ex ? k0 : 0; hi: ex ? k1 : 0; on: act; tint: tint; label: !ex ? "—" : (wide ? (nname(k0) + "–" + nname(k1)) : (nname(k0) + "-" + nname(k1) + " " + v0 + "-" + v1)); }
+    MiniRange { visible: wide; x: hx[4] * rw + 4px; width: hw[4] * rw - 10px; height: row-h; lo: ex ? v0 : 0; hi: ex ? v1 : 0; on: act; tint: tint; label: ex ? (v0 + "–" + v1) : "—"; }
 
     Rectangle {
-      property <length> bw: wide ? 42px : 34px;
-      x: hx[5] * rw + 4px; y: 0; width: hw[5] * rw - 10px; height: row-h;
+      property <length> bw: wide ? 36px : 30px;
+      x: hx[5] * rw + 3px; y: 0; width: hw[5] * rw - 8px; height: row-h;
       Rectangle {
-        x: 0; y: 0; width: max(16px, parent.width - bw - 6px); height: row-h;
+        x: 0; y: 0; width: max(14px, parent.width - bw - 4px); height: row-h;
         Rectangle {
-          property <length> th: wide ? 10px : 8px;
-          x: 0; y: (row-h - th) / 2; width: parent.width; height: th;
-          border-radius: th / 2; background: Theme.background; border-width: Theme.hair; border-color: bd;
+          property <length> th: wide ? 8px : 7px;
+          x: 0; y: (row-h - th) / 2; width: parent.width; height: th; border-radius: th / 2; background: Theme.background; border-width: Theme.hair; border-color: bd;
           Rectangle { x: 0; y: 0; width: parent.width * lv; height: th; border-radius: th / 2; background: act ? tint : Theme.border; }
         }
-        TouchArea {
-          property <bool> dragging: false;
-          width: 100%; height: 100%; mouse-cursor: ew-resize;
-          pointer-event(e) => {
-            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
-              dragging = true;
-              if (cur != idx) { choose(idx); }
-              begin(idx);
-              if (parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); }
-            } else if (e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel) {
-              if (dragging) { dragging = false; end(idx); }
-            }
-          }
-          moved => { if (dragging && self.pressed && parent.width > 1px) { set(idx, max(0, min(1, self.mouse-x / parent.width))); } }
-        }
+        DragTrack { drag-down(x) => { if (cur != idx) { choose(idx); } begin(32 + idx); set(32 + idx, x); } drag-move(x) => { set(32 + idx, x); } drag-up() => { end(32 + idx); } }
       }
       Rectangle {
-        x: parent.width - bw; y: (row-h - min(row-h - 10px, 20px)) / 2; width: bw; height: min(row-h - 10px, 20px);
-        border-radius: 4px; background: Theme.background.with-alpha(0.7); border-width: Theme.hair; border-color: sel ? tint.with-alpha(0.6) : sep;
-        Text { width: bw - 4px; height: parent.height; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: idx < texts.length ? texts[idx] : "0"; }
+        x: parent.width - bw; y: (row-h - min(row-h - 6px, 18px)) / 2; width: bw; height: min(row-h - 6px, 18px);
+        border-radius: 3px; background: Theme.background.with-alpha(0.7); border-width: Theme.hair; border-color: sel ? tint.with-alpha(0.55) : sep;
+        Text { width: bw - 4px; height: parent.height; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: 700; horizontal-alignment: right; vertical-alignment: center; text: ex ? lvltxt(idx) : "—"; }
       }
     }
 
     Rectangle {
-      property <length> cy: max(1px, (row-h - 23px) / 2);
-      x: hx[6] * rw + 2px; width: hw[6] * rw - 4px; height: row-h;
-      Text { y: cy; width: parent.width; height: 15px; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; text: pantxt(pn); }
+      property <length> cy: max(0px, (row-h - 19px) / 2);
+      x: hx[6] * rw + 3px; y: 0; width: hw[6] * rw - 6px; height: row-h;
+      Text { y: cy; width: parent.width; height: 13px; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; font-weight: pn == 0 ? 400 : 600; horizontal-alignment: center; vertical-alignment: center; text: pantxt(pn); }
       Rectangle {
-        x: 6px; y: cy + 18px; width: max(4px, parent.width - 12px); height: 4px; border-radius: 2px; background: Theme.background;
+        x: 3px; y: cy + 15px; width: max(6px, parent.width - 6px); height: 4px; border-radius: 2px; background: Theme.background;
         Rectangle { x: parent.width / 2 - 0.5px; y: 0; width: 1px; height: 4px; background: bd; }
-        Rectangle { x: parent.width * max(0, min(1, (pn + 64) / 127)) - 2.5px; y: -1px; width: 5px; height: 6px; border-radius: 2px; background: act ? Theme.ink : Theme.muted; }
+        Rectangle { x: pn >= 0 ? parent.width / 2 : parent.width * pv; width: max(2px, Math.abs(pv - 0.5) * parent.width); height: 4px; border-radius: 2px; background: act ? tint : Theme.border; }
       }
+      DragTrack { drag-down(x) => { if (cur != idx) { choose(idx); } begin(64 + idx); set(64 + idx, x); } drag-move(x) => { set(64 + idx, x); } drag-up() => { end(64 + idx); } }
     }
-    Text { visible: wide; x: hx[7] * rw; width: hw[7] * rw; height: row-h; color: Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; text: tune(idx); }
-    Text { x: hx[8] * rw; width: hw[8] * rw; height: row-h; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; text: wide ? (cut(idx) + "/" + res(idx) + "%") : cut(idx); }
-  }
 
-  Rectangle {
-    visible: fmap || smap;
-    x: 0; y: rh - map-h; width: rw; height: map-h; background: Theme.surface;
-    Rectangle { x: 0; y: 0; width: rw; height: 1px; background: bd; }
+    Text { visible: wide; x: hx[7] * rw; width: hw[7] * rw; height: row-h; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; overflow: elide; text: tune(idx); }
+
     Rectangle {
-      visible: fmap; x: 0; y: 1px; width: rw; height: 22px; background: Theme.raised;
-      Rectangle { x: 10px; y: 7px; width: 8px; height: 8px; border-radius: 4px; background: Theme.operators[Math.mod(cur, 8)]; }
-      Text { x: 24px; width: rw * 0.65 - 24px; height: 22px; color: Theme.ink; font-size: Theme.small; font-weight: 600; vertical-alignment: center; overflow: elide; text: (zc ? "Partial " : "Element ") + (cur + 1) + " — Key & Velocity Layer Map"; }
-      Text { x: rw * 0.65; width: rw * 0.35 - 10px; height: 22px; color: Theme.muted; font-size: Theme.small; horizontal-alignment: right; vertical-alignment: center; overflow: elide; text: "Click row · Drag Level"; }
-    }
-    Rectangle {
-      property <length> py: fmap ? 26px : 3px;
-      x: 10px; y: py; width: max(8px, rw - 20px); height: max(4px, map-h - py - (fmap ? 15px : 3px));
-      background: Theme.background; border-radius: 4px; border-width: Theme.hair; border-color: bd; clip: true;
-      for o in 5: Rectangle { visible: fmap; x: parent.width * (24 + o * 24) / 127; y: 0; width: 1px; height: parent.height; background: sep; }
-      for r in 8: Rectangle {
-        property <int> idx: bank * 8 + r; property <bool> sel: cur == idx;
-        visible: on(idx);
-        x: parent.width * klo(idx) / 127; width: max(3px, parent.width * (khi(idx) - klo(idx)) / 127);
-        y: fmap ? (parent.height * (127 - vhi(idx)) / 127) : (1px + r * ((parent.height - 2px) / 8));
-        height: fmap ? max(3px, parent.height * (vhi(idx) - vlo(idx)) / 127) : max(2px, (parent.height - 2px) / 8 - 1px);
-        background: Theme.operators[r].with-alpha(sel ? 0.38 : 0.16);
-        border-width: sel ? Theme.stroke : Theme.hair; border-color: sel ? Theme.ink : Theme.operators[r];
+      property <length> cy: max(0px, (row-h - 19px) / 2);
+      x: hx[8] * rw + 3px; y: 0; width: hw[8] * rw - 8px; height: row-h;
+      Text { y: cy; width: parent.width; height: 13px; color: act ? Theme.ink : Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; text: cuttxt(ct); }
+      Rectangle {
+        x: 2px; y: cy + 15px; width: max(6px, parent.width - 4px); height: 4px; border-radius: 2px; background: Theme.background;
+        Rectangle { x: 0; y: 0; width: parent.width * cv; height: 4px; border-radius: 2px; background: act ? tint : Theme.border; }
       }
-    }
-    for o in 5: Text {
-      visible: fmap; x: 10px + (rw - 20px) * (24 + o * 24) / 127 - 12px; y: map-h - 15px;
-      width: 24px; height: 14px; color: Theme.muted; font-size: Theme.small; horizontal-alignment: center; vertical-alignment: center; text: "C" + (o * 2);
+      DragTrack { drag-down(x) => { if (cur != idx) { choose(idx); } begin(96 + idx); set(96 + idx, x); } drag-move(x) => { set(96 + idx, x); } drag-up() => { end(96 + idx); } }
     }
   }
 }

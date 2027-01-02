@@ -6,13 +6,16 @@ use std::sync::Arc;
 
 use oscairn_sample_io::loader::{hex, read_waveforms, Lap, Trace};
 use oscairn_sample_io::{Region as IoRegion, Samples};
-use oscairn_sample_voice::params::Part;
+use oscairn_sample_voice::params::{Param, Part};
 use oscairn_sample_voice::sound::{KeyBank, WaveformData};
 use oscairn_sample_voice::{Compiled, Model, SoundData};
 
 use crate::host::Host;
 use crate::models::Entry;
-use crate::params::{KNOB1, SOUND_PARAMS};
+use crate::params::{
+    ELEMENT_COARSE, ELEMENT_CUTOFF, ELEMENT_EDITS, ELEMENT_EDIT_COUNT, ELEMENT_FINE, ELEMENT_KEY_HIGH, ELEMENT_KEY_LOW,
+    ELEMENT_ON, ELEMENT_PAN, ELEMENT_RESONANCE, ELEMENT_VEL_HIGH, ELEMENT_VEL_LOW, KNOB1, SOUND_PARAMS,
+};
 use crate::state::{Base, PatchText};
 
 pub struct Sound {
@@ -23,6 +26,8 @@ pub struct Sound {
     pub data: SoundData,
     pub samples: Arc<Samples>,
     pub compiled: Arc<Compiled>,
+    /// Initial values of the 320 per-element edit parameters (`ELEMENT_EDITS`), derived from `data`.
+    pub element_defaults: [f32; ELEMENT_EDIT_COUNT],
 }
 
 impl Sound {
@@ -47,13 +52,63 @@ impl Sound {
         lap.ms();
         let compiled = Arc::new(Compiled::new(play, samples.views().to_vec())?);
         trace.add("compile", lap.ms());
-        Ok(Arc::new(Self { blob, base, data, samples, compiled }))
+        let element_defaults = compute_element_defaults(&data);
+        Ok(Arc::new(Self { blob, base, data, samples, compiled, element_defaults }))
     }
 
     /// The knob values it stores.
     fn knobs(&self) -> [f32; 8] {
         self.data.part.run::<8>(Part::Knob1).map(|raw| raw as f32 / 1023.0)
     }
+}
+
+fn compute_element_defaults(data: &SoundData) -> [f32; ELEMENT_EDIT_COUNT] {
+    let mut out = [0.0f32; ELEMENT_EDIT_COUNT];
+    let off = ELEMENT_EDITS.start;
+    for e in 0..32 {
+        if let Some(el) = data.elements.get(e) {
+            let (mut klo, mut khi) = (el[Param::KeyLo] as i32, el[Param::KeyHi] as i32);
+            let (mut vlo, mut vhi) = (el[Param::VelLo] as i32, el[Param::VelHi] as i32);
+            let mut has_region = false;
+            for r in &data.regions {
+                if usize::from(r.element) == e {
+                    let (rk0, rk1) = (i32::from(r.keys.0), i32::from(r.keys.1));
+                    let (rv0, rv1) = (i32::from(r.velocities.0), i32::from(r.velocities.1));
+                    if !has_region {
+                        (klo, khi, vlo, vhi) = (rk0, rk1, rv0, rv1);
+                        has_region = true;
+                    } else {
+                        klo = klo.min(rk0);
+                        khi = khi.max(rk1);
+                        vlo = vlo.min(rv0);
+                        vhi = vhi.max(rv1);
+                    }
+                }
+            }
+            out[ELEMENT_ON - off + e] = 1.0;
+            out[ELEMENT_PAN - off + e] = (el[Param::AmpPan] as i32 - 64).clamp(-64, 63) as f32;
+            out[ELEMENT_COARSE - off + e] = (el[Param::Coarse] as i32).clamp(-48, 48) as f32;
+            out[ELEMENT_FINE - off + e] = (el[Param::Fine] as i32).clamp(-64, 63) as f32;
+            out[ELEMENT_CUTOFF - off + e] = (el[Param::FilCutoff] as i32).clamp(0, 1023) as f32;
+            out[ELEMENT_RESONANCE - off + e] = (el[Param::FilResonance] as i32).clamp(0, 127) as f32;
+            out[ELEMENT_KEY_LOW - off + e] = klo.clamp(0, 127) as f32;
+            out[ELEMENT_KEY_HIGH - off + e] = khi.clamp(0, 127) as f32;
+            out[ELEMENT_VEL_LOW - off + e] = vlo.clamp(1, 127) as f32;
+            out[ELEMENT_VEL_HIGH - off + e] = vhi.clamp(1, 127) as f32;
+        } else {
+            out[ELEMENT_ON - off + e] = 1.0;
+            out[ELEMENT_PAN - off + e] = 0.0;
+            out[ELEMENT_COARSE - off + e] = 0.0;
+            out[ELEMENT_FINE - off + e] = 0.0;
+            out[ELEMENT_CUTOFF - off + e] = 1023.0;
+            out[ELEMENT_RESONANCE - off + e] = 0.0;
+            out[ELEMENT_KEY_LOW - off + e] = 0.0;
+            out[ELEMENT_KEY_HIGH - off + e] = 127.0;
+            out[ELEMENT_VEL_LOW - off + e] = 1.0;
+            out[ELEMENT_VEL_HIGH - off + e] = 127.0;
+        }
+    }
+    out
 }
 
 fn expand_waveforms(
@@ -152,12 +207,18 @@ pub struct Patch {
 }
 
 impl Patch {
-    /// The knobs the text did not give start at the sound's stored values.
+    /// The knobs and per-element parameters the text did not give start at the sound's stored values.
     pub fn new(text: &PatchText, model: Chosen, sound: Option<Arc<Sound>>) -> Self {
         let mut values = text.values;
         if let Some(s) = &sound {
             for (k, x) in s.knobs().into_iter().enumerate().filter(|(k, _)| !text.given[KNOB1 + k]) {
                 values[KNOB1 + k] = x;
+            }
+            for (j, &x) in s.element_defaults.iter().enumerate() {
+                let idx = ELEMENT_EDITS.start + j;
+                if !text.given[idx] {
+                    values[idx] = x;
+                }
             }
         }
         Self { values, model, sound }
